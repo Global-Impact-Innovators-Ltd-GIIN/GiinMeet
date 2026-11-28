@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { ShieldAlert, ArrowLeft, Loader2, Sparkles, UserPlus, CheckCircle } from 'lucide-react';
 import { giinApi, supabase, isMeetingHostForUser } from '../supabaseClient';
 import { t } from '../i18n';
@@ -52,6 +52,16 @@ export const Waitroom: React.FC<WaitroomProps> = ({
   // Phase C2b (11), organisation badge text (optional, guests).
   const [organisation, setOrganisation] = useState('');
   const [participantId, setParticipantId] = useState<string>('');
+  // Phase 1 (item 4): one join tap is one admit request. The join
+  // form submit and the auto-join effect can both fire
+  // joinWaitingRoom, and a double tap fires it twice, and each call
+  // inserts a fresh Waiting row (the rejoin route only dedupes when
+  // this browser already holds a participant row id). This ref
+  // collapses every repeat call into the first in-flight request, so
+  // one guest is never two waiting rows and the host is never asked
+  // twice. It is cleared only when the join fails, so a failed join
+  // can still be retried from the error screen.
+  const joinRequestRef = useRef(false);
   const [waitingStatus, setWaitingStatus] = useState<'Waiting' | 'Admitted' | 'Declined' | 'None'>('None');
   const [guestKey] = useState(() => user?.id || crypto.randomUUID());
 
@@ -373,6 +383,10 @@ export const Waitroom: React.FC<WaitroomProps> = ({
   // Join wait list in database
   const joinWaitingRoom = async (name: string, _pcode?: string, org?: string) => {
     if (!name.trim()) return;
+    // Phase 1 (item 4): a repeat tap while a join request is pending
+    // creates no second request. See joinRequestRef above.
+    if (joinRequestRef.current) return;
+    joinRequestRef.current = true;
     setLoading(true);
     // Phase D (38): regulars bypass the lobby. The check is
     // server-side (the host's list); the token route is the final
@@ -432,6 +446,8 @@ export const Waitroom: React.FC<WaitroomProps> = ({
         try { localStorage.setItem(`giin_participant_row_${meetingId}`, data.id); } catch (e) {}
       }
     } catch (err: any) {
+      // Phase 1 (item 4): the join failed, so a retry is allowed.
+      joinRequestRef.current = false;
       console.error('Could not join the waiting room:', err);
       // Round 9 (9A): the rejoin route refused a removed participant.
       if (String(err?.message || '').startsWith('REMOVED')) { setBlocked('removed'); return; }

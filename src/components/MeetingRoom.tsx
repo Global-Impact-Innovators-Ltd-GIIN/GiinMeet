@@ -7,7 +7,7 @@ import {
   SendHorizontal, Edit2, ShieldCheck, AlertTriangle, Copy, Check, Settings,
   MoreHorizontal, BarChart3, Volume2, VolumeX, Info, Languages, Sparkles, Sliders, Minimize2, Maximize2, Smile,
   LogOut, UserCheck, User, Keyboard, X, Hand, Paperclip, ListChecks, Plus, Trash2, GripVertical,
-  ChevronUp
+  ChevronUp, HelpCircle
 } from 'lucide-react';
 import { ScreenAnnotation } from './ScreenAnnotation';
 import { WorkspacePanel } from './WorkspacePanel';
@@ -557,6 +557,11 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   // auto-admitted (server call + decision broadcast) on every
   // announcement. Keyed by admit key (row id, else signalling key).
   const autoAdmittedAtRef = useRef<Record<string, number>>({});
+  // Phase 1 (item 4): one admit/decline tap is one server call. The
+  // waiting-list buttons and the auto-admit broadcast path can both
+  // fire handleAdmitParticipant for the same guest, and the admit
+  // route would then flip the row and broadcast the decision twice.
+  const admitInFlightRef = useRef<Set<string>>(new Set());
   const [initialNotes, setInitialNotes] = useState<string>('');
   const [localAdminId, setLocalAdminId] = useState<string>('');
   // Email-fallback host match (see isMeetingHostForUser): set when the
@@ -590,9 +595,11 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   const [isWaitingRoomEnabled, setIsWaitingRoomEnabled] = useState(true);
   const [isChatLocked, setIsChatLocked] = useState(false);
   // Superadmin portal flag (system_settings.guests_can_chat): when ON,
-  // guests without an account may send chat. Default OFF, guests can
-  // read chat but cannot send, exactly as before.
-  const [guestsCanChat, setGuestsCanChat] = useState(false);
+  // guests without an account may send chat. Phase 1 (item 5): the
+  // default is ON, guests can chat out of the box; the superadmin
+  // can still turn it off in the portal, and the stored setting
+  // wins over this default once it loads.
+  const [guestsCanChat, setGuestsCanChat] = useState(true);
   useEffect(() => {
     let cancelled = false;
     getSystemSettings().then((s) => { if (!cancelled) setGuestsCanChat(s.guestsCanChat); }).catch(() => {});
@@ -625,9 +632,23 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   // again as the banner for everyone, a reminder for unanswered
   // questions. Receivers dedupe by id, so the question is never added
   // twice to anyone's list; the broadcast only re-shows the banner.
+  // Phase 1: tapping a question that is already shown hides it for
+  // everyone instead (see the toggle at the top of reannounceQuestion).
   const [highlightedQaId, setHighlightedQaId] = useState<string | null>(null);
   const highlightQaTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reannounceQuestion = (q: { id: string; text: string; author: string; upvotes: number; upvotedBy: string[]; createdAt: number; answered: boolean }) => {
+    // Phase 1: tap a question to show it on the meeting screen for
+    // everyone, tap it again to hide it for everyone.
+    if (highlightedQaId === q.id && qaBanner?.id === q.id) {
+      if (sigChannelRef.current) {
+        sigChannelRef.current.send({ type: 'broadcast', event: 'hide-question', payload: { id: q.id } });
+      }
+      if (qaBannerTimeoutRef.current) clearTimeout(qaBannerTimeoutRef.current);
+      if (highlightQaTimeoutRef.current) clearTimeout(highlightQaTimeoutRef.current);
+      setQaBanner(null);
+      setHighlightedQaId(null);
+      return;
+    }
     if (sigChannelRef.current) {
       sigChannelRef.current.send({ type: 'broadcast', event: 'new-question', payload: q });
     }
@@ -1847,6 +1868,12 @@ ${interviewCode}`);
   //     changing room settings stay host-only.
   const canModerate = !!isAdmin || isCoHost || isModerator;
   const canAdmit = !!isAdmin || isCoHost;
+  // Phase 1 (item 4): live mirror of canAdmit for the long-lived
+  // signalling effect, which closes over mount-time values (same
+  // pattern as isAdminRef above). A co-host granted mid-meeting
+  // must start receiving waiting-room announcements at once.
+  const canAdmitRef = useRef(canAdmit);
+  useEffect(() => { canAdmitRef.current = canAdmit; }, [canAdmit]);
   const pcsRef = useRef<{ [peerKey: string]: RTCPeerConnection }>({});
   const initPeerConnectionRef = useRef<((peerKey: string, forceAudioOnly?: boolean) => void) | null>(null);
   const makingOfferRef = useRef<{ [peerKey: string]: boolean }>({});
@@ -3925,10 +3952,13 @@ ${interviewCode}`);
   const triggerReaction = (senderKey: string, emoji: string) => {
     const id = generateRandomId();
     const offset = generateRandomOffset();
+    // Phase 1: every tap appends its own entry (unique id, no dedupe, no
+    // cap), so ten taps show ten reactions. Each one stays on screen for
+    // 8 seconds, long enough to be seen, then is removed by its own id.
     setActiveReactions(prev => [...prev, { id, senderKey, emoji, offset }]);
     setTimeout(() => {
       setActiveReactions(prev => prev.filter(r => r.id !== id));
-    }, 3000);
+    }, 8000);
   };
 
   // Breakout Rooms Functions
@@ -5200,7 +5230,10 @@ ${interviewCode}`);
         if (data.senderKey !== myKey) playSynthesizedSound('leave');
       })
       .on('broadcast', { event: 'waitroom-request' }, (payload: any) => {
-        if (isAdmin) {
+        // Phase 1 (item 4): host or co-host. A co-host gets the same
+        // instant announcement, auto-admit and auto-decline as the
+        // host; the admit route verifies the co-host server-side.
+        if (canAdmitRef.current) {
           const data = payload.payload;
           // Admit by the DATABASE participant row id when the guest has
           // one, the signalling key alone matches no database row, so the
@@ -5471,6 +5504,11 @@ ${interviewCode}`);
           return [...prev, { ...data, createdAt: data.createdAt ?? Date.now(), answered: data.answered ?? false }];
         });
         showQaBanner({ id: data.id, text: data.text, author: data.author || 'Guest' });
+      })
+      .on('broadcast', { event: 'hide-question' }, (payload: any) => {
+        const data = payload.payload;
+        setQaBanner(prev => (prev && prev.id === data.id ? null : prev));
+        setHighlightedQaId(prev => (prev === data.id ? null : prev));
       })
       .on('broadcast', { event: 'upvote-question' }, (payload: any) => {
         const data = payload.payload;
@@ -6086,6 +6124,11 @@ ${interviewCode}`);
   // update (under a public UPDATE policy) let anyone admit themselves,
   // and the decision broadcast had no sender check.
   const handleAdmitParticipant = async (participantId: string, status: 'Admitted' | 'Declined') => {
+    // Phase 1 (item 4): a repeat tap while this admit/decline is in
+    // flight sends no second request to the admit route.
+    const admitKey = participantId + ':' + status;
+    if (admitInFlightRef.current.has(admitKey)) return;
+    admitInFlightRef.current.add(admitKey);
     try {
       const result = await giinApi.admitParticipant(meetingId, participantId, status, {
         isWaitingRoomEnabled,
@@ -6098,6 +6141,7 @@ ${interviewCode}`);
         triggerToast(t('room.that_guest_is_no_longer'));
       }
     } catch (err: any) {
+      admitInFlightRef.current.delete(admitKey);
       triggerToast(err?.message || 'Could not admit the participant - please try again.');
       return;
     }
@@ -6121,6 +6165,9 @@ ${interviewCode}`);
     } catch (err) {
       console.error(err);
     }
+    // Phase 1 (item 4): the call has settled, so the same guest
+    // can be admitted again later if they leave and rejoin.
+    admitInFlightRef.current.delete(admitKey);
   };
 
   // Phase D (38): admit everyone waiting, up to the tier capacity.
@@ -9191,7 +9238,7 @@ ${interviewCode}`);
             <span style={{ fontSize: '1rem', flexShrink: 0 }}>❓</span>
             <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--color-accent)', whiteSpace: 'nowrap', flexShrink: 0 }}>NEW QUESTION · {qaBanner.author}</span>
             <span style={{ flex: 1, minWidth: 0, overflow: 'hidden' }}>
-              <span key={qaBanner.id} className="qa-banner-scroll-text" style={{ display: 'inline-block', whiteSpace: 'nowrap', fontSize: '0.9rem', fontWeight: 600, color: 'white', animationDuration: `${Math.min(10, Math.max(5, Math.ceil(qaBanner.text.length / 12)))}s` }}>{qaBanner.text}</span>
+              <span key={qaBanner.id} className="qa-banner-scroll-text" style={{ display: 'inline-block', whiteSpace: 'nowrap', fontSize: '0.9rem', fontWeight: 600, color: 'white', animationDuration: `${Math.min(20, Math.max(10, Math.ceil(qaBanner.text.length / 6)))}s` }}>{qaBanner.text}</span>
             </span>
             <button onClick={(e) => { e.stopPropagation(); setQaBanner(null); setHighlightedQaId(null); }} aria-label={t('room.dismiss')} style={{ background: 'none', border: 'none', color: '#94A3B8', fontSize: '1.3rem', cursor: 'pointer', flexShrink: 0, padding: '0.35rem 0.5rem', minWidth: '36px', minHeight: '36px', display: 'flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1 }}>&times;</button>
           </div>
@@ -13809,6 +13856,36 @@ ${interviewCode}`);
               </button>
             )}
 
+            {/* Phase 1: Q&A Hub on the control bar, next to Reactions.
+                Opens the Q&A Hub directly (polls panel, Q&A tab).
+                Tapping again while the Hub is open closes the panel.
+                On phones this button is hidden and the More menu item
+                below opens the same Hub. */}
+            <button
+              className="toolbar-control-btn mobile-hidden"
+              onClick={() => {
+                if (activePanel === 'polls' && isQAActive) setActivePanel('none');
+                else { setActivePanel('polls'); setIsQAActive(true); }
+              }}
+              style={{
+                width: '40px',
+                height: '40px',
+                borderRadius: '50%',
+                backgroundColor: activePanel === 'polls' && isQAActive ? 'var(--color-accent)' : '#1E293B',
+                border: 'none',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: activePanel === 'polls' && isQAActive ? 'black' : 'white',
+                cursor: 'pointer',
+                transition: 'all var(--transition-fast)'
+              }}
+              title={t('qa.open_q_a_hub')}
+              aria-label={t('qa.open_q_a_hub')}
+            >
+              <HelpCircle size={18} />
+            </button>
+
             {/* Reactions, floating emoji for everyone. The button
                 sits in the bar next to raise hand on desktop; on
                 phones it is hidden and the More menu item opens the
@@ -14013,6 +14090,37 @@ ${interviewCode}`);
                   >
                     <BarChart3 size={16} style={{ flexShrink: 0 }} />
                     <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', flex: '1 1 auto', minWidth: 0 }}>{t('room.interactive_polls')}</span>
+                  </button>
+
+                  {/* Phase 1: Q&A Hub, also reachable on phones from this
+                      More menu (the control-bar Q&A button is hidden on
+                      phones). Opens the Hub directly; tapping again while
+                      it is open closes the panel. */}
+                  <button
+                    onClick={() => {
+                      if (activePanel === 'polls' && isQAActive) setActivePanel('none');
+                      else { setActivePanel('polls'); setIsQAActive(true); }
+                      setShowMoreMenu(false);
+                    }}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.75rem',
+                      backgroundColor: activePanel === 'polls' && isQAActive ? 'rgba(255,255,255,0.1)' : 'transparent',
+                      border: 'none',
+                      padding: '0.6rem 0.85rem',
+                      width: '100%',
+                      minHeight: '44px',
+                      flexShrink: 0,
+                      borderRadius: '6px',
+                      color: 'white',
+                      fontSize: '0.85rem',
+                      cursor: 'pointer',
+                      textAlign: 'left'
+                    }}
+                  >
+                    <HelpCircle size={16} style={{ flexShrink: 0 }} />
+                    <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', flex: '1 1 auto', minWidth: 0 }}>{t('room.q_a_hub')}</span>
                   </button>
 
                   {/* Live Captions */}

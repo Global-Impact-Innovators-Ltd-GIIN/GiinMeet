@@ -262,7 +262,10 @@ export interface SystemSettings {
 }
 
 const DEFAULT_SYSTEM_SETTINGS: SystemSettings = {
-  guestsCanChat: false,
+  // Phase 1 (item 5): guests can chat out of the box. The stored
+  // system_settings row still wins when present, and the superadmin
+  // portal can turn it off again at any time.
+  guestsCanChat: true,
   tierLimits: null,
   tierMaxDurationMinutes: null,
   defaultAccent: null,
@@ -2504,10 +2507,11 @@ export const giinApi = {
   sendMessage: async (message: { thread_id: string; sender_name: string; text: string; user_id?: string }) => {
     const { data: sessionData } = await supabase.auth.getSession();
     if (!sessionData?.session) {
-      // Guests may send only when the superadmin turned the flag on
-      // (system_settings.guests_can_chat). Default off, guests can
-      // read chat but cannot send, exactly as before. The matching
-      // RLS policy enforces the same rule in the database.
+      // Guests may send only when the superadmin flag is on
+      // (system_settings.guests_can_chat). Phase 1 (item 5): the
+      // default is on, guests can chat out of the box, and the
+      // superadmin can still turn it off. The matching RLS policy
+      // enforces the same rule in the database.
       const settings = await getSystemSettings();
       if (!settings.guestsCanChat) {
         throw new Error('Sign in to send messages. Guests can read and join, but messaging requires an account.');

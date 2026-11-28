@@ -1239,7 +1239,7 @@ function ConfigSection({ callAdmin, showToast }: {
               <span style={{ display: 'block', color: 'var(--text-muted)', fontSize: '0.85rem', marginTop: '0.2rem' }}>
                 {guestsCanChat
                   ? 'ON, guests without an account can send messages in a meeting.'
-                  : 'OFF, guests can read chat but cannot send messages (today’s behaviour). Turn it on to let guests write.'}
+                  : 'OFF, guests can read chat but cannot send messages. Turn it on to let guests write.'}
               </span>
             </span>
           </label>

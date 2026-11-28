@@ -1738,7 +1738,7 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 .floating-emoji-bubble {
-  animation: float-up-fade 2.5s cubic-bezier(0.08, 0.82, 0.17, 1) forwards;
+  animation: float-up-fade 8s cubic-bezier(0.08, 0.82, 0.17, 1) forwards;
 }
 
 /* Custom video card styles for no-overlap tiling */
@@ -1940,7 +1940,9 @@ h1, h2, h3, h4, h5, h6 {
 
 /* Q&A banner ticker: the question text travels left to right across
    the banner while it is visible. margin-left % is of the banner's own
-   width, so the text enters off the left edge and exits off the right one. */
+   width, so the text enters off the left edge and exits off the right one.
+   Phase 1: the duration is set inline where the banner renders and was
+   doubled (10 to 20 seconds) so the text crawls slowly enough to read. */
 .qa-banner-scroll-text {
   animation-name: qa-banner-scroll;
   animation-timing-function: linear;
