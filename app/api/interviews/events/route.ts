@@ -3,12 +3,16 @@
 // POST { interviewId, token, events: [...] }
 //   The candidate (or an interviewer client) reports detected events.
 //   The token proves the caller belongs to this interview. Each event
-//   carries a client_id; a retry or a flush after a dropped connection
+//   carries a client_id and, since Phase 2 (C1), the id of the question
+//   that was live when it happened (questionId, optional, stored in
+//   interview_events.question_id, see giinmeet_phase2_flags.sql);
+//   a retry or a flush after a dropped connection
 //   never double-logs, because interview_id + client_id is unique and
 //   the insert ignores conflicts. The original occurred_at is kept, so
 //   a queued event still shows its real time.
 //   Event types: tab-hidden, tab-visible, window-blur, window-focus,
-//   fullscreen-exit, fullscreen-enter, copy, paste, right-click,
+//   fullscreen-exit, fullscreen-enter, copy, paste, code-paste,
+//   right-click,
 //   new-window-attempt, screen-share-attempt, connection-lost,
 //   connection-restored, question-asked, interview-paused,
 //   interview-resumed, candidate-sent-to-waiting, candidate-readmitted.
@@ -104,6 +108,9 @@ export async function POST(req: NextRequest) {
       .map((e: any) => {
         const occurred = typeof e.occurredAt === 'string' ? new Date(e.occurredAt) : new Date();
         const occurredAt = Number.isNaN(occurred.getTime()) ? new Date() : occurred;
+        // Phase 2 (C1): the question live when the flag happened. Only
+        // a real question id is stored, so a stray value never lands.
+        const qId = typeof e.questionId === 'string' ? e.questionId : (typeof e.question_id === 'string' ? e.question_id : '');
         return {
           interview_id: interviewId,
           client_id: cleanText(e.clientId, 120),
@@ -114,12 +121,23 @@ export async function POST(req: NextRequest) {
           away_seconds: typeof e.awaySeconds === 'number' && e.awaySeconds >= 0
             ? Math.min(86400, Math.round(e.awaySeconds)) : null,
           actor: (who as any).role === 'candidate' ? 'candidate' : 'interviewer',
+          question_id: isUuid(qId) ? qId : null,
         };
       });
     if (rows.length === 0) return errorWithSecurity('BAD_REQUEST', 'No usable events were sent.', 400);
-    const { error } = await admin
+    let { error } = await admin
       .from('interview_events')
       .upsert(rows, { onConflict: 'interview_id,client_id', ignoreDuplicates: true });
+    if (error && (error as any).code === '42703') {
+      // The Phase 2 column (giinmeet_phase2_flags.sql) has not been run
+      // yet. The flags still matter, so store them without the pin
+      // rather than dropping the whole batch; the panel and report pin
+      // those flags to questions by time instead.
+      const plainRows = rows.map(({ question_id: _qid, ...rest }: any) => rest);
+      ({ error } = await admin
+        .from('interview_events')
+        .upsert(plainRows, { onConflict: 'interview_id,client_id', ignoreDuplicates: true }));
+    }
     if (error) return internalError(TAG, error);
     return jsonWithSecurity({ ok: true, saved: rows.length });
   } catch (e: any) {
@@ -152,12 +170,22 @@ export async function GET(req: NextRequest) {
     if (!(await callerMayRead(admin, interview, accessToken, token))) {
       return errorWithSecurity('FORBIDDEN', 'You are not part of this interview.', 403);
     }
-    const { data: events } = await admin
+    let { data: events, error: evErr } = await admin
       .from('interview_events')
-      .select('id, event_type, detail, severity, occurred_at, away_seconds, actor')
+      .select('id, event_type, detail, severity, occurred_at, away_seconds, actor, question_id')
       .eq('interview_id', interviewId)
       .order('occurred_at', { ascending: true })
       .limit(1000);
+    if (evErr && (evErr as any).code === '42703') {
+      // The Phase 2 column has not been added yet: read without it.
+      // The report still pins flags to questions by time.
+      ({ data: events } = await admin
+        .from('interview_events')
+        .select('id, event_type, detail, severity, occurred_at, away_seconds, actor')
+        .eq('interview_id', interviewId)
+        .order('occurred_at', { ascending: true })
+        .limit(1000));
+    }
     const list = events || [];
     const byType: Record<string, number> = {};
     const bySeverity: Record<string, number> = { low: 0, medium: 0, high: 0 };

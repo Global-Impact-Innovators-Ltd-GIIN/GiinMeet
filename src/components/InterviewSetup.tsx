@@ -186,6 +186,26 @@ export const InterviewSetup: React.FC<InterviewSetupProps> = ({ onCreated, onCan
         <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', margin: 0, lineHeight: 1.5 }}>
           {t('interview.the_candidate_waits_in_the_waiting_room')}
         </p>
+        {/* Live Interview Mode, Phase 2 (C3): practice room link for
+            the candidate, built from their invite link, so they can
+            test camera, microphone and full screen before the real
+            interview. It opens the practice room, never the meeting. */}
+        {created.links.candidate && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+            <span style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-main)' }}>
+              {t('interview.practice_link')}
+            </span>
+            <div style={{ display: 'flex', gap: '0.5rem' }}>
+              <input readOnly value={created.links.candidate.replace('#/join?', '#/interview-practice?')} className="premium-input" style={{ flex: 1, fontSize: '0.8rem', height: '40px' }} onFocus={(e) => e.target.select()} />
+              <button type="button" onClick={() => copyLink('practice', created.links.candidate!.replace('#/join?', '#/interview-practice?'))} className="premium-btn premium-btn-secondary" style={{ height: '40px', padding: '0 0.9rem' }}>
+                {copied === 'practice' ? <Check size={16} /> : <Copy size={16} />}
+              </button>
+            </div>
+            <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+              {t('interview.practice_link_hint')}
+            </span>
+          </div>
+        )}
         <button type="button" onClick={onCreated} className="premium-btn premium-btn-primary" style={{ justifyContent: 'center', height: '46px' }}>
           {t('interview.done')}
         </button>

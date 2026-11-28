@@ -26,6 +26,7 @@ import { InterviewConsent, type InterviewConsentInfo } from './components/Interv
 import { InterviewList } from './components/InterviewList';
 import { InterviewSetup } from './components/InterviewSetup';
 import { InterviewReport } from './components/InterviewReport';
+import { InterviewPracticeRoom } from './components/InterviewPracticeRoom';
 import { giinApi, supabase, getTransparentLogo, getSystemSettings, isMeetingHost, isMeetingHostForUser } from './supabaseClient';
 import { applyAccentColor, applyBorderRadius, applyFont, applyUiStyle } from './utils/theme';
 import { loadAndApplySharedBrand } from './utils/brand';
@@ -112,6 +113,11 @@ function App() {
     candidateName: string; candidateRowId: string | null; meetingId: string;
   } | null>(null);
   const [interviewView, setInterviewView] = useState<'list' | 'new' | 'report'>('list');
+  // Live Interview Mode, Phase 2 (C3): the candidate's practice
+  // room request, from a #/interview-practice link. The token is
+  // verified server-side in the hash router, same as a join link,
+  // and the room itself never joins the real meeting.
+  const [interviewPractice, setInterviewPractice] = useState<{ interviewId: string; token: string } | null>(null);
   const [reportInterviewId, setReportInterviewId] = useState<string | null>(null);
   const interviewVerifyKeyRef = useRef('');
   // Phase 1, personal room: while a #/room/<slug> link resolves to its
@@ -857,6 +863,32 @@ function App() {
           window.alert(e?.message || 'This personal room link could not be opened.');
           if (window.location.hash !== '#/dashboard') window.location.hash = '#/dashboard';
         }
+        return;
+      }
+      // Live Interview Mode, Phase 2 (C3): practice room link
+      // (#/interview-practice?interview=<id>&token=<redacted> The token is
+      // verified server-side, the same as a join link, and the role
+      // comes from the server. The practice room never joins the
+      // real meeting; starting it sends the candidate back to the
+      // normal #/join flow (see the interview-practice render gate).
+      if (hash.startsWith('#/interview-practice')) {
+        const urlParams = new URLSearchParams(hash.split('?')[1]);
+        const iid = urlParams.get('interview') || '';
+        const tok = urlParams.get('token') || '';
+        if (!iid || !tok) return;
+        setCurrentView('interview-practice');
+        void (async () => {
+          try {
+            const v = await giinApi.verifyInterviewToken(iid, tok);
+            setInterviewAccess({ interviewId: iid, token: tok, role: v.role === 'lead' ? 'lead' : v.role === 'interviewer' ? 'interviewer' : 'candidate', name: v.name, interview: v.interview, emailConfigured: v.emailConfigured, identityConfirmed: v.identityConfirmed, meetingParticipantId: v.meetingParticipantId || null });
+            setInterviewAccessError('');
+            setInterviewPractice({ interviewId: iid, token: tok });
+          } catch (e: any) {
+            setInterviewAccess(null);
+            setInterviewPractice(null);
+            setInterviewAccessError(e?.message || 'That interview link is not valid.');
+          }
+        })();
         return;
       }
       if (hash.startsWith('#/join')) {
@@ -2238,6 +2270,56 @@ function App() {
     );
   }
 
+  // Live Interview Mode, Phase 2 (C3): the candidate practice room.
+  // It opens its own camera and microphone only and never joins the
+  // real meeting. Starting the real interview rewrites the hash to
+  // the normal interview join link; the verify key is cleared first
+  // so the join flow re-verifies the token instead of deduping it
+  // away (see verifyInterview in the hash router).
+  if (currentView === 'interview-practice') {
+    if (interviewAccessError) {
+      return (
+        <div className="flex-center" style={{ minHeight: '80vh', padding: '2rem' }}>
+          <div className="glass-panel" style={{ maxWidth: '400px', width: '100%', padding: '2.5rem', textAlign: 'center', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+            <div>
+              <h3 style={{ fontSize: '1.25rem', fontFamily: 'var(--font-heading)', color: 'var(--text-main)', marginBottom: '0.5rem' }}>{t('interview.this_link_is_not_valid')}</h3>
+              <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>{interviewAccessError} {t('interview.ask_the_host_for_a_fresh_link')}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => { setInterviewAccessError(''); interviewVerifyKeyRef.current = ''; setInterviewPractice(null); setCurrentView(user ? 'dashboard' : 'auth'); }}
+              className="premium-btn premium-btn-primary"
+              style={{ width: '100%', justifyContent: 'center' }}
+            >
+              {t('interview.back_to_dashboard')}
+            </button>
+          </div>
+        </div>
+      );
+    }
+    if (!interviewAccess || !interviewPractice || interviewAccess.interviewId !== interviewPractice.interviewId) {
+      return (
+        <div className="flex-center" style={{ minHeight: '80vh', padding: '2rem' }}>
+          <div className="glass-panel" style={{ maxWidth: '400px', width: '100%', padding: '2.5rem', textAlign: 'center' }}>
+            <span style={{ fontSize: '0.95rem', color: 'var(--text-muted)' }}>{t('interview.checking_your_interview_link')}</span>
+          </div>
+        </div>
+      );
+    }
+    return (
+      <InterviewPracticeRoom
+        interviewTitle={interviewAccess.interview.title}
+        candidateName={interviewAccess.name}
+        onStartRealInterview={() => {
+          interviewVerifyKeyRef.current = '';
+          setInterviewPractice(null);
+          window.location.hash = `#/join?interview=${interviewPractice.interviewId}&token=${interviewPractice.token}`;
+        }}
+        onBack={() => { setInterviewPractice(null); setCurrentView(user ? 'dashboard' : 'auth'); }}
+      />
+    );
+  }
+
   // Live Interview Mode: an interview-only link is still verifying
   // (no meeting id yet), or the token did not verify.
   if (currentView === 'join' && !joinMeetingData) {
@@ -2300,6 +2382,15 @@ function App() {
     // between the device check and the waiting room.
     if (interviewAccess && interviewAccess.role === 'candidate' && !interviewConsentDone) {
       return (
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1rem', padding: '1.5rem 1rem' }}>
+          <button
+            type="button"
+            onClick={() => { window.location.hash = `#/interview-practice?interview=${interviewAccess.interviewId}&token=${interviewAccess.token}`; }}
+            className="premium-btn premium-btn-secondary"
+            style={{ height: '42px' }}
+          >
+            {t('interview.practice_before_you_join')}
+          </button>
         <InterviewConsent
           interview={interviewAccess.interview}
           candidateName={interviewAccess.name}
@@ -2311,6 +2402,7 @@ function App() {
             setCurrentView(user ? 'dashboard' : 'auth');
           }}
         />
+        </div>
       );
     }
     // A token link that is still verifying: wait for the verdict before

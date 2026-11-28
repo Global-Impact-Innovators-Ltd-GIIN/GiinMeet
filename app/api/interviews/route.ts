@@ -634,13 +634,17 @@ export async function POST(req: NextRequest) {
     }
 
     // ---- ask-question: lead puts a question up, written to the timeline ----
+    // Phase 2 (C1): the question-asked event carries the question id in
+    // interview_events.question_id (giinmeet_phase2_flags.sql), so the
+    // timeline knows exactly when each question started and later flags
+    // can be pinned to it. The question text stays in detail, as before.
     if (action === 'ask-question') {
       if (!isLead) return errorWithSecurity('FORBIDDEN', 'Only the lead interviewer can ask a question.', 403);
       const questionId = typeof body.questionId === 'string' ? body.questionId : '';
       const { data: q } = await admin.from('interview_questions').select('id, question_text').eq('id', questionId).eq('interview_id', interviewId).maybeSingle();
       if (!q) return errorWithSecurity('BAD_REQUEST', 'That question does not exist.', 400);
       const now = new Date().toISOString();
-      await admin.from('interview_events').insert([{
+      const { error: askErr } = await admin.from('interview_events').insert([{
         interview_id: interviewId,
         client_id: `q-${questionId}-${Date.now()}`,
         event_type: 'question-asked',
@@ -648,7 +652,22 @@ export async function POST(req: NextRequest) {
         severity: 'low',
         occurred_at: now,
         actor: 'interviewer',
+        question_id: questionId,
       }]);
+      if (askErr && (askErr as any).code === '42703') {
+        // The Phase 2 column has not been added yet: record the question
+        // without the id pin. The panel and report still pin flags to
+        // this question by its time.
+        await admin.from('interview_events').insert([{
+          interview_id: interviewId,
+          client_id: `q-${questionId}-${Date.now()}`,
+          event_type: 'question-asked',
+          detail: (q as any).question_text,
+          severity: 'low',
+          occurred_at: now,
+          actor: 'interviewer',
+        }]);
+      }
       return jsonWithSecurity({ ok: true, askedAt: now });
     }
 

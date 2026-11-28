@@ -35,6 +35,8 @@ function plainSummary(counts: { byType: Record<string, number>; longestAwaySecon
   if (fsExits > 0) parts.push(fsExits === 1 ? '1 full screen exit' : `${fsExits} full screen exits`);
   const pastes = counts.byType['paste'] || 0;
   if (pastes > 0) parts.push(pastes === 1 ? '1 paste' : `${pastes} pastes`);
+  const codePastes = counts.byType['code-paste'] || 0;
+  if (codePastes > 0) parts.push(codePastes === 1 ? '1 large code paste' : `${codePastes} large code pastes`);
   const blurs = counts.byType['window-blur'] || 0;
   if (blurs > 0) parts.push(blurs === 1 ? '1 window blur' : `${blurs} window blurs`);
   if (counts.longestAwaySeconds > 0) parts.push(`longest absence ${counts.longestAwaySeconds} seconds`);
@@ -104,6 +106,63 @@ export const InterviewReport: React.FC<InterviewReportProps> = ({ interviewId, o
   const ended = iv.ended_at ? new Date(iv.ended_at) : null;
   const durationMin = started && ended ? Math.max(1, Math.round((ended.getTime() - started.getTime()) / 60000)) : iv.duration_minutes;
   const summary = counts ? plainSummary(counts) : '';
+
+  // Phase 2 (C4): recording chapters, computed from the stored event
+  // log only, never invented. One chapter per question asked, starting
+  // at its question-asked event, holding the flags that happened while
+  // that question was live. A flag here is a medium or high severity
+  // event that is not a question-asked event; low return events (tab
+  // back, window back, full screen back) stay in the full log only.
+  // Flags raised before the first question get their own opening
+  // chapter. A chapter with no flags still shows, so the recording can
+  // be skipped to each question even when nothing was flagged there.
+  const isFlagEvent = (e: any) => e.event_type !== 'question-asked' && (e.severity === 'medium' || e.severity === 'high');
+  const chapters: { key: string; title: string; startedAt: string; flags: any[] }[] = (() => {
+    const ordered = [...events].sort((a, b) => String(a.occurred_at).localeCompare(String(b.occurred_at)));
+    const list: { key: string; title: string; startedAt: string; flags: any[] }[] = [];
+    let current: { key: string; title: string; startedAt: string; flags: any[] } | null = null;
+    let askedCount = 0;
+    for (const e of ordered) {
+      if (e.event_type === 'question-asked') {
+        askedCount += 1;
+        const qIndex = e.question_id ? questions.findIndex((qq) => qq.id === e.question_id) : -1;
+        const num = qIndex >= 0 ? qIndex + 1 : askedCount;
+        current = { key: `q-${e.id || askedCount}`, title: `Q${num}: ${e.detail || ''}`, startedAt: e.occurred_at, flags: [] };
+        list.push(current);
+      } else if (isFlagEvent(e)) {
+        if (!current) {
+          current = { key: 'before-first', title: t('interview.before_first_question'), startedAt: e.occurred_at, flags: [] };
+          list.push(current);
+        }
+        current.flags.push(e);
+      }
+    }
+    return list;
+  })();
+
+  // Phase 2 (C1): the question live when a flag happened, for the
+  // event log rows. Prefers the stored question id, falls back to the
+  // latest question-asked event at or before the flag. Returns null
+  // for question-asked events themselves and for flags raised before
+  // any question was asked.
+  const pinnedQuestionForEvent = (e: any): { label: string; text: string } | null => {
+    if (e.event_type === 'question-asked') return null;
+    const asked = events.filter((ev) => ev.event_type === 'question-asked');
+    if (e.question_id) {
+      const qIndex = questions.findIndex((qq) => qq.id === e.question_id);
+      if (qIndex >= 0) return { label: `Q${qIndex + 1}`, text: questions[qIndex].question_text };
+      const aIndex = asked.findIndex((ev) => ev.question_id === e.question_id);
+      if (aIndex >= 0) return { label: `Q${aIndex + 1}`, text: asked[aIndex].detail || '' };
+    }
+    let current: any = null;
+    let currentIndex = -1;
+    for (let i = 0; i < asked.length; i += 1) {
+      if (String(asked[i].occurred_at) <= String(e.occurred_at)) { current = asked[i]; currentIndex = i; }
+    }
+    if (!current) return null;
+    const qIndex = current.question_id ? questions.findIndex((qq) => qq.id === current.question_id) : -1;
+    return { label: `Q${qIndex >= 0 ? qIndex + 1 : currentIndex + 1}`, text: current.detail || '' };
+  };
 
   const openRecording = async () => {
     setRecordingBusy(true);
@@ -178,9 +237,20 @@ export const InterviewReport: React.FC<InterviewReportProps> = ({ interviewId, o
       line(`  Low: ${counts.bySeverity.low}  Medium: ${counts.bySeverity.medium}  High: ${counts.bySeverity.high}`, 11);
       line(`  Longest absence: ${counts.longestAwaySeconds} seconds`, 11);
     }
+    line('Recording chapters', 12, true);
+    if (chapters.length === 0) {
+      line('No chapters yet. Chapters appear when a question is asked or a flag is recorded.', 11);
+    }
+    for (const ch of chapters) {
+      line(`${ch.title} (${new Date(ch.startedAt).toLocaleTimeString()}, ${ch.flags.length === 1 ? '1 flag' : `${ch.flags.length} flags`})`, 11, true);
+      for (const f of ch.flags) {
+        line(`${new Date(f.occurred_at).toLocaleTimeString()}  ${f.event_type} (${f.severity})  ${f.detail || ''}${f.away_seconds ? `  Away ${f.away_seconds}s` : ''}`, 10);
+      }
+    }
     line('Event log', 12, true);
     for (const e of events) {
-      line(`${new Date(e.occurred_at).toLocaleTimeString()}  ${e.event_type} (${e.severity})  ${e.detail || ''}${e.away_seconds ? `  Away ${e.away_seconds}s` : ''}`, 10);
+      const pinned = pinnedQuestionForEvent(e);
+      line(`${new Date(e.occurred_at).toLocaleTimeString()}  ${e.event_type} (${e.severity})  ${e.detail || ''}${e.away_seconds ? `  Away ${e.away_seconds}s` : ''}${pinned ? `  During ${pinned.label}: ${pinned.text}` : ''}`, 10);
     }
     line('Second screen use cannot be detected by the browser.', 10);
     if (scores.length > 0) {
@@ -244,18 +314,49 @@ export const InterviewReport: React.FC<InterviewReportProps> = ({ interviewId, o
       </div>
 
       <div className="glass-panel" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+        <h4 style={{ fontSize: '1.05rem', fontFamily: 'var(--font-heading)', color: 'var(--text-main)', margin: 0 }}>{t('interview.recording_chapters')}</h4>
+        {chapters.length === 0 ? (
+          <p style={{ fontSize: '0.9rem', color: 'var(--text-muted)', margin: 0 }}>{t('interview.no_chapters_yet')}</p>
+        ) : (
+          chapters.map((ch) => (
+            <div key={ch.key} style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', paddingBottom: '0.6rem', borderBottom: '1px solid var(--border-color)' }}>
+              <span style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-main)', lineHeight: 1.45 }}>{ch.title}</span>
+              <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{new Date(ch.startedAt).toLocaleTimeString()} · {t('interview.flags_count', { v1: ch.flags.length })}</span>
+              {ch.flags.map((f) => (
+                <div key={f.id} style={{ display: 'flex', gap: '0.6rem', fontSize: '0.85rem', color: 'var(--text-main)', lineHeight: 1.45, paddingLeft: '0.6rem' }}>
+                  <span style={{ color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{new Date(f.occurred_at).toLocaleTimeString()}</span>
+                  <span style={{ fontWeight: 700, color: severityColor(f.severity), whiteSpace: 'nowrap' }}>{f.severity}</span>
+                  <span>{f.detail || f.event_type}{f.away_seconds ? ` (${t('interview.away')} ${f.away_seconds}s)` : ''}</span>
+                </div>
+              ))}
+            </div>
+          ))
+        )}
+      </div>
+
+      <div className="glass-panel" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
         <h4 style={{ fontSize: '1.05rem', fontFamily: 'var(--font-heading)', color: 'var(--text-main)', margin: 0 }}>{t('interview.event_log')}</h4>
         {events.length === 0 ? (
           <p style={{ fontSize: '0.9rem', color: 'var(--text-muted)', margin: 0 }}>{t('interview.no_events_yet')}</p>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', maxHeight: '320px', overflowY: 'auto' }}>
-            {events.map((e) => (
-              <div key={e.id} style={{ display: 'flex', gap: '0.75rem', fontSize: '0.85rem', color: 'var(--text-main)', lineHeight: 1.45, alignItems: 'baseline' }}>
-                <span style={{ color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{new Date(e.occurred_at).toLocaleTimeString()}</span>
-                <span style={{ fontWeight: 700, color: severityColor(e.severity), whiteSpace: 'nowrap' }}>{e.severity}</span>
-                <span>{e.detail || e.event_type}{e.away_seconds ? ` (${t('interview.away')} ${e.away_seconds}s)` : ''}</span>
-              </div>
-            ))}
+            {events.map((e) => {
+              const pinned = pinnedQuestionForEvent(e);
+              return (
+                <div key={e.id} style={{ display: 'flex', flexDirection: 'column', gap: '0.15rem' }}>
+                  <div style={{ display: 'flex', gap: '0.75rem', fontSize: '0.85rem', color: 'var(--text-main)', lineHeight: 1.45, alignItems: 'baseline' }}>
+                    <span style={{ color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{new Date(e.occurred_at).toLocaleTimeString()}</span>
+                    <span style={{ fontWeight: 700, color: severityColor(e.severity), whiteSpace: 'nowrap' }}>{e.severity}</span>
+                    <span>{e.detail || e.event_type}{e.away_seconds ? ` (${t('interview.away')} ${e.away_seconds}s)` : ''}</span>
+                  </div>
+                  {pinned && (
+                    <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', paddingLeft: '0.6rem' }}>
+                      {t('interview.during_question', { v1: pinned.label, v2: pinned.text.length > 80 ? `${pinned.text.slice(0, 80)}...` : pinned.text })}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
       </div>

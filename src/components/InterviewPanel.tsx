@@ -24,9 +24,10 @@
 // timeline: no AI needed, and no AI summary is claimed (spec 8.1 is
 // blocked on the LLM key, see the report).
 import React, { useEffect, useMemo, useState } from 'react';
-import { Flag, ListChecks, NotebookPen, Code2, Pause, Play, PhoneOff, MicOff, Video, Clock, Send, CheckCircle2 } from 'lucide-react';
+import { Flag, ListChecks, NotebookPen, Code2, MessageSquare, Pause, Play, PhoneOff, MicOff, Video, Clock, Send, CheckCircle2 } from 'lucide-react';
 import { giinApi } from '../supabaseClient';
 import type { InterviewFlagEvent } from '../hooks/useInterviewMonitor';
+import { InterviewWhisper } from './InterviewWhisper';
 import { t } from '../i18n';
 
 export interface InterviewQuestion {
@@ -78,7 +79,7 @@ interface InterviewPanelProps {
   onSendWaitingMessage: (message: string) => void;
 }
 
-type Tab = 'flags' | 'questions' | 'notes' | 'code';
+type Tab = 'flags' | 'questions' | 'notes' | 'code' | 'whisper';
 
 export const InterviewPanel: React.FC<InterviewPanelProps> = (props) => {
   const {
@@ -135,6 +136,81 @@ export const InterviewPanel: React.FC<InterviewPanelProps> = (props) => {
   }, [events]);
 
   const sortedEvents = useMemo(() => [...events].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)), [events]);
+
+  // Phase 2 (C1): pin each flag to the question that was live when it
+  // happened. The monitor pins the question id on the event when the
+  // room passes the live question in; when the id is missing the pin
+  // falls back to time, the latest question-asked event at or before
+  // the flag. question-asked events are themselves timeline entries in
+  // `events` (merged by the room's 5 second poll), so no extra fetch
+  // is needed. Returns null for question-asked events themselves and
+  // for flags raised before any question was asked.
+  const questionStarts = useMemo(() => events
+    .filter((e) => e.type === 'question-asked')
+    .map((e) => ({ id: e.questionId || null, text: e.detail || '', at: e.occurredAt }))
+    .sort((a, b) => a.at.localeCompare(b.at)), [events]);
+
+  const pinnedQuestionFor = (e: InterviewFlagEvent): { label: string; text: string } | null => {
+    if (e.type === 'question-asked') return null;
+    if (e.questionId) {
+      const byId = questions.findIndex((q) => q.id === e.questionId);
+      if (byId >= 0) return { label: `Q${byId + 1}`, text: questions[byId].question_text };
+    }
+    let current: { id: string | null; text: string; at: string } | null = null;
+    let currentIndex = -1;
+    for (let i = 0; i < questionStarts.length; i += 1) {
+      if (questionStarts[i].at <= e.occurredAt) { current = questionStarts[i]; currentIndex = i; }
+      else break;
+    }
+    if (current) {
+      const byId = current.id ? questions.findIndex((q) => q.id === current.id) : -1;
+      const num = byId >= 0 ? byId + 1 : currentIndex + 1;
+      return { label: `Q${num}`, text: current.text };
+    }
+    if (e.questionText) return { label: 'Q', text: e.questionText };
+    return null;
+  };
+
+  // Phase 2 (C5): a large block pasted into the shared code pad is
+  // flagged to the timeline. Only large pastes count: more than 200
+  // characters or more than 5 lines. Typing, small pastes and normal
+  // edits never flag. The post goes straight to the events API, so it
+  // lands in the durable timeline and reaches the flags feed on the
+  // next 5 second poll; nothing is shown on screen, so nobody on
+  // either side sees any indication a paste was flagged. The
+  // candidate-side code pad uses the monitor's reportCodePaste
+  // instead (same event type, same timeline).
+  const postCodePasteFlag = async (pastedLength: number, lineCount: number) => {
+    if (!interviewId || !token) return;
+    const severity = pastedLength > 1000 || lineCount > 20 ? 'high' : 'medium';
+    try {
+      await fetch('/api/interviews/events', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          interviewId,
+          token,
+          events: [{
+            clientId: `code-paste-${Date.now()}-${Math.floor(Math.random() * 1000000)}`,
+            type: 'code-paste',
+            detail: `Large paste into the code pad: ${pastedLength} characters, ${lineCount} lines`,
+            severity,
+            occurredAt: new Date().toISOString(),
+            awaySeconds: null,
+            questionId: currentQuestion ? currentQuestion.id : null,
+          }],
+        }),
+      });
+    } catch (e) { /* flagging is best effort; the paste itself still lands */ }
+  };
+
+  const handleCodePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const pasted = e.clipboardData ? e.clipboardData.getData('text') : '';
+    if (!pasted) return;
+    const lineCount = pasted.split('\n').length;
+    if (pasted.length <= 200 && lineCount <= 5) return;
+    void postCodePasteFlag(pasted.length, lineCount);
+  };
 
   const currentNote = notes.find((n) => n.interviewer_id === myId && (n.question_id || null) === noteQuestionId);
   useEffect(() => {
@@ -210,6 +286,7 @@ export const InterviewPanel: React.FC<InterviewPanelProps> = (props) => {
         {tabBtn('questions', t('interview.questions'), <ListChecks size={14} />)}
         {tabBtn('notes', t('interview.notes_scores'), <NotebookPen size={14} />)}
         {tabBtn('code', t('interview.code'), <Code2 size={14} />)}
+        {tabBtn('whisper', t('interview.whisper'), <MessageSquare size={14} />)}
       </div>
 
       {loadError && <span style={{ fontSize: '0.8rem', color: '#EF4444' }}>{loadError}</span>}
@@ -275,13 +352,23 @@ export const InterviewPanel: React.FC<InterviewPanelProps> = (props) => {
             {sortedEvents.length === 0 && (
               <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>{t('interview.no_flags_yet')}</span>
             )}
-            {sortedEvents.slice(0, 50).map((e) => (
-              <div key={e.clientId} style={{ display: 'flex', gap: '0.6rem', fontSize: '0.85rem', color: 'var(--text-main)', lineHeight: 1.45, alignItems: 'baseline' }}>
-                <span style={{ color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{new Date(e.occurredAt).toLocaleTimeString()}</span>
-                <span style={{ fontWeight: 700, color: severityColor(e.severity), whiteSpace: 'nowrap' }}>{e.severity}</span>
-                <span>{e.detail || e.type}{e.awaySeconds ? ` (${t('interview.away')} ${e.awaySeconds}s)` : ''}</span>
-              </div>
-            ))}
+            {sortedEvents.slice(0, 50).map((e) => {
+              const pinned = pinnedQuestionFor(e);
+              return (
+                <div key={e.clientId} style={{ display: 'flex', flexDirection: 'column', gap: '0.15rem' }}>
+                  <div style={{ display: 'flex', gap: '0.6rem', fontSize: '0.85rem', color: 'var(--text-main)', lineHeight: 1.45, alignItems: 'baseline' }}>
+                    <span style={{ color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{new Date(e.occurredAt).toLocaleTimeString()}</span>
+                    <span style={{ fontWeight: 700, color: severityColor(e.severity), whiteSpace: 'nowrap' }}>{e.severity}</span>
+                    <span>{e.detail || e.type}{e.awaySeconds ? ` (${t('interview.away')} ${e.awaySeconds}s)` : ''}</span>
+                  </div>
+                  {pinned && (
+                    <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', paddingLeft: '0.6rem' }}>
+                      {t('interview.during_question', { v1: pinned.label, v2: pinned.text.length > 80 ? `${pinned.text.slice(0, 80)}...` : pinned.text })}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
@@ -388,6 +475,7 @@ export const InterviewPanel: React.FC<InterviewPanelProps> = (props) => {
               <textarea
                 value={codeValue}
                 onChange={(e) => props.onCodeChange(e.target.value)}
+                onPaste={handleCodePaste}
                 rows={10}
                 spellCheck={false}
                 placeholder={t('interview.write_code_here')}
@@ -405,6 +493,10 @@ export const InterviewPanel: React.FC<InterviewPanelProps> = (props) => {
             </>
           )}
         </div>
+      )}
+
+      {tab === 'whisper' && (
+        <InterviewWhisper interviewId={interviewId} token={token} myId={myId} myName={myName} />
       )}
     </div>
   );

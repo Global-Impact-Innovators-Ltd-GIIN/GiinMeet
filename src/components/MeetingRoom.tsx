@@ -1639,6 +1639,9 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
     interviewId: interview?.interviewId || null,
     token: interview?.token || null,
     publishLive: interviewPublishLive,
+    // Phase 2 (C1): pass the live question in, so every flag the monitor
+    // emits while it is live is pinned to it.
+    currentQuestion: interviewCurrentQuestion ? { id: interviewCurrentQuestion.id, text: interviewCurrentQuestion.text } : null,
     onFullscreenExit: (count) => {
       // The hook already flagged the exit (live + timeline). The 2nd
       // exit shows a firmer warning on the candidate's screen and the
@@ -1743,6 +1746,10 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
           severity: e.severity === 'high' || e.severity === 'medium' ? e.severity : 'low',
           occurredAt: e.occurred_at || e.occurredAt || new Date().toISOString(),
           awaySeconds: typeof e.away_seconds === 'number' ? e.away_seconds : (typeof e.awaySeconds === 'number' ? e.awaySeconds : null),
+          // Phase 2 (C1): carry the pinned question through, so the panel
+          // can show each flag under the question that was live.
+          questionId: typeof e.question_id === 'string' ? e.question_id : (typeof e.questionId === 'string' ? e.questionId : null),
+          questionText: typeof e.question_text === 'string' ? e.question_text : (typeof e.questionText === 'string' ? e.questionText : null),
         }));
         setInterviewFlags((prev) => {
           const seen = new Set(prev.map((f) => f.clientId));
@@ -2572,7 +2579,7 @@ ${interviewCode}`);
               setInterviewFlags((prev) => {
                 const clientId = typeof ev.clientId === 'string' && ev.clientId ? ev.clientId : `live-${Date.now()}`;
                 if (prev.some((f) => f.clientId === clientId)) return prev;
-                return [{ clientId, type: ev.event_type, detail: typeof ev.detail === 'string' ? ev.detail : '', severity: ev.severity === 'high' || ev.severity === 'medium' ? ev.severity : 'low', occurredAt: ev.occurredAt || new Date().toISOString(), awaySeconds: typeof ev.awaySeconds === 'number' ? ev.awaySeconds : null }, ...prev].slice(0, 200);
+                return [{ clientId, type: ev.event_type, detail: typeof ev.detail === 'string' ? ev.detail : '', severity: ev.severity === 'high' || ev.severity === 'medium' ? ev.severity : 'low', occurredAt: ev.occurredAt || new Date().toISOString(), awaySeconds: typeof ev.awaySeconds === 'number' ? ev.awaySeconds : null, questionId: typeof ev.questionId === 'string' ? ev.questionId : null, questionText: typeof ev.questionText === 'string' ? ev.questionText : null }, ...prev].slice(0, 200);
               });
               return;
             }
@@ -8841,6 +8848,17 @@ ${interviewCode}`);
           <textarea
             value={interviewCode}
             onChange={(e) => interviewCodeChange(e.target.value)}
+            // Phase 2 (C5): a large block pasted here is flagged to the
+            // timeline. Only large pastes count: more than 200 characters
+            // or more than 5 lines. Typing, small pastes and normal edits
+            // never flag, and nothing shows on screen.
+            onPaste={(e) => {
+              const pasted = e.clipboardData?.getData('text') || '';
+              if (!pasted) return;
+              const lineCount = pasted.split('\n').length;
+              if (pasted.length <= 200 && lineCount <= 5) return;
+              interviewMonitor.reportCodePaste(pasted.length, lineCount);
+            }}
             placeholder={t('interview.write_code_here')}
             style={{ flex: 1, minHeight: 0, resize: 'none', border: 'none', outline: 'none', backgroundColor: 'transparent', color: 'var(--text-main)', fontFamily: 'monospace', fontSize: '0.85rem', padding: '0.75rem 0.9rem' }}
           />

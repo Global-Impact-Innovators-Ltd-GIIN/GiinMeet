@@ -39,6 +39,17 @@ export interface InterviewFlagEvent {
   severity: InterviewSeverity;
   occurredAt: string;
   awaySeconds?: number | null;
+  // Phase 2 (C1): the question that was live when the flag happened.
+  // Set by the monitor from the current question the room passes in.
+  // Null when no question was live. The interviewers' panel and the
+  // report show this as the pinned question on the flag.
+  questionId?: string | null;
+  questionText?: string | null;
+}
+
+export interface InterviewCurrentQuestionRef {
+  id: string;
+  text: string;
 }
 
 export interface UseInterviewMonitorOptions {
@@ -48,6 +59,10 @@ export interface UseInterviewMonitorOptions {
   publishLive: (event: InterviewFlagEvent) => void;
   onFullscreenExit: (count: number) => void;
   onEvent?: (event: InterviewFlagEvent) => void;
+  // Phase 2 (C1): the question currently being asked. The room passes
+  // its live question in here; every flag emitted while it is live is
+  // pinned to it. Pass null (or leave it out) when no question is live.
+  currentQuestion?: InterviewCurrentQuestionRef | null;
 }
 
 const QUEUE_KEY = (interviewId: string) => `giin_interview_queue_${interviewId}`;
@@ -69,6 +84,7 @@ export function useInterviewMonitor({
   publishLive,
   onFullscreenExit,
   onEvent,
+  currentQuestion,
 }: UseInterviewMonitorOptions) {
   const hiddenAtRef = useRef<number | null>(null);
   const blurredAtRef = useRef<number | null>(null);
@@ -83,6 +99,15 @@ export function useInterviewMonitor({
   onEventRef.current = onEvent;
   const onFullscreenExitRef = useRef(onFullscreenExit);
   onFullscreenExitRef.current = onFullscreenExit;
+  // Phase 2 (C1): the live question, read at emit time so a flag is
+  // pinned to the question that was live at that exact moment, not
+  // the one live when the hook first rendered.
+  const currentQuestionRef = useRef<InterviewCurrentQuestionRef | null>(currentQuestion ?? null);
+  currentQuestionRef.current = currentQuestion ?? null;
+  // Phase 2 (C5): when a large code paste is flagged through
+  // reportCodePaste, the document paste listener below must not fire
+  // a second generic paste flag for the same paste.
+  const lastCodePasteAtRef = useRef(0);
 
   const readQueue = useCallback((id: string): InterviewFlagEvent[] => {
     try {
@@ -125,6 +150,7 @@ export function useInterviewMonitor({
 
   const emit = useCallback((type: string, detail: string, severity: InterviewSeverity, awaySeconds?: number | null) => {
     if (!interviewId || !token) return;
+    const liveQuestion = currentQuestionRef.current;
     const event: InterviewFlagEvent = {
       clientId: makeClientId(),
       type,
@@ -132,6 +158,8 @@ export function useInterviewMonitor({
       severity,
       occurredAt: new Date().toISOString(),
       awaySeconds: typeof awaySeconds === 'number' ? awaySeconds : null,
+      questionId: liveQuestion ? liveQuestion.id : null,
+      questionText: liveQuestion ? liveQuestion.text : null,
     };
     eventCountRef.current += 1;
     // Live first: the interviewers see it within seconds.
@@ -160,6 +188,21 @@ export function useInterviewMonitor({
 
   const reportConnectionEvent = useCallback((lost: boolean) => {
     emit(lost ? 'connection-lost' : 'connection-restored', lost ? 'Candidate connection lost' : 'Candidate reconnected', 'low', null);
+  }, [emit]);
+
+  // Phase 2 (C5): a large block pasted into the code pad. Called from
+  // the code textarea onPaste handler with the pasted size. Only large
+  // pastes are flagged: the handler itself decides the threshold
+  // (more than 200 characters or more than 5 lines), so typing, small
+  // pastes and normal edits never reach here. The candidate sees no
+  // indication they were flagged. The flag travels the same path as
+  // every monitor flag: live to the interviewers, then persisted to
+  // the timeline with the live question pinned (C1). Severity is high
+  // for a very large paste, medium otherwise.
+  const reportCodePaste = useCallback((pastedLength: number, lineCount: number) => {
+    lastCodePasteAtRef.current = Date.now();
+    const severity: InterviewSeverity = pastedLength > 1000 || lineCount > 20 ? 'high' : 'medium';
+    emit('code-paste', `Candidate pasted ${pastedLength} characters (${lineCount} lines) into the code pad`, severity, null);
   }, [emit]);
 
   useEffect(() => {
@@ -211,7 +254,13 @@ export function useInterviewMonitor({
     };
 
     const onCopy = () => emit('copy', 'Candidate copied text', 'medium', null);
-    const onPaste = () => emit('paste', 'Candidate pasted text', 'high', null);
+    const onPaste = () => {
+      // A large code paste already flagged through reportCodePaste
+      // (the textarea onPaste runs before this document listener for
+      // the same paste) must not also fire a generic paste flag.
+      if (Date.now() - lastCodePasteAtRef.current < 1500) return;
+      emit('paste', 'Candidate pasted text', 'high', null);
+    };
     const onContextMenu = () => emit('right-click', 'Candidate opened the right-click menu', 'medium', null);
 
     const originalOpen = window.open.bind(window);
@@ -249,5 +298,5 @@ export function useInterviewMonitor({
     };
   }, [enabled, interviewId, token, emit, flushQueue]);
 
-  return { reportEvent, reportScreenShareAttempt, reportConnectionEvent, flushQueue };
+  return { reportEvent, reportScreenShareAttempt, reportConnectionEvent, reportCodePaste, flushQueue };
 }
