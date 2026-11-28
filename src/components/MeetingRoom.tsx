@@ -107,11 +107,17 @@ export const tileRoleSuffix = (role?: string | null): string => {
 // word ('Question'). Map either form to its sound key; anything else
 // (including "Just Raise Hand") gets the neutral default.
 export const handRaiseSoundKey = (reason?: string | null): string => {
+  // The reason is the translated menu label, so match the French and
+  // Kinyarwanda words too. Before this, only the English words
+  // matched, so in Kinyarwanda every reason played the neutral chime.
+  // Note: Kinyarwanda uses one word (Igitekerezo) for both Comment
+  // and Idea, so those two cannot be told apart by sound there.
   const r = (reason || '').toLowerCase();
-  if (r.includes('urgent')) return 'hand-urgent';
-  if (r.includes('question')) return 'hand-question';
-  if (r.includes('comment')) return 'hand-comment';
-  if (r.includes('idea')) return 'hand-idea';
+  if (r.includes('urgent') || r.includes('byihutirwa')) return 'hand-urgent';
+  if (r.includes('question') || r.includes('ikibazo')) return 'hand-question';
+  if (r.includes('comment') || r.includes('commentaire')) return 'hand-comment';
+  if (r.includes('idea') || r.includes('idee')) return 'hand-idea';
+  if (r.includes('igitekerezo')) return 'hand-comment';
   return 'hand-raise';
 };
 
@@ -1244,6 +1250,17 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   // useCallback with empty deps) can read the meeting length at end.
   const elapsedSecondsRef = useRef(0);
   const [layoutMode, setLayoutMode] = useState<'grid' | 'speaker' | 'side' | 'focus'>('grid');
+  // Phase 1 (7): video grid pagination. The stage size is tracked on
+  // resize (the room otherwise reads window.innerWidth only at render
+  // time), so the page size follows a phone rotation or a window
+  // resize instead of freezing at the join-time size.
+  const [viewportSize, setViewportSize] = useState(() => ({ width: typeof window !== 'undefined' ? window.innerWidth : 1280, height: typeof window !== 'undefined' ? window.innerHeight : 800 }));
+  const [gridPage, setGridPage] = useState(0);
+  useEffect(() => {
+    const onResize = () => setViewportSize({ width: window.innerWidth, height: window.innerHeight });
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
   // Phase C2a (3): re-render when the UI language changes.
   useUiLanguage();
   const [pinnedKey, setPinnedKey] = useState<string | null>(null);
@@ -3251,6 +3268,11 @@ ${interviewCode}`);
   };
 
   const lowerHand = (userId: string) => {
+    // Only the host (or co-host / moderator, via canModerate) may lower
+    // someone else's hand; anyone may lower their own. Without this
+    // guard the function itself trusted every caller, only the buttons
+    // hid it from non-hosts.
+    if (userId !== myKey && !isAdmin && !canModerate) return;
     if (userId === myKey) {
       setLocalHandRaised(false);
       setHandRaiseReason(null);
@@ -3260,6 +3282,7 @@ ${interviewCode}`);
   };
 
   const clearAllHands = () => {
+    if (!isAdmin && !canModerate) return;
     setLocalHandRaised(false);
     setHandRaiseReason(null);
     setHandRaises([]);
@@ -4809,6 +4832,34 @@ ${interviewCode}`);
     });
   }, [peerStates]);
 
+  // Phase 1 (8): hand-raise queue hygiene. Raises lived only in
+  // local state, so a participant who left stayed in the Speaker
+  // Queue forever and Call on Next spotlighted someone who was gone.
+  // Prune only people this client has actually seen in the room and
+  // who are now absent: the roster starts empty while it loads, so
+  // pruning against the first empty list would wipe the whole queue.
+  const seenParticipantKeysRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const keys = new Set(participants.map(p => p.userId || p.id));
+    const seen = seenParticipantKeysRef.current;
+    const departed = [...seen].filter(k => !keys.has(k) && k !== myKey);
+    keys.forEach(k => seen.add(k));
+    if (departed.length === 0) return;
+    setHandRaises(prev => prev.filter(hr => !departed.includes(hr.userId)));
+  }, [participants, myKey]);
+  // A rejoiner (or a remount) loses localHandRaised while everyone
+  // else still holds their raise. Adopt the queued entry back instead
+  // of showing a lowered hand to the raiser and a raised hand to the
+  // room. A full rejoin with a fresh state still needs a new raise;
+  // there is no join-time queue sync to recover it from (see report).
+  useEffect(() => {
+    if (localHandRaised) return;
+    const mine = handRaises.find(hr => hr.userId === myKey);
+    if (!mine) return;
+    setLocalHandRaised(true);
+    setHandRaiseReason(mine.reason || null);
+  }, [handRaises, localHandRaised, myKey]);
+
   // WebRTC mesh signaling engine
   useEffect(() => {
     // Fix Round 7 (#1): the channel is NOT gated on the meeting
@@ -5452,7 +5503,12 @@ ${interviewCode}`);
       })
       .on('broadcast', { event: 'hand-raise' }, (payload: any) => {
         const data = payload.payload;
-        setHandRaises(prev => [...prev.filter(hr => hr.userId !== data.userId), data]);
+        // A malformed raise (no user, no name) used to enter the queue
+        // as an entry no tile or badge could ever match, and a missing
+        // timestamp sorted it to the front of the queue.
+        if (!data || typeof data.userId !== 'string' || !data.userId || typeof data.name !== 'string' || !data.name) return;
+        const raise = { ...data, timestamp: typeof data.timestamp === 'number' ? data.timestamp : Date.now() };
+        setHandRaises(prev => [...prev.filter(hr => hr.userId !== raise.userId), raise]);
         // The raise itself is the sound trigger: one sound per reason,
         // played for everyone in the room. The raiser is not echoed by
         // the broadcast, so they play their own sound locally in
@@ -5461,6 +5517,7 @@ ${interviewCode}`);
       })
       .on('broadcast', { event: 'lower-hand' }, (payload: any) => {
         const data = payload.payload;
+        if (!data || typeof data.userId !== 'string' || !data.userId) return;
         if (data.userId === myKey) {
           setLocalHandRaised(false);
           setHandRaiseReason(null);
@@ -9700,6 +9757,50 @@ ${interviewCode}`);
               ? (spotlightKey && (spotlightKey === 'local' || remotePeerKeys.includes(spotlightKey)) ? spotlightKey : (pinnedKey && (pinnedKey === 'local' || remotePeerKeys.includes(pinnedKey)) ? pinnedKey : (speakingPeerKey || remotePeerKeys[0] || 'local')))
               : null;
 
+            // Phase 1 (7): video grid pagination. Before this, every
+            // tile rendered at once, so at 10, 15, 20 or 50 people the
+            // grid scrolled and tiles ran under the control bar or off
+            // the stage. Only the tiles that fit the stage show, the
+            // rest sit on later pages. The participants panel is
+            // untouched and still lists everyone.
+            const totalTiles = participants.length + 1;
+            const isPhoneStage = viewportSize.width < 768;
+            const panelWidth = activePanel !== 'none' && !isPhoneStage ? 340 : 0;
+            const stageWidth = Math.max(280, viewportSize.width - panelWidth - (isPhoneStage ? 16 : 48));
+            const stageHeightBase = Math.max(240, viewportSize.height - (isPhoneStage ? 150 : 175));
+            const pageSizeFor = (availH: number): number => {
+              if (layoutMode === 'focus') return totalTiles;
+              if (isPhoneStage) return Math.max(2, Math.min(6, Math.floor(availH / 140)));
+              if (layoutMode === 'speaker') {
+                const spotlightH = Math.min(stageWidth * 9 / 16, availH * 0.62);
+                const remaining = Math.max(108, availH - spotlightH - 24);
+                const cols = Math.max(1, Math.floor((stageWidth + 12) / 182));
+                const rows = Math.max(1, Math.floor((remaining + 12) / 108));
+                return Math.max(2, cols * rows);
+              }
+              if (layoutMode === 'side') return Math.max(1, Math.floor((availH + 20) / 155));
+              const gap = 20;
+              const cols = Math.max(1, Math.floor((stageWidth + gap) / 300));
+              const tileW = (stageWidth - (cols - 1) * gap) / cols;
+              const tileH = tileW * 9 / 16;
+              const rows = Math.max(1, Math.floor((availH + gap) / (tileH + gap)));
+              return Math.max(1, cols * rows);
+            };
+            // In speaker / side-by-side the spotlight tile is always
+            // shown big and only the other tiles paginate; in grid
+            // every tile paginates, spotlight included.
+            const paginatedCount = (layoutMode === 'speaker' || layoutMode === 'side') ? Math.max(0, totalTiles - 1) : totalTiles;
+            let gridPageSize = pageSizeFor(stageHeightBase);
+            let gridTotalPages = Math.max(1, Math.ceil(paginatedCount / gridPageSize));
+            if (gridTotalPages > 1) {
+              gridPageSize = pageSizeFor(Math.max(240, stageHeightBase - 52));
+              gridTotalPages = Math.max(1, Math.ceil(paginatedCount / gridPageSize));
+            }
+            const safeGridPage = Math.min(gridPage, gridTotalPages - 1);
+            const gridPageStart = safeGridPage * gridPageSize;
+            const gridPageEnd = Math.min(paginatedCount, gridPageStart + gridPageSize);
+            const spotlightIsLocal = computedSpotlightKey === 'local';
+
             // Render local video card
             const localVideoCard = (
               <div className={`meeting-card ${isSpeaking && !isMuted ? 'speaking' : ''}${computedSpotlightKey === 'local' ? ' spotlight' : ''}`} style={{
@@ -9805,7 +9906,7 @@ ${interviewCode}`);
                   <div style={{
                     position: 'absolute',
                     top: '12px',
-                    right: '12px',
+                    left: '12px',
                     display: 'flex',
                     alignItems: 'center',
                     gap: '0.35rem',
@@ -9819,7 +9920,7 @@ ${interviewCode}`);
                     boxShadow: '0 4px 12px rgba(0,0,0,0.3)'
                   }}>
                     <Hand size={11} />
-                    <span>{handRaiseReason ? handRaiseReason.split(' ')[1] || handRaiseReason : 'Hand Raised'}</span>
+                    <span>{handRaiseReason ? handRaiseReason.split(' ')[1] || handRaiseReason : t('hand.raised')}</span>
                   </div>
                 )}
 
@@ -10126,7 +10227,7 @@ ${interviewCode}`);
                         boxShadow: '0 4px 12px rgba(0,0,0,0.3)'
                       }}>
                         <Hand size={11} />
-                        <span>#{handRaiseIndex + 1} {userHandRaise.reason ? (userHandRaise.reason.split(' ')[1] || userHandRaise.reason) : 'Raised'}</span>
+                        <span>#{handRaiseIndex + 1} {userHandRaise.reason ? (userHandRaise.reason.split(' ')[1] || userHandRaise.reason) : t('hand.raised_short')}</span>
                       </div>
                     );
                   })()}
@@ -10436,21 +10537,93 @@ ${interviewCode}`);
                 {/* One person in the room: the single tile fills the
                     stage (see .solo-tiles in index.css) instead of a
                     small centred card with empty space on both sides. */}
-                <div className={`meeting-tiles${participants.length === 0 && layoutMode === 'grid' ? ' solo-tiles' : ''}`} style={{
-                  margin: participants.length === 0 && layoutMode === 'grid' ? 'auto' : '0 auto',
-                  flexShrink: 0,
-                  width: '100%',
-                  display: layoutMode === 'side' && window.innerWidth >= 768 ? 'grid' : 'flex',
-                  gridTemplateColumns: layoutMode === 'side' && window.innerWidth >= 768 ? 'minmax(0, 1fr) 240px' : undefined,
-                  flexWrap: 'wrap',
-                  gap: window.innerWidth < 768 ? '0.75rem' : '1.25rem',
-                  justifyContent: 'center',
-                  alignContent: 'flex-start',
-                  alignItems: 'flex-start'
-                }}>
-                  {localVideoCard}
-                  {remoteVideoCards}
-                </div>
+                {(() => {
+                  // Phase 1 (7): which tiles this page shows. Focus
+                  // keeps its old behaviour (spotlight only, the rest
+                  // hidden by CSS) and gets no page controls. Grid
+                  // paginates every tile; speaker / side-by-side keep
+                  // the spotlight big and paginate only the rest.
+                  const isSpotlightLayout = layoutMode === 'speaker' || layoutMode === 'side';
+                  const otherRemoteCards = remoteVideoCards.filter((c: any) => c.key !== computedSpotlightKey);
+                  const spotlightRemoteCard = remoteVideoCards.find((c: any) => c.key === computedSpotlightKey);
+                  const otherTiles: React.ReactNode[] = isSpotlightLayout
+                    ? [...(spotlightIsLocal ? [] : [localVideoCard]), ...otherRemoteCards]
+                    : [];
+                  const pageOthers = isSpotlightLayout ? otherTiles.slice(gridPageStart, gridPageEnd) : [];
+                  const shownCount = isSpotlightLayout ? 1 + pageOthers.length : gridPageEnd - gridPageStart;
+                  return (
+                    <>
+                      <div className={`meeting-tiles${participants.length === 0 && layoutMode === 'grid' ? ' solo-tiles' : ''}`} style={{
+                        margin: participants.length === 0 && layoutMode === 'grid' ? 'auto' : '0 auto',
+                        flexShrink: 0,
+                        width: '100%',
+                        display: layoutMode === 'side' && window.innerWidth >= 768 ? 'grid' : 'flex',
+                        gridTemplateColumns: layoutMode === 'side' && window.innerWidth >= 768 ? 'minmax(0, 1fr) 240px' : undefined,
+                        flexWrap: 'wrap',
+                        gap: window.innerWidth < 768 ? '0.75rem' : '1.25rem',
+                        justifyContent: 'center',
+                        alignContent: 'flex-start',
+                        alignItems: 'flex-start'
+                      }}>
+                        {layoutMode === 'focus' ? (
+                          <>{localVideoCard}{remoteVideoCards}</>
+                        ) : isSpotlightLayout ? (
+                          <>
+                            {spotlightIsLocal ? localVideoCard : spotlightRemoteCard}
+                            {pageOthers.map((el: any, i: number) => (
+                              <React.Fragment key={el?.key ?? `other-${gridPageStart + i}`}>{el}</React.Fragment>
+                            ))}
+                          </>
+                        ) : (
+                          <>
+                            {gridPageStart === 0 && localVideoCard}
+                            {remoteVideoCards.slice(Math.max(0, gridPageStart - 1), Math.max(0, gridPageEnd - 1))}
+                          </>
+                        )}
+                      </div>
+                      {layoutMode !== 'focus' && gridTotalPages > 1 && (
+                        <div className="grid-pagination-bar" style={{
+                          flexShrink: 0,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: '0.75rem',
+                          padding: '0.5rem 0.75rem',
+                          marginTop: '0.75rem',
+                          position: 'sticky',
+                          bottom: 0,
+                          zIndex: 5,
+                          backgroundColor: 'var(--room-stage)',
+                          borderTop: '1px solid var(--border-color)'
+                        }}>
+                          <button
+                            type="button"
+                            onClick={() => setGridPage(safeGridPage - 1)}
+                            disabled={safeGridPage === 0}
+                            aria-label={t('grid.previous_page')}
+                            style={{ minHeight: '40px', padding: '0.4rem 0.9rem', borderRadius: '8px', border: '1px solid var(--border-color)', backgroundColor: 'rgba(255,255,255,0.06)', color: 'var(--text-main)', fontSize: '0.85rem', fontWeight: 700, cursor: safeGridPage === 0 ? 'not-allowed' : 'pointer', opacity: safeGridPage === 0 ? 0.45 : 1 }}
+                          >
+                            {'<'} {t('grid.previous_page')}
+                          </button>
+                          <span style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-main)', whiteSpace: 'nowrap' }}>
+                            {t('grid.page_of', { v1: safeGridPage + 1, v2: gridTotalPages })}
+                            {' '}·{' '}
+                            <span style={{ fontWeight: 500, color: 'var(--text-muted)' }}>{t('grid.showing_people', { v1: shownCount, v2: totalTiles })}</span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setGridPage(safeGridPage + 1)}
+                            disabled={safeGridPage >= gridTotalPages - 1}
+                            aria-label={t('grid.next_page')}
+                            style={{ minHeight: '40px', padding: '0.4rem 0.9rem', borderRadius: '8px', border: '1px solid var(--border-color)', backgroundColor: 'rgba(255,255,255,0.06)', color: 'var(--text-main)', fontSize: '0.85rem', fontWeight: 700, cursor: safeGridPage >= gridTotalPages - 1 ? 'not-allowed' : 'pointer', opacity: safeGridPage >= gridTotalPages - 1 ? 0.45 : 1 }}
+                          >
+                            {t('grid.next_page')} {'>'}
+                          </button>
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
               </div>
             );
           })()
@@ -10473,12 +10646,15 @@ ${interviewCode}`);
             borderLeft: '1px solid #1E293B',
             backgroundColor: 'rgba(11, 15, 25, 0.95)',
             display: 'flex',
+            height: '100%',
             minHeight: 0,
+            flexShrink: 0,
+            overflow: 'hidden',
             flexDirection: 'column',
             animation: 'slide-in 0.2s ease',
             zIndex: 5
           }}>
-            <div className="flex-between" style={{ padding: '1rem 1.25rem', borderBottom: '1px solid #1E293B' }}>
+            <div className="flex-between" style={{ padding: '1rem 1.25rem', borderBottom: '1px solid #1E293B', flexShrink: 0 }}>
               <h4 style={{ color: 'white', fontFamily: 'var(--font-heading)' }}>{t('room.meeting_chat')}</h4>
               {/* Phase C2b (4), chat auto-translation: each reader picks their own language. */}
               <select
@@ -10569,7 +10745,7 @@ ${interviewCode}`);
             </div>
 
             {/* Chat Input */}
-            <form onSubmit={sendChatMessage} className="meeting-chat-form" style={{ padding: '0.75rem', borderTop: '1px solid #1E293B', display: 'flex', gap: '0.5rem' }}>
+            <form onSubmit={sendChatMessage} className="meeting-chat-form" style={{ padding: '0.75rem', borderTop: '1px solid #1E293B', display: 'flex', gap: '0.5rem', flexShrink: 0, minHeight: 0, alignItems: 'center' }}>
               {/* Phase C2b (10), whisper to one person instead of everyone. */}
               <select
                 value={whisperRecipient}
@@ -10610,7 +10786,8 @@ ${interviewCode}`);
                 onChange={(e) => setChatInput(e.target.value)}
                 disabled={(!canSendChat || (isChatLocked && !isAdmin))}
                 style={{
-                  flex: 1,
+                  flex: '1 1 0',
+                  minWidth: 0,
                   padding: '0.5rem 0.75rem',
                   borderRadius: '4px',
                   backgroundColor: (!canSendChat || (isChatLocked && !isAdmin)) ? '#1E293B' : '#090D16',
@@ -10634,7 +10811,8 @@ ${interviewCode}`);
                   justifyContent: 'center',
                   color: 'white',
                   cursor: (!canSendChat || (isChatLocked && !isAdmin)) ? 'not-allowed' : 'pointer',
-                  opacity: (!canSendChat || (isChatLocked && !isAdmin)) ? 0.6 : 1
+                  opacity: (!canSendChat || (isChatLocked && !isAdmin)) ? 0.6 : 1,
+                  flexShrink: 0
                 }}
               >
                 <SendHorizontal size={16} />

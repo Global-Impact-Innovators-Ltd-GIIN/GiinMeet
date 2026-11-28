@@ -1211,6 +1211,42 @@ h1, h2, h3, h4, h5, h6 {
   }
 }
 
+/* Phase 1 (6): chat input and send always visible. The form row
+   holds five controls in a 320px panel, and the text input's default
+   minimum width (its placeholder) used to push the Send button off
+   the right edge, out of sight. The input now shrinks to zero width
+   and every other control is fixed and non-shrinking, so Send is
+   always on screen. The header and the form are pinned (flex-shrink
+   0) and only the message list scrolls. */
+.meeting-chat-form {
+  flex-shrink: 0;
+}
+.meeting-chat-form > input {
+  min-width: 0;
+  flex: 1 1 0;
+}
+.meeting-chat-form > select,
+.meeting-chat-form > label,
+.meeting-chat-form > button,
+.meeting-chat-form > span {
+  flex-shrink: 0;
+}
+@media (max-width: 480px) {
+  .meeting-chat-form {
+    gap: 0.4rem !important;
+    padding: 0.5rem !important;
+  }
+  .meeting-chat-form > select {
+    max-width: 76px;
+  }
+}
+
+/* Phase 1 (7): video grid pagination bar. It sits sticky at the
+   bottom of the stage so it never scrolls away under the tiles. */
+.grid-pagination-bar {
+  flex-shrink: 0;
+}
+
 /* Mobile meeting UI fixes (2026-11-14): 44px panel close targets, and a
    room header that truncates instead of clipping off-screen. */
 
