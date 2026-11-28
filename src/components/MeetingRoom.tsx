@@ -19,7 +19,7 @@ import { startBackgroundFx, type BackgroundFxMode } from '../utils/backgroundFx'
 import { getLocalBrandName } from '../utils/brand';
 import { recordRecentMeeting } from '../utils/recent';
 import TranslatedCaption from './TranslatedCaption';
-import { LiveNotesPad, DocumentViewerPanel, InterpretationPanel, RemoteControlPanel, OrgBadge, VoiceNoteButton, TranslatedChatText, PrivateNote, LANG_LABEL, type InterpretationState, type RemoteControlStatus } from './C2bTools';
+import { LiveNotesPad, DocumentViewerPanel, InterpretationPanel, SignInterpreterPanel, RemoteControlPanel, OrgBadge, VoiceNoteButton, TranslatedChatText, PrivateNote, LANG_LABEL, type InterpretationState, type SignInterpreterState, type RemoteControlStatus } from './C2bTools';
 import { isNoiseSuppressionSupported, loadRnnoiseBinary, readNoiseSuppressionPreference, saveNoiseSuppressionPreference, NOISE_SUPPRESSION_WORKLET_URL, type NoiseSuppressionStatus } from '../utils/noiseSuppression';
 import { useInterviewMonitor, type InterviewFlagEvent } from '../hooks/useInterviewMonitor';
 import { InterviewPanel } from './InterviewPanel';
@@ -256,6 +256,7 @@ export const clearStoredBreakout = (meetingId: string) => {
 
 import { giinApi, supabase, ensureMeetingRoom, generateMeetingPasscode, buildJoinLink, buildWhatsAppInviteUrl, isMeetingHostForUser, getSystemSettings, getMeetingRoomSlug } from '../supabaseClient';
 import { LiveStreamPanel } from './LiveStreamPanel';
+import { TipPanel } from './TipPanel';
 import { GreenRoomPanel } from './GreenRoomPanel';
 import { ShortLinkBox } from './ShortLinkBox';
 import { t, useUiLanguage, LANGUAGES } from '../i18n';
@@ -1461,6 +1462,18 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   // listener hears. The interpreter always hears the original room.
   const [interpretation, setInterpretation] = useState<InterpretationState | null>(null);
   const [listenMode, setListenMode] = useState<'original' | 'interpretation'>('original');
+  // Phase 7 (E3): which language channel I listen to. Saved on this
+  // device, so the room opens on the language I picked last time.
+  const [listenLang, setListenLang] = useState<string>(() => {
+    try { const saved = localStorage.getItem('giin_interpretation_lang'); return saved === 'en' || saved === 'fr' || saved === 'rw' ? saved : 'rw'; } catch (e) { return 'rw'; }
+  });
+  // Phase 7 (E4): the designated sign language interpreter, shared
+  // by the whole room, and my own per-viewer choice to always show
+  // them large. The choice is saved on this device only.
+  const [signInterpreter, setSignInterpreter] = useState<SignInterpreterState | null>(null);
+  const [signSpotlightAlways, setSignSpotlightAlways] = useState<boolean>(() => {
+    try { return localStorage.getItem('giin_sign_spotlight') === 'on'; } catch (e) { return false; }
+  });
   // Remote control (1): the live grant, the remote pointer, and the
   // click ripple the sharer sees. The grant ref is what the LiveKit
   // data handler trusts, state alone would go stale in its closure.
@@ -1478,8 +1491,10 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   const [showLiveTools, setShowLiveTools] = useState(false);
   const interpretationRef = useRef<InterpretationState | null>(null);
   const listenModeRef = useRef<'original' | 'interpretation'>('original');
+  const listenLangRef = useRef<string>(listenLang);
   useEffect(() => { interpretationRef.current = interpretation; }, [interpretation]);
   useEffect(() => { listenModeRef.current = listenMode; }, [listenMode]);
+  useEffect(() => { listenLangRef.current = listenLang; }, [listenLang]);
   useEffect(() => { shareSoundOnRef.current = shareSoundOn; }, [shareSoundOn]);
   // (currentSharerKey and friends live further down, after myKey,
   // peerStates and remoteScreenStreams exist, so no TDZ trap.)
@@ -1510,6 +1525,9 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   const [e2eeEnabled, setE2eeEnabled] = useState(false);
   const [e2eeActive, setE2eeActive] = useState(false);
   const [e2eeWarning, setE2eeWarning] = useState('');
+  // Phase 7 (E12): the in-room encryption banner is dismissible for
+  // this session only; turning encryption on again shows it again.
+  const [e2eeBannerDismissed, setE2eeBannerDismissed] = useState(false);
   // Phase D (38): regulars who bypass the lobby (host only).
   const [regulars, setRegulars] = useState<{ id: string; email: string; name: string | null }[]>([]);
   const [newRegularEmail, setNewRegularEmail] = useState('');
@@ -1598,6 +1616,23 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   useEffect(() => { transcriptsRef.current = transcripts; }, [transcripts]);
   // Phase 6 (D1): a ref mirror of the Q and A list, so the
   // end-of-meeting save reads the latest questions.
+  // Phase 7 (E9), webinar mode: the flag comes from the server route.
+  // Until giinmeet_phase7_rooms_webinar.sql runs the route answers
+  // NOT_CONFIGURED and the meeting is a normal meeting, never a fake
+  // webinar. Speakers are the host, co-hosts and moderators (the
+  // roles the room already has); everyone else is the audience.
+  const [isWebinar, setIsWebinar] = useState(false);
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const data: any = await giinApi.getWebinarStatus(meetingId);
+        if (active && data && data.ok && data.isWebinar) setIsWebinar(true);
+      } catch (e) { /* normal meeting stands */ }
+    })();
+    return () => { active = false; };
+  }, [meetingId]);
+
   const qaQuestionsRef = useRef<{ id: string; text: string; author: string; upvotes: number; upvotedBy: string[]; createdAt: number; answered: boolean }[]>([]);
   useEffect(() => { qaQuestionsRef.current = qaQuestions; }, [qaQuestions]);
   // Phase B (10): AI summary state (generation + stored result).
@@ -2032,6 +2067,12 @@ ${interviewCode}`);
   //   - Ending the meeting, locking it, transferring the host role and
   //     changing room settings stay host-only.
   const canModerate = !!isAdmin || isCoHost || isModerator;
+  // Phase 7 (E9): the audience is everyone in a webinar who is not a
+  // speaker. The audience watches the stage, asks in Q&A and votes in
+  // polls (both already in the room); their mic and camera stay off.
+  const isAudience = isWebinar && !canModerate && !isHost;
+  const isStageRole = (role?: string | null): boolean =>
+    ['host', 'admin', 'cohost', 'moderator'].includes((role || '').toLowerCase().replace(/[-_\s]/g, ''));
   const canAdmit = !!isAdmin || isCoHost;
   // Phase 1 (item 4): live mirror of canAdmit for the long-lived
   // signalling effect, which closes over mount-time values (same
@@ -3818,8 +3859,13 @@ ${interviewCode}`);
   const amRemoteController = !!(remoteControlStatus?.grant && remoteControlStatus.grant.controller_key === myKey && remoteControlStatus.grant.sharer_key === currentSharerKey);
   // Interpretation muting: when I listen to the interpreter, every
   // voice except the interpreter's is muted for me only.
+  const activeListenChannel = (interpretation?.channels && interpretation.channels.length > 0)
+    ? (interpretation.channels.find((c) => c.interpreterLang === listenLang) || null)
+    : (interpretation?.active && interpretation.interpreterKey
+      ? { interpreterKey: interpretation.interpreterKey, interpreterName: interpretation.interpreterName || '', interpreterLang: interpretation.interpreterLang || 'rw' }
+      : null);
   const isInterpretationMutedFor = (peerKey: string) =>
-    listenMode === 'interpretation' && !!interpretation?.active && !!interpretation?.interpreterKey && peerKey !== interpretation.interpreterKey && peerKey !== myKey;
+    listenMode === 'interpretation' && !!activeListenChannel && peerKey !== activeListenChannel.interpreterKey && peerKey !== myKey;
 
   // Phase C2b (3): picking the interpreter also turns spatial audio
   // off for this listener, because spatial audio plays voices through
@@ -3832,6 +3878,12 @@ ${interviewCode}`);
       try { localStorage.setItem('giin_spatial_audio', 'false'); } catch (e) { /* storage unavailable */ }
       triggerToast(t('room.spatial_audio_is_off_while'));
     }
+  };
+
+  // Phase 7 (E3): pick the language channel to listen to.
+  const changeListenLang = (lang: string) => {
+    setListenLang(lang);
+    try { localStorage.setItem('giin_interpretation_lang', lang); } catch (e) { /* the choice still applies for this meeting */ }
   };
 
   // Phase C2b (6): choose my own breakout room. The server verifies
@@ -4981,18 +5033,39 @@ ${interviewCode}`);
       giinApi.getInterpretation(meetingId).then((res: any) => {
         if (!alive) return;
         if (res?.ok === false && res?.reason === 'NOT_CONFIGURED') return;
+        const channels = Array.isArray(res.channels) && res.channels.length > 0
+          ? res.channels
+          : (res?.active && res.interpreterKey ? [{ interpreterKey: res.interpreterKey, interpreterName: res.interpreterName, interpreterLang: res.interpreterLang }] : []);
         const next: InterpretationState = res?.active
-          ? { active: true, interpreterKey: res.interpreterKey, interpreterName: res.interpreterName, interpreterLang: res.interpreterLang }
-          : { active: false };
+          ? { active: true, interpreterKey: res.interpreterKey, interpreterName: res.interpreterName, interpreterLang: res.interpreterLang, channels }
+          : { active: false, channels: [] };
         setInterpretation(next);
         if (!res?.active && listenModeRef.current === 'interpretation') setListenMode('original');
-        if (res?.active && res?.interpreterKey === myKey && listenModeRef.current === 'interpretation') setListenMode('original');
+        if (res?.active && channels.some((c: any) => c.interpreterKey === myKey) && listenModeRef.current === 'interpretation') setListenMode('original');
+        if (res?.active && listenModeRef.current === 'interpretation' && !channels.some((c: any) => c.interpreterLang === listenLangRef.current)) setListenMode('original');
       }).catch(() => { /* next poll retries */ });
     };
     load();
     const interval = setInterval(load, 5000);
     return () => { alive = false; clearInterval(interval); };
   }, [meetingId, myKey]);
+
+  // Phase 7 (E4), sign language interpreter designation. Polled
+  // with the interpretation state, so a host change reaches every
+  // screen within a few seconds.
+  useEffect(() => {
+    let alive = true;
+    const load = () => {
+      giinApi.getSignInterpreter(meetingId).then((res: any) => {
+        if (!alive) return;
+        if (res?.ok === false && res?.reason === 'NOT_CONFIGURED') return;
+        setSignInterpreter(res?.active ? { active: true, interpreterKey: res.interpreterKey, interpreterName: res.interpreterName } : { active: false });
+      }).catch(() => { /* next poll retries */ });
+    };
+    load();
+    const interval = setInterval(load, 5000);
+    return () => { alive = false; clearInterval(interval); };
+  }, [meetingId]);
 
   // Phase C2b (1), remote control grant state, while anyone shares.
   // The grant ref is what the LiveKit data handler trusts.
@@ -6629,6 +6702,7 @@ ${interviewCode}`);
     try {
       const result = await giinApi.setE2eeEnabled(meetingId, enabled);
       setE2eeEnabled(result.enabled);
+      if (result.enabled) setE2eeBannerDismissed(false);
       if (result.enabled) {
         triggerToast(t('room.encryption_is_on_for_this'));
       } else {
@@ -7219,6 +7293,8 @@ ${interviewCode}`);
 
   // Toggle buttons
   const toggleMute = () => {
+    // Phase 7 (E9): the audience has no mic in a webinar.
+    if (isAudience) return;
     const nextMuted = !isMuted;
     setIsMuted(nextMuted);
     if (nextMuted) {
@@ -7252,6 +7328,8 @@ ${interviewCode}`);
   };
 
   const toggleVideo = () => {
+    // Phase 7 (E9): the audience has no camera in a webinar.
+    if (isAudience) return;
     const nextVideoOn = !isVideoOn;
     setIsVideoOn(nextVideoOn);
 
@@ -8221,6 +8299,20 @@ ${interviewCode}`);
     try { localStorage.setItem('giin_auto_spotlight', next ? 'on' : 'off'); } catch (e) { /* the toggle still applies for this meeting */ }
     if (next && layoutMode === 'grid') setLayoutMode('speaker');
     triggerToast(next ? t('room.auto_spotlight_on') : t('room.auto_spotlight_off'));
+  };
+
+  // Phase 7 (E4): always show the sign interpreter large, on MY
+  // screen only. Turning it on while the room is in grid view moves
+  // to speaker view, so the big card the toggle promises is actually
+  // visible. With no sign interpreter designated, it says so instead
+  // of pretending to work.
+  const toggleSignSpotlight = () => {
+    if (!signInterpreter?.active) { triggerToast(t('room.no_sign_interpreter_to_show')); return; }
+    const next = !signSpotlightAlways;
+    setSignSpotlightAlways(next);
+    try { localStorage.setItem('giin_sign_spotlight', next ? 'on' : 'off'); } catch (e) { /* the toggle still applies for this meeting */ }
+    if (next && layoutMode === 'grid') setLayoutMode('speaker');
+    triggerToast(next ? t('room.sign_interpreter_spotlight_on') : t('room.sign_interpreter_spotlight_off'));
   };
 
   // Pre-join background choice: apply the choice saved in PreJoinCheck
@@ -9522,6 +9614,24 @@ ${interviewCode}`);
       border: isFullscreen ? 'none' : '1px solid var(--border-color)',
       animation: 'pop-in var(--transition-normal)'
     }}>
+      {/* Phase 7 (E9), webinar audience banner: the audience sees the
+          stage, asks in Q&A and votes in polls, with mic and camera off.
+          Honest limit: the room does not yet hide audience video tiles
+          from other audience members (stage-only video layout is
+          follow-up work), and the 1,000-person capacity is NOT
+          load-tested, the schedule form says so plainly. */}
+      {isAudience && (
+        <div role="status" style={{ backgroundColor: '#78350F', color: '#FEF3C7', padding: '0.6rem 1rem', fontSize: '0.85rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', borderBottom: '1px solid #92400E' }}>
+          <span>{t('web.you_are_in_the_audience')}</span>
+          <span style={{ fontWeight: 400 }}>{t('web.audience_can_use_qa_polls')}</span>
+        </div>
+      )}
+      {isWebinar && !isAudience && (
+        <div role="status" style={{ backgroundColor: '#1E3A5F', color: '#DBEAFE', padding: '0.6rem 1rem', fontSize: '0.85rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', borderBottom: '1px solid #1E40AF' }}>
+          <span>{t('web.webinar_live')}</span>
+          <span style={{ fontWeight: 400 }}>{t('web.webinar_capacity_note')}</span>
+        </div>
+      )}
       {/* Live Interview Mode: candidate banners. One stacked pill
           column, so the full screen notice, the Recording indicator and
           the current question never cover each other. Interviewers never
@@ -10210,7 +10320,9 @@ ${interviewCode}`);
                       zIndex: 10
                     }}>
                       <span style={{ fontWeight: 600, color: 'var(--color-accent)' }}>{p.name}{tileRoleSuffix(p.role)}</span>
+                    {isWebinar && isStageRole(p.role) && (<span style={{ fontSize: '0.65rem', fontWeight: 800, color: 'black', backgroundColor: '#F59E0B', padding: '2px 6px', borderRadius: '10px' }}>{t('web.stage')}</span>)}
                     {pinnedKeys.includes(peerKey) && (<span style={{ fontSize: '0.65rem', fontWeight: 800, color: 'black', backgroundColor: 'var(--color-accent)', padding: '2px 6px', borderRadius: '10px' }}>{t('room.pinned')}</span>)}
+                    {signInterpreter?.active && signInterpreter.interpreterKey === peerKey && (<span style={{ fontSize: '0.65rem', fontWeight: 800, color: 'black', backgroundColor: 'var(--color-accent)', padding: '2px 6px', borderRadius: '10px' }}>{t('room.sign_interpreter')}</span>)}
                     {/* Phase C2b (11), organisation badge on the tile. */}
                     <OrgBadge org={orgBadges[peerKey]} />
                       {pState.isMuted ? <MicOff size={14} color="#EF4444" /> : <Mic size={14} color="#10B981" />}
@@ -10518,15 +10630,25 @@ ${interviewCode}`);
             const lastSpeakerKey = autoSpotlightKey && (autoSpotlightKey === 'local' || remotePeerKeys.includes(autoSpotlightKey)) ? autoSpotlightKey : null;
             // Phase C2a (8): Focus uses the same spotlight as Speaker
             // and Side-by-side, then hides every other tile.
-            // Priority never changes: host spotlight first, then your
-            // pin, then (only while auto spotlight is on) the last
-            // speaker, then the speaker right now, then the first
-            // person. A manual pin or spotlight set by the host or by
-            // you always wins over auto spotlight, it never fights it.
-            // With auto spotlight off the big card is stable: host
-            // spotlight, pin, or the first person, never the speaker.
+            // Priority never changes: host spotlight first, then the
+            // sign interpreter when my toggle is on, then your pin,
+            // then (only while auto spotlight is on) the last speaker,
+            // then the speaker right now, then the first person. A
+            // manual pin or spotlight set by the host or by you always
+            // wins over auto spotlight, it never fights it. With auto
+            // spotlight off the big card is stable: host spotlight,
+            // sign interpreter, pin, or the first person, never the
+            // speaker.
+            // Phase 7 (E4): the sign interpreter's tile key ('local'
+            // when I am the interpreter). When my toggle is on, it
+            // leads the effective pin list, so the interpreter is
+            // first in the grid pinned row too.
+            const signTileKey = signSpotlightAlways && signInterpreter?.active && signInterpreter.interpreterKey
+              ? (signInterpreter.interpreterKey === myKey ? 'local' : signInterpreter.interpreterKey)
+              : null;
+            const effectivePinnedKeys = signTileKey ? [signTileKey, ...pinnedKeys.filter(k => k !== signTileKey)] : pinnedKeys;
             const computedSpotlightKey = (layoutMode === 'speaker' || layoutMode === 'side' || layoutMode === 'focus')
-              ? (spotlightKey && (spotlightKey === 'local' || remotePeerKeys.includes(spotlightKey)) ? spotlightKey : (pinnedKey && (pinnedKey === 'local' || remotePeerKeys.includes(pinnedKey)) ? pinnedKey : (autoSpotlight ? (lastSpeakerKey || speakingPeerKey || remotePeerKeys[0] || 'local') : (remotePeerKeys[0] || 'local'))))
+              ? (spotlightKey && (spotlightKey === 'local' || remotePeerKeys.includes(spotlightKey)) ? spotlightKey : (signTileKey && (signTileKey === 'local' || remotePeerKeys.includes(signTileKey)) ? signTileKey : (pinnedKey && (pinnedKey === 'local' || remotePeerKeys.includes(pinnedKey)) ? pinnedKey : (autoSpotlight ? (lastSpeakerKey || speakingPeerKey || remotePeerKeys[0] || 'local') : (remotePeerKeys[0] || 'local')))))
               : null;
 
             // Phase 1 (7): video grid pagination. Before this, every
@@ -10563,7 +10685,7 @@ ${interviewCode}`);
             // every tile paginates, spotlight included.
             // Phase 3 (A10): in grid view the pinned tiles live in the
             // pinned row above the grid, so they do not paginate.
-            const paginatedCount = (layoutMode === 'speaker' || layoutMode === 'side') ? Math.max(0, totalTiles - 1) : (layoutMode === 'grid' ? Math.max(0, totalTiles - pinnedKeys.length) : totalTiles);
+            const paginatedCount = (layoutMode === 'speaker' || layoutMode === 'side') ? Math.max(0, totalTiles - 1) : (layoutMode === 'grid' ? Math.max(0, totalTiles - effectivePinnedKeys.length) : totalTiles);
             let gridPageSize = pageSizeFor(stageHeightBase);
             let gridTotalPages = Math.max(1, Math.ceil(paginatedCount / gridPageSize));
             if (gridTotalPages > 1) {
@@ -10732,6 +10854,7 @@ ${interviewCode}`);
                       everyone else is just their name. */}
                   <span style={{ fontWeight: 600, color: 'var(--color-accent)' }}>You{isAdmin ? ' (Host)' : isCoHost ? ' (Co-host)' : isModerator ? ' (Moderator)' : ''}</span>
                   {pinnedKeys.includes('local') && (<span style={{ fontSize: '0.65rem', fontWeight: 800, color: 'black', backgroundColor: 'var(--color-accent)', padding: '2px 6px', borderRadius: '10px' }}>{t('room.pinned')}</span>)}
+                  {signInterpreter?.active && signInterpreter.interpreterKey === myKey && (<span style={{ fontSize: '0.65rem', fontWeight: 800, color: 'black', backgroundColor: 'var(--color-accent)', padding: '2px 6px', borderRadius: '10px' }}>{t('room.sign_interpreter')}</span>)}
                   {isMuted ? <MicOff size={11} color="#EF4444" /> : <Mic size={11} color="#10B981" />}
                   <span
                     style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: engineType === 'LIVEKIT' ? '#10B981' : 'var(--color-accent)' }}
@@ -11054,7 +11177,9 @@ ${interviewCode}`);
                     zIndex: 10
                   }}>
                     <span style={{ fontWeight: 600, color: 'var(--color-accent)' }}>{p.name}{tileRoleSuffix(p.role)}</span>
+                    {isWebinar && isStageRole(p.role) && (<span style={{ fontSize: '0.65rem', fontWeight: 800, color: 'black', backgroundColor: '#F59E0B', padding: '2px 6px', borderRadius: '10px' }}>{t('web.stage')}</span>)}
                     {pinnedKeys.includes(peerKey) && (<span style={{ fontSize: '0.65rem', fontWeight: 800, color: 'black', backgroundColor: 'var(--color-accent)', padding: '2px 6px', borderRadius: '10px' }}>{t('room.pinned')}</span>)}
+                    {signInterpreter?.active && signInterpreter.interpreterKey === peerKey && (<span style={{ fontSize: '0.65rem', fontWeight: 800, color: 'black', backgroundColor: 'var(--color-accent)', padding: '2px 6px', borderRadius: '10px' }}>{t('room.sign_interpreter')}</span>)}
                     {/* Phase C2b (11), organisation badge on the tile. */}
                     <OrgBadge org={orgBadges[peerKey]} />
                     {pState.isMuted ? <MicOff size={11} color="#EF4444" /> : <Mic size={11} color="#10B981" />}
@@ -11336,27 +11461,27 @@ ${interviewCode}`);
                   // the pinned tiles, in pin order, so the grid below
                   // shows only the unpinned tiles. A pinned tile never
                   // appears twice: it is in the row, not in the grid.
-                  const pinnedRemoteCards = remoteVideoCards.filter((c: any) => pinnedKeys.includes(String(c.key)));
-                  const pinnedLocalCard = pinnedKeys.includes('local') ? localVideoCard : null;
+                  const pinnedRemoteCards = remoteVideoCards.filter((c: any) => effectivePinnedKeys.includes(String(c.key)));
+                  const pinnedLocalCard = effectivePinnedKeys.includes('local') ? localVideoCard : null;
                   const pinnedRowCards: React.ReactNode[] = [
                     ...(pinnedLocalCard ? [<React.Fragment key="pinned-local">{pinnedLocalCard}</React.Fragment>] : []),
                     ...pinnedRemoteCards
                   ];
-                  const unpinnedRemoteCards = remoteVideoCards.filter((c: any) => !pinnedKeys.includes(String(c.key)));
+                  const unpinnedRemoteCards = remoteVideoCards.filter((c: any) => !effectivePinnedKeys.includes(String(c.key)));
                   const gridPageTiles: React.ReactNode[] = [
-                    ...(pinnedKeys.includes('local') ? [] : [<React.Fragment key="grid-local">{localVideoCard}</React.Fragment>]),
+                    ...(effectivePinnedKeys.includes('local') ? [] : [<React.Fragment key="grid-local">{localVideoCard}</React.Fragment>]),
                     ...unpinnedRemoteCards
                   ];
                   const visibleGridTiles = gridPageTiles.slice(gridPageStart, gridPageEnd);
-                  const shownCount = isSpotlightLayout ? 1 + pageOthers.length : visibleGridTiles.length + (layoutMode === 'grid' ? pinnedKeys.length : 0);
+                  const shownCount = isSpotlightLayout ? 1 + pageOthers.length : visibleGridTiles.length + (layoutMode === 'grid' ? effectivePinnedKeys.length : 0);
                   return (
                     <>
                       {/* Phase 3 (A10): pinned row, grid view only. */}
                       {layoutMode === 'grid' && pinnedRowCards.length > 0 && (
-                        <div style={{ margin: '0 auto 0.75rem auto', width: '100%', flexShrink: 0 }} role="region" aria-label={t('room.pinned_videos', { v1: pinnedKeys.length })}>
+                        <div style={{ margin: '0 auto 0.75rem auto', width: '100%', flexShrink: 0 }} role="region" aria-label={t('room.pinned_videos', { v1: effectivePinnedKeys.length })}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem', flexWrap: 'wrap' }}>
                             <Pin size={14} color="var(--color-accent)" aria-hidden="true" />
-                            <span style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-main)' }}>{t('room.pinned_videos', { v1: pinnedKeys.length })}</span>
+                            <span style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-main)' }}>{t('room.pinned_videos', { v1: effectivePinnedKeys.length })}</span>
                             <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{t('room.pinned_videos_hint')}</span>
                             <button type="button" onClick={unpinAllPins} style={{ marginLeft: 'auto', minHeight: '32px', padding: '0.25rem 0.7rem', borderRadius: '8px', border: '1px solid var(--border-color)', backgroundColor: 'transparent', color: 'var(--text-main)', fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer' }}>{t('room.unpin_all')}</button>
                           </div>
@@ -11859,6 +11984,13 @@ ${interviewCode}`);
             </div>
             <div style={{ flex: 1, minHeight: 0, padding: '0 1rem 1rem', display: 'flex', flexDirection: 'column' }}>
               <LiveStreamPanel meetingId={meetingId} roomSlug={getMeetingRoomSlug(meetingId)} onStreamingChange={handleStreamingChange} />
+              {/* Phase 7 (E7), tips and gifting during a live stream:
+                  preset amounts, a tip feed, and totals per stream.
+                  Tips record as pledged until a payment provider is
+                  connected, and the panel says so. */}
+              <div style={{ marginTop: '1rem', paddingTop: '1rem', borderTop: '1px solid #1E293B' }}>
+                <TipPanel meetingId={meetingId} tipperName={currentUser?.name || 'Guest'} />
+              </div>
             </div>
           </div>
         )}
@@ -14022,23 +14154,45 @@ ${interviewCode}`);
                 {liveToolsTab === 'notes' && <LiveNotesPad meetingId={meetingId} myKey={myKey} />}
                 {liveToolsTab === 'docs' && <DocumentViewerPanel meetingId={meetingId} isAdmin={isAdmin} canTurnExtra={amRemoteController} />}
                 {liveToolsTab === 'interpret' && (
-                  <InterpretationPanel
-                    meetingId={meetingId}
-                    isAdmin={isAdmin}
-                    myKey={myKey}
-                    participants={[{ key: myKey, name: currentUser?.name || 'You' }, ...participants.map(p => ({ key: p.userId || p.id, name: p.name }))]}
-                    state={interpretation}
-                    listenMode={listenMode}
-                    onListenModeChange={changeListenMode}
-                    onChanged={() => {
-                      giinApi.getInterpretation(meetingId).then((res: any) => {
-                        if (res?.ok === false) return;
-                        setInterpretation(res?.active
-                          ? { active: true, interpreterKey: res.interpreterKey, interpreterName: res.interpreterName, interpreterLang: res.interpreterLang }
-                          : { active: false });
-                      }).catch(() => { /* the 5 s poll refreshes it */ });
-                    }}
-                  />
+                  <>
+                    <InterpretationPanel
+                      meetingId={meetingId}
+                      isAdmin={isAdmin}
+                      myKey={myKey}
+                      participants={[{ key: myKey, name: currentUser?.name || 'You' }, ...participants.map(p => ({ key: p.userId || p.id, name: p.name }))]}
+                      state={interpretation}
+                      listenMode={listenMode}
+                      listenLang={listenLang}
+                      onListenModeChange={changeListenMode}
+                      onListenLangChange={changeListenLang}
+                      onChanged={() => {
+                        giinApi.getInterpretation(meetingId).then((res: any) => {
+                          if (res?.ok === false) return;
+                          const channels = Array.isArray(res.channels) && res.channels.length > 0
+                            ? res.channels
+                            : (res?.active && res.interpreterKey ? [{ interpreterKey: res.interpreterKey, interpreterName: res.interpreterName, interpreterLang: res.interpreterLang }] : []);
+                          setInterpretation(res?.active
+                            ? { active: true, interpreterKey: res.interpreterKey, interpreterName: res.interpreterName, interpreterLang: res.interpreterLang, channels }
+                            : { active: false, channels: [] });
+                        }).catch(() => { /* the 5 s poll refreshes it */ });
+                      }}
+                    />
+                    <SignInterpreterPanel
+                      meetingId={meetingId}
+                      isAdmin={isAdmin}
+                      myKey={myKey}
+                      participants={[{ key: myKey, name: currentUser?.name || 'You' }, ...participants.map(p => ({ key: p.userId || p.id, name: p.name }))]}
+                      state={signInterpreter}
+                      signSpotlightAlways={signSpotlightAlways}
+                      onToggleSignSpotlight={toggleSignSpotlight}
+                      onChanged={() => {
+                        giinApi.getSignInterpreter(meetingId).then((res: any) => {
+                          if (res?.ok === false) return;
+                          setSignInterpreter(res?.active ? { active: true, interpreterKey: res.interpreterKey, interpreterName: res.interpreterName } : { active: false });
+                        }).catch(() => { /* the 5 s poll refreshes it */ });
+                      }}
+                    />
+                  </>
                 )}
               </div>
             ) : !isAgendaTabActive ? (
@@ -14201,6 +14355,44 @@ ${interviewCode}`);
         </>
       )}
 
+      {/* Phase 7 (E12): visible encryption status banner, above the
+          toolbar. The small chip in the toolbar only says "Encrypted
+          media"; this banner states plainly what is covered (audio
+          and video only) and what is NOT covered (chat, files,
+          recordings, transcripts). When media on this device is not
+          actually encrypted (no passcode entered), it says so instead
+          of pretending. Dismiss is per session only. */}
+      {e2eeEnabled && !e2eeBannerDismissed && (
+        <div
+          role="status"
+          style={{
+            display: 'flex', alignItems: 'flex-start', gap: '0.75rem',
+            margin: '0 1rem 0.5rem', padding: '0.6rem 0.9rem', borderRadius: '8px',
+            border: `1px solid ${e2eeActive ? 'rgba(16,185,129,0.5)' : 'rgba(245,158,11,0.5)'}`,
+            backgroundColor: e2eeActive ? 'rgba(16,185,129,0.08)' : 'rgba(245,158,11,0.08)',
+            color: 'white', fontSize: '0.85rem', lineHeight: 1.5,
+          }}
+        >
+          <span style={{ flex: 1, minWidth: 0 }}>
+            <strong>{t('room.e2ee_banner_title')}: </strong>
+            {t('room.e2ee_banner_covered')}{' '}
+            <span style={{ color: e2eeActive ? '#A7F3D0' : '#FDE68A' }}>{t('room.e2ee_banner_not_covered')}</span>
+            {!e2eeActive && (
+              <span style={{ display: 'block', marginTop: '0.25rem' }}>{t('room.e2ee_banner_standard_here')}</span>
+            )}
+          </span>
+          <button
+            type="button"
+            onClick={() => setE2eeBannerDismissed(true)}
+            aria-label={t('room.e2ee_banner_dismiss')}
+            title={t('room.e2ee_banner_dismiss')}
+            style={{ background: 'none', border: '1px solid #1E293B', borderRadius: '6px', color: 'var(--text-muted)', cursor: 'pointer', padding: '0.3rem 0.5rem', fontSize: '0.8rem', flexShrink: 0, whiteSpace: 'nowrap' }}
+          >
+            {t('room.e2ee_banner_dismiss')}
+          </button>
+        </div>
+      )}
+
       {/* Toolbar / Controls */}
       {isDirectCall ? (
         <div className="direct-call-pill" style={{
@@ -14227,7 +14419,7 @@ ${interviewCode}`);
           {/* Mute Audio, with a device picker chevron (mic + speaker). */}
           <div style={{ display: 'flex', alignItems: 'center', position: 'relative', flexShrink: 0 }}>
             <button
-              onClick={toggleMute}
+              onClick={toggleMute} disabled={isAudience} aria-disabled={isAudience}
               style={{
                 width: '48px',
                 height: '56px',
@@ -14303,7 +14495,7 @@ ${interviewCode}`);
           {/* Toggle Video, with a device picker chevron (camera). */}
           <div style={{ display: 'flex', alignItems: 'center', position: 'relative', flexShrink: 0 }}>
             <button
-              onClick={toggleVideo}
+              onClick={toggleVideo} disabled={isAudience} aria-disabled={isAudience}
               style={{
                 width: '48px',
                 height: '56px',
@@ -14764,6 +14956,36 @@ ${interviewCode}`);
             <span style={{ fontSize: '0.55rem', fontWeight: 600 }}>{t('room.auto_spotlight')}</span>
           </button>
 
+          {/* Phase 7 (E4): always show the sign interpreter large, on
+              my screen only. A real button, keyboard operable, with a
+              pressed state and a label. With no sign interpreter
+              designated, tapping it says so. */}
+          <button
+            type="button"
+            onClick={toggleSignSpotlight}
+            aria-pressed={signSpotlightAlways}
+            aria-label={t('room.sign_interpreter_large')}
+            style={{
+              width: '56px',
+              height: '56px',
+              borderRadius: '14px',
+              backgroundColor: signSpotlightAlways ? 'var(--color-primary)' : 'rgba(255, 255, 255, 0.1)',
+              border: 'none',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '2px',
+              color: 'white',
+              cursor: 'pointer',
+              transition: 'all 0.2s ease'
+            }}
+            title={signSpotlightAlways ? t('room.sign_interpreter_spotlight_on') : t('room.sign_interpreter_spotlight_off')}
+          >
+            <Hand size={18} />
+            <span style={{ fontSize: '0.55rem', fontWeight: 600 }}>{t('room.sign_interpreter_large')}</span>
+          </button>
+
           {/* End Call / Hang Up */}
           <button 
             onClick={handleLeaveOrEnd}
@@ -14887,7 +15109,7 @@ ${interviewCode}`);
             <div style={{ display: 'flex', alignItems: 'center', position: 'relative', flexShrink: 0 }}>
               <button
                 className="toolbar-control-btn"
-                onClick={toggleMute}
+                onClick={toggleMute} disabled={isAudience} aria-disabled={isAudience}
                 style={{
                   width: '40px',
                   height: '40px',
@@ -14939,7 +15161,7 @@ ${interviewCode}`);
             <div style={{ display: 'flex', alignItems: 'center', position: 'relative', flexShrink: 0 }}>
               <button
                 className="toolbar-control-btn"
-                onClick={toggleVideo}
+                onClick={toggleVideo} disabled={isAudience} aria-disabled={isAudience}
                 style={{
                   width: '40px',
                   height: '40px',

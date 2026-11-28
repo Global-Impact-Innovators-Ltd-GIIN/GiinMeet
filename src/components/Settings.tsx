@@ -3,13 +3,14 @@ import {
   User, Bell, Video, Shield, Globe, Moon, Sun, Save, Check, 
   Terminal, Volume2, Camera, Sliders, RefreshCw, 
   Smartphone, Activity, Database, Zap, Download, Keyboard,
-  Image as ImageIcon, Trash2, Cpu, Type, Palette, Building2, Code
+  Image as ImageIcon, Trash2, Cpu, Type, Palette, Building2, Code, Plug
 } from 'lucide-react';
 import { supabase } from '../supabaseClient';
 import { applyAccentColor, applyBorderRadius, applyFont, applyGlassOpacity, applyUiStyle } from '../utils/theme';
 import { probeBrandSupport, loadWorkspaceBrand, saveWorkspaceBrand, resetWorkspaceBrand, DEFAULT_BRAND_NAME, DEFAULT_BRAND_SLOGAN, DEFAULT_BRAND_ACCENT, DEFAULT_BRAND_ACCENT_HOVER, type WorkspaceBrand } from '../utils/brand';
 import { OrganisationsPanel } from './OrganisationsPanel';
 import { ApiDeveloperPanel } from './ApiDeveloperPanel';
+import { IntegrationsPanel } from './IntegrationsPanel';
 import type { PlanTier } from '../utils/tiers';
 import { t } from '../i18n';
 
@@ -111,7 +112,7 @@ export const Settings: React.FC<SettingsProps> = ({
   userSocialHandles = {},
   onUpdateProfile,
 }) => {
-  const [activeCategory, setActiveCategory] = useState<'profile' | 'branding' | 'workspace' | 'devices' | 'shortcuts' | 'security' | 'diagnostics' | 'notifications' | 'meetings' | 'organisations' | 'developer'>('profile');
+  const [activeCategory, setActiveCategory] = useState<'profile' | 'branding' | 'workspace' | 'devices' | 'shortcuts' | 'security' | 'diagnostics' | 'notifications' | 'meetings' | 'organisations' | 'integrations' | 'developer'>('profile');
   
   // Profile settings state
   const [name, setName] = useState(userName);
@@ -800,6 +801,7 @@ export const Settings: React.FC<SettingsProps> = ({
     { id: 'notifications', name: 'Notifications', icon: Bell, desc: 'Alert channels & push filters' },
     { id: 'meetings', name: 'Meeting Defaults', icon: Sliders, desc: 'Microphone & camera preset switches' },
     { id: 'organisations', name: 'Organisations', icon: Building2, desc: 'White-label brands and members' },
+    { id: 'integrations', name: 'Integrations', icon: Plug, desc: 'Slack, WhatsApp, Drive, Moodle and Canvas' },
     { id: 'developer', name: 'Developer', icon: Code, desc: 'API keys and webhooks' },
   ];
 
@@ -1727,6 +1729,12 @@ export const Settings: React.FC<SettingsProps> = ({
           <div>
             <PanelHeader icon={Code} title={t('set.developer')} subtitle="API keys and webhooks." />
             <ApiDeveloperPanel planTier={planTier} onUpgrade={() => onNavigate?.('billing')} />
+          </div>
+        )}
+        {activeCategory === 'integrations' && (
+          <div>
+            <PanelHeader icon={Plug} title={t('int.title')} subtitle="Slack, WhatsApp, Drive, Moodle and Canvas." />
+            <IntegrationsPanel />
           </div>
         )}
         {activeCategory === 'meetings' && (

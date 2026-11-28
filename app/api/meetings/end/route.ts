@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { RoomServiceClient } from 'livekit-server-sdk';
 import { checkRateLimit, readJsonBody } from '../../_lib/security';
-import { deliverMeetingEvent } from '../../_lib/phaseD';
+import { deliverMeetingEvent, deliverSlackNotices } from '../../_lib/phaseD';
 
 // End a meeting, server-side, for real. The old client-side end only set
 // the meeting status (and overwrote its notes with a canned string). This
@@ -76,7 +76,7 @@ export async function POST(req: NextRequest) {
     }
     const { data: meeting } = await admin
       .from('meetings')
-      .select('id, admin_id, user_id, title, time')
+      .select('id, admin_id, user_id, title, time, organisation_id')
       .eq('id', meetingId)
       .maybeSingle();
     if (!meeting || !isCurrentHost(meeting, user.id)) {
@@ -174,6 +174,14 @@ export async function POST(req: NextRequest) {
       title: (meeting as any).title || null,
       time: (meeting as any).time || null,
     });
+    // Phase 7 (E15): the same event as a Slack notice for the
+    // meeting's organisation, when it has a Slack integration.
+    await deliverSlackNotices(admin, {
+      id: meetingId,
+      title: (meeting as any).title || null,
+      time: (meeting as any).time || null,
+      organisation_id: (meeting as any).organisation_id || null,
+    }, 'meeting.ended');
 
     return NextResponse.json({ ok: true, livekitRoomDeleted, chatFilesDeleted, ...(livekitWarning ? { livekitWarning } : {}) });
   } catch (err: any) {

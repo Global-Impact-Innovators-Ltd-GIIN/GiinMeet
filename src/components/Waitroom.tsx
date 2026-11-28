@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { ShieldAlert, ArrowLeft, Loader2, Sparkles, UserPlus, CheckCircle } from 'lucide-react';
 import { giinApi, supabase, isMeetingHostForUser } from '../supabaseClient';
 import { t } from '../i18n';
+import { formatMoney, PAYMENT_METHODS } from '../utils/payments';
 
 interface WaitroomProps {
   meetingId: string;
@@ -79,12 +80,44 @@ export const Waitroom: React.FC<WaitroomProps> = ({
     brand: { name: string; logoUrl: string | null; accent: string | null; slogan: string | null } | null;
     greenRoom?: { enabled: boolean; live: boolean; configured: boolean };
   } | null>(null);
+  // Phase 7 (E9), webinar registration. Optional, never a gate:
+  // the guest registers here, then joins exactly as before. A
+  // webinar the guest already registered for (same email, same
+  // browser) shows the thanks note instead of the form again.
+  const [webinarStatus, setWebinarStatus] = useState<'unknown' | 'webinar' | 'normal' | 'unavailable'>('unknown');
+  const [regName, setRegName] = useState('');
+  const [regEmail, setRegEmail] = useState('');
+  const [regBusy, setRegBusy] = useState(false);
+  const [regDone, setRegDone] = useState(false);
+  const [regError, setRegError] = useState('');
+
   const [knockMessage, setKnockMessage] = useState('');
   const [knockSent, setKnockSent] = useState(false);
   const [knockError, setKnockError] = useState('');
   const [lobbyMessage, setLobbyMessage] = useState('');
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [regularChecked, setRegularChecked] = useState(false);
+
+  // Phase 7 (E5), paid meeting gate. The price is read once on entry:
+  // a paid meeting shows its price here before any join is attempted,
+  // and a guest who has not paid (or been granted access by the host)
+  // cannot join. The host always passes, and the LiveKit token route
+  // is the final gate either way, so a stale screen cannot slip in.
+  // Until a payment provider is connected, nobody can pay: a guest
+  // can only reserve a place, and the host grants access by hand.
+  const [paidGate, setPaidGate] = useState<any | null>(null);
+  const [paidEmail, setPaidEmail] = useState('');
+  const [paidVerified, setPaidVerified] = useState(false);
+  const [checkEmail, setCheckEmail] = useState('');
+  const [checkNote, setCheckNote] = useState<string | null>(null);
+  const [checkingAccess, setCheckingAccess] = useState(false);
+  const [reserveName, setReserveName] = useState('');
+  const [reserveEmail, setReserveEmail] = useState('');
+  const [reserveMethod, setReserveMethod] = useState('mobile_money');
+  const [reserving, setReserving] = useState(false);
+  const [reserveNote, setReserveNote] = useState<string | null>(null);
+  const paidLinkRef = useRef(false);
+  const paidBlocked = !!paidGate && !!paidGate.isPaid && !paidGate.isHost && paidGate.ownStatus !== 'paid' && !paidVerified;
 
   // Countdown clock: re-renders once a minute while waiting.
   useEffect(() => {
@@ -106,6 +139,73 @@ export const Waitroom: React.FC<WaitroomProps> = ({
     })();
     return () => { active = false; };
   }, [meetingId]);
+
+  // Phase 7 (E5): load the paid status for this meeting. A missing
+  // Phase 7 setup answers NOT_CONFIGURED and the meeting is treated
+  // as free; a failed read leaves the gate unknown and the join
+  // proceeds, the token route decides.
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const result: any = await giinApi.getPaidMeeting(meetingId, user?.email || undefined);
+        if (active && result?.ok && result.paid) setPaidGate(result.paid);
+        else if (active) setPaidGate({ isPaid: false, isHost: false, ownStatus: 'none' });
+      } catch (e) {
+        if (active) setPaidGate({ isPaid: false, isHost: false, ownStatus: 'none' });
+      }
+    })();
+    return () => { active = false; };
+  }, [meetingId]);
+
+  // Phase 7 (E5): once this browser holds a participant row and the
+  // guest proved a paid email, link the payment to the row, so the
+  // token route can match it. Fire-and-forget, once.
+  useEffect(() => {
+    if (!participantId || !paidEmail || paidLinkRef.current) return;
+    paidLinkRef.current = true;
+    void giinApi.linkPaidParticipant(meetingId, participantId, paidEmail);
+  }, [participantId, paidEmail, meetingId]);
+
+  // Phase 7 (E9): is this meeting a webinar? Best-effort: a missing
+  // Phase 7 setup leaves the plain waiting room, never a failure.
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const data: any = await giinApi.getWebinarStatus(meetingId);
+        if (!active) return;
+        if (!data || data.ok === false) { setWebinarStatus('unavailable'); return; }
+        setWebinarStatus(data.isWebinar ? 'webinar' : 'normal');
+        try {
+          if (data.isWebinar && localStorage.getItem(`giin_webinar_registered_${meetingId}`)) setRegDone(true);
+        } catch (e) { /* the form still works without the flag */ }
+      } catch (e) {
+        if (active) setWebinarStatus('unavailable');
+      }
+    })();
+    return () => { active = false; };
+  }, [meetingId]);
+
+  // Phase 7 (E9): register this guest for the webinar. The server
+  // validates name and email; a failure is shown, never swallowed.
+  const handleWebinarRegister = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (regBusy) return;
+    setRegBusy(true);
+    setRegError('');
+    try {
+      const name = (regName || displayName || user?.name || '').trim();
+      const email = (regEmail || user?.email || '').trim();
+      await giinApi.registerForWebinar(meetingId, name, email);
+      setRegDone(true);
+      try { localStorage.setItem(`giin_webinar_registered_${meetingId}`, '1'); } catch (err) { /* thanks note only */ }
+    } catch (err: any) {
+      setRegError(err?.message || t('web.registration_failed'));
+    } finally {
+      setRegBusy(false);
+    }
+  };
 
   // Round 9 (9B/9C): an ended meeting or an expired link stops here,
   // with a plain message, before any join is attempted. Both reads
@@ -465,11 +565,14 @@ export const Waitroom: React.FC<WaitroomProps> = ({
   // name yet still get the name form below.
   useEffect(() => {
     if (!passcodeValidated || waitingStatus !== 'None' || !meetingDetails) return;
+    // Phase 7 (E5): wait for the paid gate, and never auto-join a
+    // paid meeting without payment or a host grant.
+    if (!paidGate || paidBlocked) return;
     const effectiveName = user?.name || displayName.trim();
     if (effectiveName) {
       joinWaitingRoom(effectiveName, undefined);
     }
-  }, [passcodeValidated, waitingStatus, meetingDetails, user, displayName]);
+  }, [passcodeValidated, waitingStatus, meetingDetails, user, displayName, paidGate, paidBlocked]);
 
   // Phase D (38c): knock, one line to the host, while waiting.
   const sendKnock = async () => {
@@ -556,6 +659,122 @@ export const Waitroom: React.FC<WaitroomProps> = ({
     );
   }
 
+  // Phase 7 (E5): a paid meeting stops here for anyone who has not
+  // paid and has not been granted access. The guest sees the price,
+  // checks an email the host already granted, or reserves a place.
+  // No money moves here: payments are not live until a provider is
+  // connected, and the panel says so.
+  if (paidBlocked && waitingStatus === 'None') {
+    const handleCheckAccess = async () => {
+      if (!checkEmail.trim()) {
+        setCheckNote(t('pay.email_needed'));
+        return;
+      }
+      setCheckingAccess(true);
+      const result: any = await giinApi.getPaidMeeting(meetingId, checkEmail.trim());
+      setCheckingAccess(false);
+      if (result?.ok && result.paid) {
+        setPaidGate(result.paid);
+        if (result.paid.ownStatus === 'paid') {
+          setPaidEmail(checkEmail.trim().toLowerCase());
+          setPaidVerified(true);
+          setCheckNote(t('pay.access_confirmed'));
+        } else if (result.paid.ownStatus === 'reserved') {
+          setCheckNote(t('pay.you_are_reserved'));
+        } else {
+          setCheckNote(t('pay.no_payment_found_for_email'));
+        }
+      } else {
+        setCheckNote(result?.message || t('pay.could_not_load'));
+      }
+    };
+    const handleReserve = async () => {
+      if (!reserveEmail.trim()) {
+        setReserveNote(t('pay.email_needed'));
+        return;
+      }
+      setReserving(true);
+      const result: any = await giinApi.reservePaidMeeting(meetingId, reserveName.trim() || displayName.trim() || 'Guest', reserveEmail.trim(), reserveMethod);
+      setReserving(false);
+      if (result?.ok) {
+        setReserveNote(result.message || t('pay.reserved'));
+      } else {
+        setReserveNote(result?.message || t('pay.could_not_register'));
+      }
+    };
+    return (
+      <div className="flex-center" style={{ minHeight: '80vh', padding: '2rem' }}>
+        <div className="glass-panel" style={{ maxWidth: '450px', width: '100%', padding: '2.5rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+          <h2 style={{ fontSize: '1.4rem', fontFamily: 'var(--font-heading)', color: 'var(--text-main)', margin: 0 }}>
+            {meetingDetails?.title || preview?.title || 'Active Video Call'}
+          </h2>
+          <p style={{ fontSize: '1rem', margin: 0 }}>
+            <strong>{t('pay.this_meeting_costs', { v1: formatMoney(paidGate.amountCents, paidGate.currency) })}</strong>
+          </p>
+          <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', margin: 0 }}>{t('pay.not_live_note')}</p>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+            <label htmlFor="pay-check-email" style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-main)' }}>{t('pay.already_paid_or_granted')}</label>
+            <input
+              id="pay-check-email"
+              type="email"
+              value={checkEmail}
+              onChange={(e) => setCheckEmail(e.target.value)}
+              placeholder={t('pay.email')}
+              aria-label={t('pay.email')}
+              className="premium-input"
+              style={{ padding: '0.6rem 0.75rem' }}
+            />
+            <button type="button" className="premium-btn premium-btn-primary" style={{ justifyContent: 'center' }} disabled={checkingAccess} onClick={() => void handleCheckAccess()}>
+              {checkingAccess ? t('common.loading') : t('pay.check_access')}
+            </button>
+            {checkNote && <p role="status" style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0 }}>{checkNote}</p>}
+          </div>
+          <hr style={{ border: 'none', borderBottom: '1px solid var(--border-color)', margin: 0 }} />
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+            <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-main)' }}>{t('pay.reserve_your_place')}</span>
+            <input
+              type="text"
+              value={reserveName}
+              onChange={(e) => setReserveName(e.target.value)}
+              placeholder={t('pay.name')}
+              aria-label={t('pay.name')}
+              className="premium-input"
+              style={{ padding: '0.6rem 0.75rem' }}
+            />
+            <input
+              type="email"
+              value={reserveEmail}
+              onChange={(e) => setReserveEmail(e.target.value)}
+              placeholder={t('pay.email')}
+              aria-label={t('pay.email')}
+              className="premium-input"
+              style={{ padding: '0.6rem 0.75rem' }}
+            />
+            <select
+              value={reserveMethod}
+              onChange={(e) => setReserveMethod(e.target.value)}
+              aria-label={t('pay.how_would_you_like_to_pay')}
+              className="premium-input"
+              style={{ height: '44px', padding: '0 0.6rem' }}
+            >
+              {PAYMENT_METHODS.map((m) => (
+                <option key={m.value} value={m.value}>{t(m.labelKey)}</option>
+              ))}
+            </select>
+            <button type="button" className="premium-btn premium-btn-primary" style={{ justifyContent: 'center' }} disabled={reserving} onClick={() => void handleReserve()}>
+              {reserving ? t('common.loading') : t('pay.reserve_place')}
+            </button>
+            {reserveNote && <p role="status" style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0 }}>{reserveNote}</p>}
+          </div>
+          <button onClick={onBack} className="premium-btn premium-btn-secondary" style={{ width: '100%', justifyContent: 'center' }}>
+            <ArrowLeft size={16} />
+            <span>{t('wait.go_back')}</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   // Phase D (38a + 47): the waiting room carries the host's or
   // organisation's brand when one is set, with a small powered-by
   // mark when it is not GiinMeet itself.
@@ -607,6 +826,52 @@ export const Waitroom: React.FC<WaitroomProps> = ({
             <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '0.35rem' }}>{t('wait.powered_by_giinmeet')}</div>
           )}
         </div>
+
+        {/* Phase 7 (E9), webinar registration: optional, never a gate. */}
+        {webinarStatus === 'webinar' && (
+          <div style={{ padding: '0.9rem 1rem', borderRadius: '8px', border: '1px solid var(--border-color)', backgroundColor: 'var(--bg-app)' }}>
+            <h3 style={{ fontSize: '0.95rem', margin: '0 0 0.25rem' }}>{t('web.register_for_webinar')}</h3>
+            <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '0 0 0.75rem' }}>{t('web.registration_hint')}</p>
+            {regDone ? (
+              <p role="status" style={{ fontSize: '0.9rem', color: '#10B981', fontWeight: 600, margin: 0 }}>{t('web.registered_thanks')}</p>
+            ) : (
+              <form onSubmit={handleWebinarRegister} style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+                <label style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', fontSize: '0.85rem', fontWeight: 600 }}>
+                  {t('web.registration_name')}
+                  <input
+                    type="text"
+                    className="premium-input"
+                    value={regName || displayName || user?.name || ''}
+                    onChange={(e) => setRegName(e.target.value)}
+                    maxLength={100}
+                    required
+                    autoComplete="name"
+                    style={{ height: '44px' }}
+                  />
+                </label>
+                <label style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', fontSize: '0.85rem', fontWeight: 600 }}>
+                  {t('web.registration_email')}
+                  <input
+                    type="email"
+                    className="premium-input"
+                    value={regEmail || user?.email || ''}
+                    onChange={(e) => setRegEmail(e.target.value)}
+                    maxLength={200}
+                    required
+                    autoComplete="email"
+                    style={{ height: '44px' }}
+                  />
+                </label>
+                {regError && (
+                  <span role="alert" style={{ fontSize: '0.8rem', color: '#EF4444' }}>{regError}</span>
+                )}
+                <button type="submit" className="premium-btn premium-btn-primary" disabled={regBusy} style={{ justifyContent: 'center', height: '44px' }}>
+                  {regBusy ? t('common.loading') : t('web.register')}
+                </button>
+              </form>
+            )}
+          </div>
+        )}
 
         <hr style={{ border: 'none', borderBottom: '1px solid var(--border-color)', margin: 0 }} />
 

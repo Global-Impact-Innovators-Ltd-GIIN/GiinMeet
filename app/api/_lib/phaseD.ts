@@ -182,6 +182,72 @@ export async function deliverMeetingEvent(
   }
 }
 
+/** Slack notices for one meeting event (Phase 7, E15). Only
+ *  meetings that belong to an organisation with an active Slack
+ *  integration get a notice, and only for the events that
+ *  integration asked for (meeting.created / started / ended). The
+ *  notice is one plain line of text, posted to the organisation's
+ *  own incoming webhook URL. Never throws and never fails the
+ *  caller: a dead Slack URL must not break creating, starting or
+ *  ending a meeting. Unlike webhooks, Slack deliveries are not
+ *  recorded anywhere; the Test button in the Integrations panel is
+ *  how a host checks the URL works. */
+export async function deliverSlackNotices(
+  admin: SupabaseClient,
+  meeting: { id: string; title?: string | null; time?: string | null; organisation_id?: string | null },
+  event: 'meeting.created' | 'meeting.started' | 'meeting.ended',
+): Promise<void> {
+  try {
+    let orgId = meeting.organisation_id || null;
+    if (!orgId) {
+      try {
+        const { data } = await admin
+          .from('meetings')
+          .select('organisation_id')
+          .eq('id', meeting.id)
+          .maybeSingle();
+        orgId = (data as any)?.organisation_id || null;
+      } catch {
+        /* no organisation, no notices */
+      }
+    }
+    if (!orgId) return;
+    const { data: rows, error } = await admin
+      .from('organisation_integrations')
+      .select('id,config,active')
+      .eq('org_id', orgId)
+      .eq('kind', 'slack')
+      .eq('active', true);
+    if (error || !rows || rows.length === 0) return;
+    const verb = event === 'meeting.created' ? 'created' : event === 'meeting.started' ? 'started' : 'ended';
+    const text = `GiinMeet: meeting ${verb}: ${meeting.title || 'Untitled meeting'}${meeting.time ? ` at ${meeting.time}` : ''}.`;
+    for (const row of rows as any[]) {
+      const url = (row.config as any)?.url;
+      const events: string[] = Array.isArray((row.config as any)?.events) ? (row.config as any).events : [];
+      if (typeof url !== 'string' || !url.startsWith('https://hooks.slack.com/services/')) continue;
+      if (events.length > 0 && !events.includes(event)) continue;
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 5000);
+        try {
+          await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text }),
+            signal: controller.signal,
+          });
+        } finally {
+          clearTimeout(timer);
+        }
+      } catch {
+        /* Slack never breaks the meeting action */
+      }
+    }
+  } catch {
+    /* Slack never breaks the meeting action */
+  }
+}
+
 /** The superadmin's email, for health alerts. Falls back to the
  *  known superadmin address when the table is not set up yet. */
 export async function superadminEmail(admin: SupabaseClient): Promise<string> {

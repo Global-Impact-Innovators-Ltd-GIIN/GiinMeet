@@ -4,7 +4,7 @@ import { createClient } from '@supabase/supabase-js';
 import { supabase } from '../../../../src/supabaseClient';
 import { tierForProfile, TIER_LIMITS, TIER_LABELS } from '../../../../src/utils/tiers';
 import { checkRateLimit } from '../../_lib/security';
-import { deliverMeetingEvent, isUserBlocked } from '../../_lib/phaseD';
+import { deliverMeetingEvent, deliverSlackNotices, isUserBlocked } from '../../_lib/phaseD';
 import { readJsonBody } from '../../_lib/security';
 
 // Server-only Supabase admin client. It uses SUPABASE_SERVICE_ROLE_KEY,
@@ -116,7 +116,7 @@ export async function POST(req: NextRequest) {
     // Fetch the meeting row (admin truth) once.
     const { data: meeting, error: meetingError } = await admin
       .from('meetings')
-      .select('id, admin_id, user_id, require_waiting_room, status, title, time')
+      .select('id, admin_id, user_id, require_waiting_room, status, title, time, organisation_id')
       .eq('id', derivedMeetingId)
       .maybeSingle();
 
@@ -225,6 +225,13 @@ export async function POST(req: NextRequest) {
     const isHostUser = (uid: string | null | undefined) =>
       !!uid && (meeting.admin_id ? uid === meeting.admin_id : uid === meeting.user_id);
 
+    // Phase 7 (E5): the caller identity used for the paid check below.
+    // Signed-in callers match by user id and email; guests match by
+    // their participant row id (linked to a paid email by the waiting
+    // room) or by the user id on their participant row.
+    let callerUserId: string | null = null;
+    let callerEmail: string | null = null;
+
     if (accessToken) {
       // Signed-in user: verify the JWT server-side with the service key.
       const { data: { user }, error: userError } = await admin.auth.getUser(accessToken);
@@ -253,6 +260,8 @@ export async function POST(req: NextRequest) {
     } /* not suspended */ }
 
       identity = user.id;
+      callerUserId = user.id;
+      callerEmail = user.email || null;
       // Phase D (39): a user the host blocked gets no token, even with
       // an old admitted row. The admit and rejoin routes check too;
       // this is the final gate.
@@ -360,10 +369,74 @@ export async function POST(req: NextRequest) {
       // could ever get a token (500 DB_ERROR). The row id is still unique
       // per guest and only an admitted guest holds it.
       identity = grow.id;
+      callerUserId = (grow as any).user_id || null;
       if (grow.name) displayName = grow.name;
       if (isHostUser(grow.user_id)) derivedRole = 'HOST';
       else if (grow.role === 'CoHost') derivedRole = 'COHOST';
       else if (grow.role === 'Moderator') derivedRole = 'MODERATOR';
+    }
+
+    // Phase 7 (E5): paid meeting gate, the final join check. A
+    // priced meeting mints a token only for its host or for someone
+    // with a 'paid' payment row for this meeting. Best-effort read:
+    // the price columns only exist once giinmeet_phase7_payments.sql
+    // has run, so a missing column (or a missing payments table)
+    // means "not a paid meeting", never a failure. Reserved entries
+    // never open the door: until a provider verifies a payment, or
+    // the host grants access by hand, there is no paid row to match.
+    if (derivedRole !== 'HOST') {
+      try {
+        const { data: priceRow } = await admin
+          .from('meetings')
+          .select('price_amount_cents, price_currency, is_paid')
+          .eq('id', derivedMeetingId)
+          .maybeSingle();
+        const priced = !!priceRow && !!(priceRow as any).is_paid
+          && typeof (priceRow as any).price_amount_cents === 'number'
+          && (priceRow as any).price_amount_cents > 0;
+        if (priced) {
+          let paidRow: any = null;
+          if (callerUserId) {
+            const { data } = await admin
+              .from('meeting_payments')
+              .select('id')
+              .eq('meeting_id', derivedMeetingId)
+              .eq('payer_user_id', callerUserId)
+              .eq('status', 'paid')
+              .maybeSingle();
+            paidRow = data;
+          }
+          if (!paidRow && identity) {
+            const { data } = await admin
+              .from('meeting_payments')
+              .select('id')
+              .eq('meeting_id', derivedMeetingId)
+              .eq('payer_participant_row_id', identity)
+              .eq('status', 'paid')
+              .maybeSingle();
+            paidRow = data;
+          }
+          if (!paidRow && callerEmail) {
+            const { data } = await admin
+              .from('meeting_payments')
+              .select('id')
+              .eq('meeting_id', derivedMeetingId)
+              .eq('payer_email', callerEmail.toLowerCase())
+              .eq('status', 'paid')
+              .maybeSingle();
+            paidRow = data;
+          }
+          if (!paidRow) {
+            return NextResponse.json({
+              error: 'PAYMENT_REQUIRED',
+              message: 'This is a paid meeting. Join needs a verified payment, or access granted by the host. Payments are not live yet: no payment provider is connected, so ask the host for access or reserve a place from the waiting room.',
+            }, { status: 402 });
+          }
+        }
+      } catch (e) {
+    if (e instanceof Error && e.message === 'PAYLOAD_TOO_LARGE') {
+      return NextResponse.json({ error: 'PAYLOAD_TOO_LARGE', message: 'That request is too large.' }, { status: 413 });
+    } /* paid setup not run yet: not a paid meeting */ }
     }
 
     // The LiveKit room this token actually opens: the main room, or the
@@ -611,6 +684,14 @@ export async function POST(req: NextRequest) {
             title: (meeting as any).title || null,
             time: (meeting as any).time || null,
           });
+          // Phase 7 (E15): the same event as a Slack notice for the
+          // meeting's organisation, when it has a Slack integration.
+          await deliverSlackNotices(admin, {
+            id: derivedMeetingId,
+            title: (meeting as any).title || null,
+            time: (meeting as any).time || null,
+            organisation_id: (meeting as any).organisation_id || null,
+          }, 'meeting.started');
         }
       } catch {
         /* the token is the point; the webhook is best-effort */

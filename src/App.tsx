@@ -59,6 +59,9 @@ interface Meeting {
   // a team carries its team_id (and the team name for the badge).
   team_id?: string | null;
   team_name?: string | null;
+  // Phase 7 (E9), webinar mode. Optional: the column only exists
+  // once giinmeet_phase7_rooms_webinar.sql runs.
+  is_webinar?: boolean | null;
 }
 
 // Live Interview Mode: a verified invite token, as returned by
@@ -2005,7 +2008,7 @@ function App() {
     }));
   };
 
-  const handleAddMeeting = async (meet: { title: string; time: string; duration: string; requireWaitingRoom?: boolean; passcode?: string | null; linkExpiry?: { mode: string; expiresAt: string | null }; reminder?: { enabled: boolean; minutesBefore: number }; series?: { id: string; rule: string; count: number }; teamId?: string; teamName?: string; e2eeEnabled?: boolean; organisationId?: string | null; welcomeMessage?: string | null }) => {
+  const handleAddMeeting = async (meet: { title: string; time: string; duration: string; requireWaitingRoom?: boolean; passcode?: string | null; linkExpiry?: { mode: string; expiresAt: string | null }; reminder?: { enabled: boolean; minutesBefore: number }; series?: { id: string; rule: string; count: number }; teamId?: string; teamName?: string; e2eeEnabled?: boolean; organisationId?: string | null; welcomeMessage?: string | null; price?: { amountCents: number; currency: string } | null; isWebinar?: boolean; certificatesEnabled?: boolean }) => {
     if (!user || !user.id) {
       window.alert(t('app.sign_in_to_schedule_a'));
       return null;
@@ -2068,6 +2071,25 @@ function App() {
       if (meet.welcomeMessage) {
         newDbMeet.welcome_message = meet.welcomeMessage;
       }
+      // Phase 7 (E10), the certificates switch travels the same way;
+      // createMeeting probe-gates the column. Only an explicit off is
+      // carried: on is the database default.
+      if (meet.certificatesEnabled === false) {
+        newDbMeet.certificates_enabled = false;
+      }
+      // Phase 7 (E5), the paid meeting price travels the same way;
+      // createMeeting probe-gates the price columns.
+      if (meet.price && meet.price.amountCents > 0) {
+        newDbMeet.price_amount_cents = meet.price.amountCents;
+        newDbMeet.price_currency = meet.price.currency;
+        newDbMeet.is_paid = true;
+      }
+      // Phase 7 (E9), the webinar flag travels the same way;
+      // createMeeting probe-gates the column and keeps the choice in
+      // localStorage until giinmeet_phase7_rooms_webinar.sql runs.
+      if (meet.isWebinar) {
+        newDbMeet.is_webinar = true;
+      }
       // Phase 1, the recurring-series link travels the same way.
       if (meet.series) {
         newDbMeet.series_id = meet.series.id;
@@ -2091,6 +2113,9 @@ function App() {
         host: savedMeet.host || 'You',
         passcode: savedMeet.passcode,
         link_expires_at: savedMeet.link_expires_at || meet.linkExpiry?.expiresAt || null,
+        // Phase 7 (E9), webinar flag, so the dashboard can show the
+        // webinar badge and Registrations button without a re-read.
+        is_webinar: (savedMeet as any).is_webinar ?? meet.isWebinar ?? false,
         link_expiry_mode: savedMeet.link_expiry_mode || meet.linkExpiry?.mode || 'on-end',
         // Phase 1, reminder setting, so the dashboard can show it without
         // a re-read (the columns may not exist yet, see createMeeting).

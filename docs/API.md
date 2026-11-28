@@ -184,7 +184,71 @@ From the dashboard Developer section you can:
 - Delete a webhook.
 - See recent webhook deliveries and their status codes.
 
-## What the API does not do
+## Version 1: /api/v1/meetings (Phase 7, E14)
+
+Version 1 is the same key auth and the same meetings, with three
+extra operations and the paid gate enforced on every call. Use v1
+for anything new; the older `/api/public-api/meetings` endpoints
+above still work the same way.
+
+### Paid gate
+
+Every v1 call checks the key owner's plan: Pro or Enterprise only.
+A Free key answers `403 UPGRADE_REQUIRED` instead of a meeting.
+This is the same gate as creating keys in the Developer panel,
+checked server-side on every call, not just when the key is made.
+
+### Rate limits
+
+- List, read one, join link: 60 requests per minute per IP.
+- Create, cancel: 30 requests per minute per IP.
+
+A limited request is refused with HTTP 429. Back off and retry.
+
+### Read one meeting
+
+```
+GET /api/v1/meetings/{id}
+```
+
+Returns the key owner's meeting with its `join_url`. A meeting
+that belongs to someone else answers 404, the same as one that
+does not exist.
+
+### Join link
+
+```
+GET /api/v1/meetings/{id}/join
+```
+
+Returns `{ ok, join_url, meeting: { id, title, time, status } }`.
+The link is the normal GiinMeet join link: it does not bypass the
+waiting room or the passcode, it only hands the caller the URL.
+
+### Cancel a scheduled meeting
+
+```
+DELETE /api/v1/meetings/{id}
+```
+
+Sets a `Scheduled` meeting to `Cancelled` and returns it. A
+meeting already In Progress or Completed answers `409` and is not
+changed. Cancelling sends no webhook: there is no
+`meeting.cancelled` event, and reusing `meeting.ended` for a
+meeting that never ran would lie to receivers.
+
+### Create with an organisation
+
+`POST /api/v1/meetings` accepts an optional `organisation_id`.
+It must be an organisation the caller owns or administers; anyone
+else's id is refused with 403. When the meeting carries an
+organisation with a Slack integration, a Slack notice goes out for
+it (see the Integrations section in Settings). If the
+`meetings.organisation_id` column is not set up yet, the meeting is
+still created, the organisation is not stored, and the response
+carries a `warning` saying so.
+
+### What the API does not do
 
 - It cannot join a meeting, admit guests, or act as a participant.
 - It cannot read other people's meetings, only the key owner's.

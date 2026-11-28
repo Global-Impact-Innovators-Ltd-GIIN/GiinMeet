@@ -40,11 +40,29 @@ export async function GET(req: NextRequest) {
     }
     const { data: meeting } = await admin
       .from('meetings')
-      .select('id, title, time')
+      .select('id, title, time, host, duration, admin_id, user_id')
       .eq('id', meetingId)
       .maybeSingle();
     if (!meeting) {
       return errorWithSecurity('NOT_FOUND', 'This meeting does not exist.', 404);
+    }
+    // Phase 7 (E10), per-meeting switch. The column only exists once
+    // giinmeet_phase7_e10_certificates.sql runs; a missing column means
+    // certificates were never switched off, so treat it as enabled
+    // rather than failing the whole list. A host who switched them off
+    // gets an honest disabled answer (plus isHost, so the panel can
+    // offer to switch them back on) instead of an empty list.
+    const m: any = meeting as any;
+    const certificatesEnabled = m.certificates_enabled !== false;
+    const isHost = m.admin_id === user.id || m.user_id === user.id;
+    if (!certificatesEnabled) {
+      return jsonWithSecurity({
+        ok: false,
+        reason: 'CERTIFICATES_DISABLED',
+        message: 'Certificates are off for this meeting.',
+        isHost,
+        meeting: { title: m.title || 'Meeting', time: m.time || null, host: m.host || null, duration: m.duration || null, certificatesEnabled: false },
+      });
     }
     const byName = new Map<string, { name: string; joinedAt: string | null }>();
     const add = (name: unknown, joinedAt: unknown) => {
@@ -85,7 +103,8 @@ export async function GET(req: NextRequest) {
     );
     return jsonWithSecurity({
       ok: true,
-      meeting: { title: (meeting as any).title || 'Meeting', time: (meeting as any).time || null },
+      isHost,
+      meeting: { title: (meeting as any).title || 'Meeting', time: (meeting as any).time || null, host: (meeting as any).host || null, duration: (meeting as any).duration || null, certificatesEnabled: true },
       attendees,
     });
   } catch (err) {

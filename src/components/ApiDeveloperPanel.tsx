@@ -260,6 +260,17 @@ export const ApiDeveloperPanel: React.FC<{ planTier?: PlanTier; onUpgrade?: () =
               ))
             )}
           </div>
+          {/* Phase 7 (E14): short API quick reference, in the panel
+              itself. The full documentation lives in docs/API.md. */}
+          <details style={{ border: '1px solid var(--border-color)', borderRadius: '8px', padding: '0.75rem 1rem' }}>
+            <summary style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-main)', cursor: 'pointer' }}>{t('dev.api_docs_title')}</summary>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginTop: '0.6rem', fontSize: '0.85rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+              <p style={{ margin: 0 }}>{t('dev.api_docs_intro')}</p>
+              <p style={{ margin: 0 }}>{t('dev.api_docs_list')}</p>
+              <p style={{ margin: 0 }}>{t('dev.api_docs_limits')}</p>
+              <code style={{ fontSize: '0.8rem', color: 'var(--text-main)', wordBreak: 'break-all' }}>{t('dev.api_docs_example')}</code>
+            </div>
+          </details>
         </>
       )}
     </div>

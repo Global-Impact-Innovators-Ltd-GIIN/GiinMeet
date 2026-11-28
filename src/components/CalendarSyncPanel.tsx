@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { Calendar, Check, RefreshCw } from 'lucide-react';
-import { giinApi } from '../supabaseClient';
+import { buildGoogleCalendarUrl, buildOutlookCalendarUrl, downloadICS, giinApi } from '../supabaseClient';
 import { t } from '../i18n';
 
-// Phase C1 (23) — calendar sync panel.
+// Phase C1 (23) — calendar sync panel, extended in Phase 7 (E11).
 //
 // One grouped section on the dashboard: Google and Outlook, each with a
 // Connect / Disconnect row, and a plain-words note while setup is still
@@ -11,6 +11,13 @@ import { t } from '../i18n';
 // connected calendars (an event moved in Google or Outlook) with one tap
 // to apply the new time back to GiinMeet. Nothing here is a wall of
 // buttons: two provider rows, one "check for changes" action.
+//
+// Phase 7 (E11): below the sync rows, every upcoming meeting can be
+// added to a calendar one at a time with no sign-in and no keys: an
+// .ics download, an Add to Google Calendar link and an Add to Outlook
+// link (both URL-based, opening the provider's own page). Automatic
+// two-way sync still needs the OAuth keys and is marked as not set up
+// until they exist.
 interface CalendarMeeting {
   id: string;
   title: string;
@@ -85,6 +92,13 @@ export const CalendarSyncPanel: React.FC<Props> = ({ meetings }) => {
 
   const accountEmail = (provider: string) =>
     connections.find((c) => c.provider === provider)?.accountEmail || null;
+
+  // Phase 7 (E11), upcoming meetings for the no-keys add-to-calendar
+  // rows: next five, starting within the last hour or later.
+  const upcoming = (meetings || [])
+    .filter((m) => new Date(m.time).getTime() >= Date.now() - 60 * 60 * 1000)
+    .sort((a, b) => new Date(a.time).getTime() - new Date(b.time).getTime())
+    .slice(0, 5);
 
   const handleConnect = async (provider: 'google' | 'outlook') => {
     setConnecting(provider);
@@ -292,6 +306,62 @@ export const CalendarSyncPanel: React.FC<Props> = ({ meetings }) => {
               )}
             </div>
           )}
+          {/* Phase 7 (E11), add one meeting at a time, no keys and no
+              sign-in. Same .ics, Google and Outlook options as the
+              dashboard rows, here in one place under the sync panel. */}
+          <div style={{ marginTop: '0.75rem', borderTop: '1px solid var(--border-color)', paddingTop: '0.75rem' }}>
+            <h4 style={{ fontSize: '0.9rem', fontWeight: 700, margin: '0 0 0.25rem' }}>{t('cal.no_sync_keys_title')}</h4>
+            <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '0 0 0.5rem', lineHeight: 1.5 }}>
+              {t('cal.no_sync_keys_hint')}
+            </p>
+            {upcoming.length === 0 ? (
+              <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0 }}>{t('cal.no_upcoming_meetings')}</p>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column' }}>
+                {upcoming.map((m) => (
+                  <div
+                    key={m.id}
+                    style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', padding: '0.6rem 0', borderBottom: '1px solid var(--border-color)' }}
+                  >
+                    <span style={{ flex: '1 1 160px', minWidth: 0 }}>
+                      <span style={{ display: 'block', fontSize: '0.85rem', fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.title}</span>
+                      <span style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                        {new Date(m.time).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      className="premium-btn premium-btn-secondary"
+                      style={{ padding: '0.35rem 0.7rem', fontSize: '0.75rem' }}
+                      onClick={() => downloadICS({ id: m.id, title: m.title, time: m.time })}
+                      aria-label={`${t('dash.add_to_calendar_ics')}: ${m.title}`}
+                    >
+                      .ics
+                    </button>
+                    <button
+                      type="button"
+                      className="premium-btn premium-btn-secondary"
+                      style={{ padding: '0.35rem 0.7rem', fontSize: '0.75rem' }}
+                      onClick={() => window.open(buildGoogleCalendarUrl({ id: m.id, title: m.title, time: m.time }), '_blank', 'noopener,noreferrer')}
+                      aria-label={`${t('dash.add_to_google_calendar')}: ${m.title}`}
+                    >
+                      Google
+                    </button>
+                    <button
+                      type="button"
+                      className="premium-btn premium-btn-secondary"
+                      style={{ padding: '0.35rem 0.7rem', fontSize: '0.75rem' }}
+                      onClick={() => window.open(buildOutlookCalendarUrl({ id: m.id, title: m.title, time: m.time }), '_blank', 'noopener,noreferrer')}
+                      title={t('cal.add_to_outlook_title')}
+                      aria-label={`${t('cal.add_to_outlook')}: ${m.title}`}
+                    >
+                      Outlook
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </>
       )}
     </div>

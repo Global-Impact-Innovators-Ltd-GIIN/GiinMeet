@@ -257,6 +257,55 @@ export async function probeWelcomeMessageSupport(): Promise<boolean> {
   return welcomeMessageSupportedCache;
 }
 
+// Phase 7 (E5), same probe for the meetings price columns
+// (price_amount_cents, price_currency, is_paid).
+let paidPriceSupportedCache: boolean | null = null;
+export async function probePaidPriceSupport(): Promise<boolean> {
+  if (paidPriceSupportedCache !== null) return paidPriceSupportedCache;
+  try {
+    const { error } = await supabase.from('meetings').select('price_amount_cents').limit(1);
+    paidPriceSupportedCache = !error;
+  } catch (e) {
+    paidPriceSupportedCache = false;
+  }
+  return paidPriceSupportedCache;
+}
+
+// Phase 7 (E9), same probe for the meetings.is_webinar column.
+let webinarSupportedCache: boolean | null = null;
+export async function probeWebinarSupport(): Promise<boolean> {
+  if (webinarSupportedCache !== null) return webinarSupportedCache;
+  try {
+    const { error } = await supabase.from('meetings').select('is_webinar').limit(1);
+    webinarSupportedCache = !error;
+  } catch (e) {
+    webinarSupportedCache = false;
+  }
+  return webinarSupportedCache;
+}
+
+// Phase 7 (E9), the meeting columns to read, with the webinar flag
+// added only when the column exists, so the read never fails before
+// giinmeet_phase7_rooms_webinar.sql runs.
+export async function meetingColumnsWithWebinar(): Promise<string> {
+  return (await probeWebinarSupport())
+    ? MEETING_PUBLIC_COLUMNS + ',is_webinar'
+    : MEETING_PUBLIC_COLUMNS;
+}
+
+// Phase 7 (E10), same probe for the meetings.certificates_enabled column.
+let certificatesSupportedCache: boolean | null = null;
+export async function probeCertificatesSupport(): Promise<boolean> {
+  if (certificatesSupportedCache !== null) return certificatesSupportedCache;
+  try {
+    const { error } = await supabase.from('meetings').select('certificates_enabled').limit(1);
+    certificatesSupportedCache = !error;
+  } catch (e) {
+    certificatesSupportedCache = false;
+  }
+  return certificatesSupportedCache;
+}
+
 // ---- System settings (Superadmin portal) ---------------------------
 // Public read of the system_settings table (giinmeet_superadmin.sql).
 // Every field falls back to the built-in default when the table or
@@ -471,6 +520,29 @@ export const buildGoogleCalendarUrl = (meeting: { id: string; title: string; tim
     location: link,
   });
   return `https://calendar.google.com/calendar/render?${params.toString()}`;
+};
+
+// Phase 7 (E11), Add to Outlook, no keys and no OAuth. Outlook on the
+// web opens a new event pre-filled with the meeting title, start and
+// end, join link and description; the person saves it in their own
+// Outlook calendar. Same dates and link as the .ics file and the
+// Google link, so all three agree.
+export const buildOutlookCalendarUrl = (meeting: { id: string; title: string; time: string; duration?: string | null; passcode?: string | null }, brandName: string = 'GiinMeet'): string => {
+  const start = new Date(meeting.time);
+  const mins = parseDurationMinutes(meeting.duration);
+  const end = new Date(start.getTime() + mins * 60000);
+  const fmt = (d: Date) => d.toISOString().replace(/\.\d{3}Z$/, 'Z');
+  const link = buildJoinLink(meeting.id, meeting.passcode);
+  const params = new URLSearchParams({
+    subject: meeting.title,
+    startdt: fmt(start),
+    enddt: fmt(end),
+    body: `${brandName} video meeting. Join: ${link}`,
+    location: link,
+    path: '/calendar/action/compose',
+    rru: 'addevent',
+  });
+  return `https://outlook.live.com/calendar/0/deeplink/compose?${params.toString()}`;
 };
 // The CURRENT host is meetings.admin_id (it moves on transfer). The
 // creator (user_id) only counts when admin_id was never set (old rows).
@@ -881,9 +953,10 @@ export const giinApi = {
     // Read deleted_at when the column exists (giinmeet_delete_history.sql
     // run) so history can hide soft-deleted rows; fall back to the
     // plain columns when it does not exist yet.
+    const webinarColumns = await meetingColumnsWithWebinar();
     let { data, error } = await supabase
       .from('meetings')
-      .select(MEETING_PUBLIC_COLUMNS + ',deleted_at')
+      .select(webinarColumns + ',deleted_at')
       .eq('user_id', userId)
       .order('time', { ascending: false });
     if (error && isMissingDeletedAtColumn(error)) {
@@ -909,9 +982,10 @@ export const giinApi = {
       .ilike('email', clean);
     if (pErr || !profiles || profiles.length === 0) return [];
     const ids = profiles.map((p: any) => p.id);
+    const webinarColumns = await meetingColumnsWithWebinar();
     let { data, error } = await supabase
       .from('meetings')
-      .select(MEETING_PUBLIC_COLUMNS + ',deleted_at')
+      .select(webinarColumns + ',deleted_at')
       .in('user_id', ids)
       .order('time', { ascending: false });
     if (error && isMissingDeletedAtColumn(error)) {
@@ -941,7 +1015,7 @@ export const giinApi = {
   // best-effort here (it is retried when the meeting is joined); if it
   // fails, a clear warning is logged and the video call will surface the
   // missing room instead of silently dropping to a peer-to-peer call.
-  createMeeting: async (meeting: { user_id: string; title: string; time: string; duration: string; status: string; host: string; require_waiting_room?: boolean; passcode?: string | null; link_expiry_mode?: string; link_expires_at?: string | null; reminder_enabled?: boolean; reminder_minutes_before?: number; series_id?: string; recurrence_rule?: string; recurrence_count?: number; team_id?: string | null; e2ee_enabled?: boolean; organisation_id?: string | null; welcome_message?: string | null }) => {
+  createMeeting: async (meeting: { user_id: string; title: string; time: string; duration: string; status: string; host: string; require_waiting_room?: boolean; passcode?: string | null; link_expiry_mode?: string; link_expires_at?: string | null; reminder_enabled?: boolean; reminder_minutes_before?: number; series_id?: string; recurrence_rule?: string; recurrence_count?: number; team_id?: string | null; e2ee_enabled?: boolean; organisation_id?: string | null; welcome_message?: string | null; price_amount_cents?: number | null; price_currency?: string | null; is_paid?: boolean | null; is_webinar?: boolean; certificates_enabled?: boolean }) => {
     // Generate UUID on the client side to avoid race conditions and mismatches
     const meetingId = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
       ? crypto.randomUUID()
@@ -1059,11 +1133,64 @@ export const giinApi = {
       }
     }
 
+    // Phase 7 (E10), per-meeting certificates switch (same probe
+    // pattern). Certificates are on by default, so only an explicit
+    // off rides in the insert; when the column does not exist yet the
+    // choice is kept in localStorage so the dashboard panel on this
+    // device still honours it until giinmeet_phase7_e10_certificates.sql
+    // runs.
+    delete payload.certificates_enabled;
+    const certEnabled = (meeting as any).certificates_enabled as boolean | undefined;
+    if (certEnabled === false) {
+      if (await probeCertificatesSupport()) {
+        payload.certificates_enabled = false;
+      } else {
+        try { localStorage.setItem(`giin_cert_${meetingId}`, 'false'); } catch (e) {}
+      }
+    }
+
+    // Phase 7 (E5), paid meeting price (same probe pattern): the
+    // price rides in the spread, so strip it and re-add only when
+    // the columns exist. Until giinmeet_phase7_payments.sql runs,
+    // the price is kept in localStorage so the dashboard can still
+    // show what the host typed, and the meeting is created free,
+    // never pretending a price was set.
+    delete payload.price_amount_cents;
+    delete payload.price_currency;
+    delete payload.is_paid;
+    const priceCents = (meeting as any).price_amount_cents as number | undefined;
+    const priceCurrency = (meeting as any).price_currency as string | undefined;
+    if (priceCents !== undefined && priceCents !== null && priceCents > 0) {
+      if (await probePaidPriceSupport()) {
+        payload.price_amount_cents = Math.floor(priceCents);
+        payload.price_currency = (priceCurrency || 'RWF').toUpperCase().slice(0, 3);
+        payload.is_paid = true;
+      } else {
+        try { localStorage.setItem(`giin_price_${meetingId}`, JSON.stringify({ amountCents: Math.floor(priceCents), currency: priceCurrency || 'RWF' })); } catch (e) {}
+      }
+    }
+
     // Phase 6 (D5), per-meeting welcome message (same probe pattern):
     // the message rides in the spread, so strip it and re-add only
     // when the column exists. Until giinmeet_phase6_d5_welcome.sql
     // runs, the message is kept in localStorage so the dashboard can
     // still show what the host typed.
+    // Phase 7 (E9), webinar flag (same probe pattern): the flag
+    // rides in the spread, so strip it and re-add only when the
+    // column exists. Until giinmeet_phase7_rooms_webinar.sql runs,
+    // the choice is kept in localStorage so the dashboard can still
+    // show it, and the meeting is created as a normal meeting, never
+    // pretending to be a webinar.
+    delete payload.is_webinar;
+    const isWebinar = (meeting as any).is_webinar as boolean | undefined;
+    if (isWebinar) {
+      if (await probeWebinarSupport()) {
+        payload.is_webinar = true;
+      } else {
+        try { localStorage.setItem(`giin_webinar_${meetingId}`, 'true'); } catch (e) {}
+      }
+    }
+
     delete payload.welcome_message;
     const welcomeMessage = (meeting as any).welcome_message as string | undefined;
     if (welcomeMessage) {
@@ -1630,6 +1757,52 @@ export const giinApi = {
     }
   },
 
+  // Phase 7 (E9), webinar mode. getWebinarStatus is public (anyone
+  // joining needs to know whether the meeting is a webinar); register
+  // is public too (a guest registers without an account). set and list
+  // are host-only, enforced server-side. Never throws: callers show
+  // the honest reason instead.
+  getWebinarStatus: async (meetingId: string) => {
+    try {
+      const res = await fetch('/api/meetings/webinar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'get', meetingId }),
+      });
+      const data = await res.json().catch(() => ({}));
+      return data || { ok: false, reason: 'BAD_RESPONSE' };
+    } catch (e: any) {
+      return { ok: false, reason: String(e?.message || e) };
+    }
+  },
+
+  setWebinarMode: async (meetingId: string, isWebinar: boolean) => {
+    const data = await giinApi.phaseDCall('/api/meetings/webinar', { action: 'set', meetingId, isWebinar });
+    return data as { ok: boolean; isWebinar: boolean };
+  },
+
+  registerForWebinar: async (meetingId: string, name: string, email: string) => {
+    try {
+      const res = await fetch('/api/meetings/webinar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'register', meetingId, name, email }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || (data as any).error) {
+        throw new Error((data as any).message || (data as any).error || 'Registration did not work. Please try again.');
+      }
+      return data as { ok: boolean; registered: boolean };
+    } catch (e: any) {
+      throw new Error(e?.message || 'Registration did not work. Please try again.');
+    }
+  },
+
+  listWebinarRegistrations: async (meetingId: string) => {
+    const data = await giinApi.phaseDCall('/api/meetings/webinar', { action: 'list', meetingId });
+    return data as { ok: boolean; isWebinar: boolean; registrations: { name: string; email: string; createdAt: string }[] };
+  },
+
   getPinnedMessages: async (meetingId: string) => {
     try {
       const { data: { session } } = await supabase.auth.getSession();
@@ -1843,6 +2016,23 @@ export const giinApi = {
     }
   },
 
+  // Phase 7 (E10), host-only switch for one meeting's certificates.
+  setCertificatesEnabled: async (meetingId: string, enabled: boolean) => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
+      const res = await fetch('/api/meetings/certificates/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ meetingId, enabled, accessToken: session.access_token }),
+      });
+      const data = await res.json().catch(() => ({}));
+      return data || { ok: false, reason: 'BAD_RESPONSE' };
+    } catch (e: any) {
+      return { ok: false, reason: String(e?.message || e) };
+    }
+  },
+
   // Phase C2a (9), library home lists: certificates and recent files.
   listCertificates: async () => {
     try {
@@ -1957,6 +2147,217 @@ export const giinApi = {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ meetingId, accessToken: session.access_token, questions }),
+      });
+      const data = await res.json().catch(() => ({}));
+      return data || { ok: false, reason: 'BAD_RESPONSE' };
+    } catch (e: any) {
+      return { ok: false, reason: String(e?.message || e) };
+    }
+  },
+
+  // Phase 7 (E5 + E6 + E7), paid meetings, ticketed events and tips.
+  // All calls go through the server routes, which verify the caller
+  // server-side. Reserve, register and tip accept guests without a
+  // session (the token is sent only when one exists); the host-only
+  // calls need a session. Never throws, callers show the honest
+  // reason instead. Nothing here charges anyone: no payment provider
+  // is connected.
+  getPaymentStatus: async () => {
+    try {
+      const res = await fetch('/api/payments/status');
+      const data = await res.json().catch(() => ({}));
+      return data || { ok: false, reason: 'BAD_RESPONSE' };
+    } catch (e: any) {
+      return { ok: false, reason: String(e?.message || e) };
+    }
+  },
+
+  getPaidMeeting: async (meetingId: string, email?: string) => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const params = new URLSearchParams({ meetingId });
+      if (session?.access_token) params.set('accessToken', session.access_token);
+      if (email) params.set('email', email);
+      const res = await fetch(`/api/meetings/paid?${params.toString()}`);
+      const data = await res.json().catch(() => ({}));
+      return data || { ok: false, reason: 'BAD_RESPONSE' };
+    } catch (e: any) {
+      return { ok: false, reason: String(e?.message || e) };
+    }
+  },
+
+  setMeetingPrice: async (meetingId: string, amountCents: number, currency: string) => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
+      const res = await fetch('/api/meetings/paid', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'set-price', meetingId, accessToken: session.access_token, amountCents, currency }),
+      });
+      const data = await res.json().catch(() => ({}));
+      return data || { ok: false, reason: 'BAD_RESPONSE' };
+    } catch (e: any) {
+      return { ok: false, reason: String(e?.message || e) };
+    }
+  },
+
+  reservePaidMeeting: async (meetingId: string, payerName: string, payerEmail: string, paymentMethod: string, participantRowId?: string) => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const res = await fetch('/api/meetings/paid', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'reserve', meetingId, accessToken: session?.access_token, payerName, payerEmail, paymentMethod, participantRowId: participantRowId || null }),
+      });
+      const data = await res.json().catch(() => ({}));
+      return data || { ok: false, reason: 'BAD_RESPONSE' };
+    } catch (e: any) {
+      return { ok: false, reason: String(e?.message || e) };
+    }
+  },
+
+  grantPaidAccess: async (meetingId: string, payerName: string, payerEmail: string) => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
+      const res = await fetch('/api/meetings/paid', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'grant-access', meetingId, accessToken: session.access_token, payerName, payerEmail }),
+      });
+      const data = await res.json().catch(() => ({}));
+      return data || { ok: false, reason: 'BAD_RESPONSE' };
+    } catch (e: any) {
+      return { ok: false, reason: String(e?.message || e) };
+    }
+  },
+
+  linkPaidParticipant: async (meetingId: string, participantRowId: string, payerEmail: string) => {
+    try {
+      const res = await fetch('/api/meetings/paid', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'link-participant', meetingId, participantRowId, payerEmail }),
+      });
+      const data = await res.json().catch(() => ({}));
+      return data || { ok: false, reason: 'BAD_RESPONSE' };
+    } catch (e: any) {
+      return { ok: false, reason: String(e?.message || e) };
+    }
+  },
+
+  refundPaidMeeting: async (meetingId: string, paymentId: string) => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
+      const res = await fetch('/api/meetings/paid', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'refund', meetingId, accessToken: session.access_token, paymentId }),
+      });
+      const data = await res.json().catch(() => ({}));
+      return data || { ok: false, reason: 'BAD_RESPONSE' };
+    } catch (e: any) {
+      return { ok: false, reason: String(e?.message || e) };
+    }
+  },
+
+  getEventTickets: async (meetingId: string) => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const params = new URLSearchParams({ meetingId });
+      if (session?.access_token) params.set('accessToken', session.access_token);
+      const res = await fetch(`/api/events/tickets?${params.toString()}`);
+      const data = await res.json().catch(() => ({}));
+      return data || { ok: false, reason: 'BAD_RESPONSE' };
+    } catch (e: any) {
+      return { ok: false, reason: String(e?.message || e) };
+    }
+  },
+
+  createTicketType: async (meetingId: string, ticket: { name: string; priceCents: number; currency: string; quantityTotal: number | null }) => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
+      const res = await fetch('/api/events/tickets', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'create-type', meetingId, accessToken: session.access_token, name: ticket.name, priceCents: ticket.priceCents, currency: ticket.currency, quantityTotal: ticket.quantityTotal }),
+      });
+      const data = await res.json().catch(() => ({}));
+      return data || { ok: false, reason: 'BAD_RESPONSE' };
+    } catch (e: any) {
+      return { ok: false, reason: String(e?.message || e) };
+    }
+  },
+
+  registerForEvent: async (meetingId: string, reg: { ticketTypeId: string; registrantName: string; registrantEmail: string; quantity: number; paymentMethod: string }) => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const res = await fetch('/api/events/tickets', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'register', meetingId, accessToken: session?.access_token, ...reg }),
+      });
+      const data = await res.json().catch(() => ({}));
+      return data || { ok: false, reason: 'BAD_RESPONSE' };
+    } catch (e: any) {
+      return { ok: false, reason: String(e?.message || e) };
+    }
+  },
+
+  checkInRegistration: async (meetingId: string, registrationId: string) => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
+      const res = await fetch('/api/events/tickets', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'check-in', meetingId, accessToken: session.access_token, registrationId }),
+      });
+      const data = await res.json().catch(() => ({}));
+      return data || { ok: false, reason: 'BAD_RESPONSE' };
+    } catch (e: any) {
+      return { ok: false, reason: String(e?.message || e) };
+    }
+  },
+
+  cancelRegistration: async (meetingId: string, registrationId: string) => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const res = await fetch('/api/events/tickets', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'cancel', meetingId, accessToken: session?.access_token, registrationId }),
+      });
+      const data = await res.json().catch(() => ({}));
+      return data || { ok: false, reason: 'BAD_RESPONSE' };
+    } catch (e: any) {
+      return { ok: false, reason: String(e?.message || e) };
+    }
+  },
+
+  getStreamTips: async (meetingId: string) => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const params = new URLSearchParams({ meetingId });
+      if (session?.access_token) params.set('accessToken', session.access_token);
+      const res = await fetch(`/api/stream/tips?${params.toString()}`);
+      const data = await res.json().catch(() => ({}));
+      return data || { ok: false, reason: 'BAD_RESPONSE' };
+    } catch (e: any) {
+      return { ok: false, reason: String(e?.message || e) };
+    }
+  },
+
+  sendStreamTip: async (meetingId: string, tip: { tipperName: string; amountCents: number; currency: string; paymentMethod: string; message: string }) => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const res = await fetch('/api/stream/tips', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ meetingId, accessToken: session?.access_token, ...tip }),
       });
       const data = await res.json().catch(() => ({}));
       return data || { ok: false, reason: 'BAD_RESPONSE' };
@@ -2136,6 +2537,39 @@ export const giinApi = {
   },
   stopInterpretation: async (meetingId: string) => {
     return giinApi.c2bFetch('/api/meetings/interpretation', meetingId, { method: 'POST', body: { action: 'stop' } });
+  },
+
+  // Phase 7 (E3), interpretation channels, one per language. The
+  // old single-channel calls above still work; these are the
+  // multi-channel ones. A NOT_CONFIGURED answer means Suku has not
+  // run giinmeet_phase7_interpretation.sql yet.
+  setInterpretationChannel: async (meetingId: string, interpreterKey: string, interpreterLang: string) => {
+    const data: any = await giinApi.c2bFetch('/api/meetings/interpretation', meetingId, { method: 'POST', body: { action: 'set-channel', interpreterKey, interpreterLang } });
+    if (!data.ok) throw new Error(data.message || 'Interpretation channel did not answer.');
+    return data;
+  },
+  stopInterpretationChannel: async (meetingId: string, interpreterLang: string) => {
+    const data: any = await giinApi.c2bFetch('/api/meetings/interpretation', meetingId, { method: 'POST', body: { action: 'stop-channel', interpreterLang } });
+    if (!data.ok) throw new Error(data.message || 'Interpretation channel did not answer.');
+    return data;
+  },
+  stopAllInterpretation: async (meetingId: string) => {
+    return giinApi.c2bFetch('/api/meetings/interpretation', meetingId, { method: 'POST', body: { action: 'stop-all' } });
+  },
+
+  // Phase 7 (E4), sign language interpreter designation. A
+  // NOT_CONFIGURED answer means Suku has not run
+  // giinmeet_phase7_sign_interpreter.sql yet.
+  getSignInterpreter: async (meetingId: string) => {
+    return giinApi.c2bFetch('/api/meetings/sign-interpreter', meetingId);
+  },
+  setSignInterpreter: async (meetingId: string, interpreterKey: string) => {
+    const data: any = await giinApi.c2bFetch('/api/meetings/sign-interpreter', meetingId, { method: 'POST', body: { action: 'set', interpreterKey } });
+    if (!data.ok) throw new Error(data.message || 'Sign interpreter did not answer.');
+    return data;
+  },
+  stopSignInterpreter: async (meetingId: string) => {
+    return giinApi.c2bFetch('/api/meetings/sign-interpreter', meetingId, { method: 'POST', body: { action: 'stop' } });
   },
 
   // Phase C2b (8), server-run polls (anonymous polls live here).
@@ -2666,6 +3100,32 @@ export const giinApi = {
   getWebhookDeliveries: async (webhookId: string) => {
     const data = await giinApi.phaseDCall('/api/public-api/webhooks', { action: 'deliveries', webhookId });
     return ((data as any).deliveries || []) as { id: string; meeting_id: string | null; event: string; status_code: number | null; ok: boolean; attempted_at: string }[];
+  },
+
+  // Phase 7 (E15), per-organisation integrations (Slack notices).
+  // The list throws the server's NOT_CONFIGURED message when
+  // giinmeet_phase7_e15.sql has not run yet, so the panel can say
+  // so instead of showing an empty list.
+  getOrgIntegrations: async (orgId: string) => {
+    const data = await giinApi.phaseDCall('/api/organisations/integrations', { action: 'list', orgId });
+    if ((data as any).reason === 'NOT_CONFIGURED') {
+      throw new Error((data as any).message || 'Integrations need the Phase 7 database setup first (run giinmeet_phase7_e15.sql).');
+    }
+    return ((data as any).integrations || []) as { id: string; org_id: string; kind: string; url: string | null; events: string[]; active: boolean; created_at: string }[];
+  },
+  saveSlackIntegration: async (orgId: string, url: string, events: string[]) => {
+    const data = await giinApi.phaseDCall('/api/organisations/integrations', { action: 'save', orgId, url, events });
+    if ((data as any).reason === 'NOT_CONFIGURED') {
+      throw new Error((data as any).message || 'Integrations need the Phase 7 database setup first (run giinmeet_phase7_e15.sql).');
+    }
+    return data as { ok: boolean; integration: { id: string; org_id: string; kind: string; url: string | null; events: string[]; active: boolean; created_at: string } };
+  },
+  deleteSlackIntegration: async (orgId: string) => {
+    return giinApi.phaseDCall('/api/organisations/integrations', { action: 'delete', orgId });
+  },
+  testSlackIntegration: async (orgId: string) => {
+    const data = await giinApi.phaseDCall('/api/organisations/integrations', { action: 'test', orgId });
+    return data as { ok: boolean; status?: number; reason?: string; message?: string };
   },
 
   // Send a password-reset email (Supabase). The user gets a link; the

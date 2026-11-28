@@ -313,23 +313,37 @@ export function DocumentViewerPanel({ meetingId, isAdmin, canTurnExtra }: { meet
 }
 
 // ---------------------------------------------------------------------------
-// 3. Interpretation panel. Human interpreter only, no AI service.
 // ---------------------------------------------------------------------------
+// 3. Interpretation panel. Human interpreters only, no AI service.
+// Phase 7 (E3): one channel per language (Kinyarwanda, French,
+// English). The host assigns one interpreter per language, each
+// listener picks the language channel they hear, and every
+// interpreter always hears the original room.
+// ---------------------------------------------------------------------------
+export interface InterpretationChannel {
+  interpreterKey: string;
+  interpreterName: string;
+  interpreterLang: string;
+}
+
 export interface InterpretationState {
   active: boolean;
   interpreterKey?: string;
   interpreterName?: string;
   interpreterLang?: string;
+  channels?: InterpretationChannel[];
 }
 
-export function InterpretationPanel({ meetingId, isAdmin, myKey, participants, state, listenMode, onListenModeChange, onChanged }: {
+export function InterpretationPanel({ meetingId, isAdmin, myKey, participants, state, listenMode, listenLang, onListenModeChange, onListenLangChange, onChanged }: {
   meetingId: string;
   isAdmin: boolean;
   myKey: string;
   participants: { key: string; name: string }[];
   state: InterpretationState | null;
   listenMode: 'original' | 'interpretation';
+  listenLang: string;
   onListenModeChange: (mode: 'original' | 'interpretation') => void;
+  onListenLangChange: (lang: string) => void;
   onChanged: () => void;
 }) {
   const [pickKey, setPickKey] = useState('');
@@ -337,18 +351,56 @@ export function InterpretationPanel({ meetingId, isAdmin, myKey, participants, s
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  const amInterpreter = !!state?.active && state.interpreterKey === myKey;
-  const others = participants.filter((p) => p.key !== myKey);
+  // Channels, with the old single channel as one channel when the
+  // new table has not been read yet.
+  const channels: InterpretationChannel[] = (state?.channels && state.channels.length > 0)
+    ? state.channels
+    : (state?.active && state.interpreterKey
+      ? [{ interpreterKey: state.interpreterKey, interpreterName: state.interpreterName || 'Interpreter', interpreterLang: state.interpreterLang || 'rw' }]
+      : []);
+  const myChannels = channels.filter((c) => c.interpreterKey === myKey);
+  const amInterpreter = myChannels.length > 0;
+  const busyKeys = new Set(channels.map((c) => c.interpreterKey));
+  const busyLangs = new Set(channels.map((c) => c.interpreterLang));
+  const others = participants.filter((p) => p.key !== myKey && !busyKeys.has(p.key));
 
-  const handleStart = async () => {
+  const handleAddChannel = async () => {
     if (!pickKey) { setError(t('c2b.pick_who_will_interpret')); return; }
+    if (busyLangs.has(pickLang)) { setError(t('c2b.language_already_has_interpreter')); return; }
     setBusy(true);
     setError('');
     try {
-      await giinApi.setInterpretation(meetingId, pickKey, pickLang);
+      await giinApi.setInterpretationChannel(meetingId, pickKey, pickLang);
+      setPickKey('');
       onChanged();
     } catch (e: any) {
       setError(e?.message || 'Interpretation could not be started.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleStopChannel = async (lang: string) => {
+    setBusy(true);
+    setError('');
+    try {
+      await giinApi.stopInterpretationChannel(meetingId, lang);
+      onChanged();
+    } catch (e: any) {
+      setError(e?.message || 'Interpretation could not be stopped.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleStopAll = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await giinApi.stopAllInterpretation(meetingId);
+      onChanged();
+    } catch (e: any) {
+      setError(e?.message || 'Interpretation could not be stopped.');
     } finally {
       setBusy(false);
     }
@@ -363,46 +415,69 @@ export function InterpretationPanel({ meetingId, isAdmin, myKey, participants, s
       <p style={{ margin: 0, fontSize: '0.75rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>
         {t('c2b.a_human_interpreter_speaks_on')}
       </p>
-      {!state?.active ? (
-        <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--text-muted)' }}>{t('c2b.no_interpreter_right_now_the')}</p>
+      {channels.length === 0 ? (
+        <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--text-muted)' }}>{t('c2b.no_interpretation_channels_yet')}</p>
       ) : (
         <>
-          <p style={{ margin: 0, fontSize: '0.8rem', color: 'white' }}>
-            {state.interpreterName} is interpreting into {LANG_LABEL[state.interpreterLang || 'rw'] || 'Kinyarwanda'}.
-          </p>
-          {amInterpreter ? (
-            <p style={{ margin: 0, fontSize: '0.75rem', color: 'var(--color-accent)' }}>
-              {t('c2b.you_are_the_interpreter_you')}
-            </p>
-          ) : (
-            <div style={{ display: 'flex', gap: '0.4rem' }}>
-              <button
-                onClick={() => onListenModeChange('original')}
-                className="premium-btn premium-btn-secondary"
-                style={{ flex: 1, justifyContent: 'center', fontSize: '0.8rem', padding: '0.45rem', backgroundColor: listenMode === 'original' ? 'var(--color-primary)' : undefined, color: listenMode === 'original' ? 'white' : undefined }}
-              >
-                <Volume2 size={14} /> {t('c2b.original_room')}
-              </button>
-              <button
-                onClick={() => onListenModeChange('interpretation')}
-                className="premium-btn premium-btn-secondary"
-                style={{ flex: 1, justifyContent: 'center', fontSize: '0.8rem', padding: '0.45rem', backgroundColor: listenMode === 'interpretation' ? 'var(--color-primary)' : undefined, color: listenMode === 'interpretation' ? 'white' : undefined }}
-              >
-                <Headphones size={14} /> {t('c2b.interpreter')}
+          <div role="group" aria-label={t('c2b.listen_in_your_language')} style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+            <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'white' }}>{t('c2b.listen_in_your_language')}</span>
+            {channels.map((c) => (
+              <p key={c.interpreterLang} style={{ margin: 0, fontSize: '0.8rem', color: 'white' }}>
+                {t('c2b.interpreting_into', { v1: c.interpreterName, v2: LANG_LABEL[c.interpreterLang] || 'Kinyarwanda' })}
+              </p>
+            ))}
+            {amInterpreter ? (
+              <p style={{ margin: 0, fontSize: '0.75rem', color: 'var(--color-accent)' }}>
+                {t('c2b.you_are_the_interpreter_you')}
+              </p>
+            ) : (
+              <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  onClick={() => onListenModeChange('original')}
+                  aria-pressed={listenMode === 'original'}
+                  className="premium-btn premium-btn-secondary"
+                  style={{ flex: 1, justifyContent: 'center', fontSize: '0.8rem', padding: '0.45rem', backgroundColor: listenMode === 'original' ? 'var(--color-primary)' : undefined, color: listenMode === 'original' ? 'white' : undefined }}
+                >
+                  <Volume2 size={14} /> {t('c2b.original_room')}
+                </button>
+                {channels.map((c) => (
+                  <button
+                    key={c.interpreterLang}
+                    type="button"
+                    onClick={() => { onListenLangChange(c.interpreterLang); onListenModeChange('interpretation'); }}
+                    aria-pressed={listenMode === 'interpretation' && listenLang === c.interpreterLang}
+                    aria-label={t('c2b.listen_to_interpreter_in', { v1: LANG_LABEL[c.interpreterLang] || 'Kinyarwanda' })}
+                    className="premium-btn premium-btn-secondary"
+                    style={{ flex: 1, justifyContent: 'center', fontSize: '0.8rem', padding: '0.45rem', backgroundColor: listenMode === 'interpretation' && listenLang === c.interpreterLang ? 'var(--color-primary)' : undefined, color: listenMode === 'interpretation' && listenLang === c.interpreterLang ? 'white' : undefined }}
+                  >
+                    <Headphones size={14} /> {LANG_LABEL[c.interpreterLang] || 'Kinyarwanda'}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          {listenMode === 'interpretation' && !amInterpreter && (
+            <p style={{ margin: 0, fontSize: '0.75rem', color: 'var(--text-muted)' }}>{t('c2b.you_hear_the_interpreter_only_lang', { v1: LANG_LABEL[listenLang] || 'Kinyarwanda' })}</p>
+          )}
+          {isAdmin && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+              {channels.map((c) => (
+                <div key={c.interpreterLang} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                  <span style={{ flex: 1, fontSize: '0.75rem', color: 'var(--text-muted)' }}>{LANG_LABEL[c.interpreterLang] || 'Kinyarwanda'}: {c.interpreterName}</span>
+                  <button type="button" onClick={() => handleStopChannel(c.interpreterLang)} disabled={busy} className="premium-btn premium-btn-secondary" style={{ fontSize: '0.75rem', padding: '0.35rem 0.6rem' }}>
+                    {t('c2b.stop_channel')}
+                  </button>
+                </div>
+              ))}
+              <button type="button" onClick={handleStopAll} disabled={busy} className="premium-btn premium-btn-secondary" style={{ fontSize: '0.8rem', padding: '0.45rem 0.7rem', alignSelf: 'flex-start' }}>
+                {t('c2b.stop_all_interpretation')}
               </button>
             </div>
           )}
-          {listenMode === 'interpretation' && !amInterpreter && (
-            <p style={{ margin: 0, fontSize: '0.75rem', color: 'var(--text-muted)' }}>{t('c2b.you_hear_the_interpreter_only')}</p>
-          )}
-          {isAdmin && (
-            <button onClick={async () => { setBusy(true); await giinApi.stopInterpretation(meetingId); onChanged(); setBusy(false); }} disabled={busy} className="premium-btn premium-btn-secondary" style={{ fontSize: '0.8rem', padding: '0.45rem 0.7rem', alignSelf: 'flex-start' }}>
-              {t('c2b.stop_interpretation')}
-            </button>
-          )}
         </>
       )}
-      {isAdmin && !state?.active && (
+      {isAdmin && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', borderTop: '1px solid #1E293B', paddingTop: '0.6rem' }}>
           <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{t('c2b.host_pick_an_interpreter')}</span>
           <select value={pickKey} onChange={(e) => setPickKey(e.target.value)} aria-label={t('c2b.pick_an_interpreter')} style={{ height: '30px', fontSize: '0.8rem', backgroundColor: 'rgba(255,255,255,0.1)', color: 'white', border: '1px solid #1E293B', borderRadius: '4px' }}>
@@ -413,15 +488,130 @@ export function InterpretationPanel({ meetingId, isAdmin, myKey, participants, s
           </select>
           <select value={pickLang} onChange={(e) => setPickLang(e.target.value)} aria-label={t('c2b.interpret_into_language')} style={{ height: '30px', fontSize: '0.8rem', backgroundColor: 'rgba(255,255,255,0.1)', color: 'white', border: '1px solid #1E293B', borderRadius: '4px' }}>
             {Object.entries(LANG_LABEL).map(([code, label]) => (
-              <option key={code} value={code} style={{ color: 'black' }}>{label}</option>
+              <option key={code} value={code} disabled={busyLangs.has(code)} style={{ color: 'black' }}>{label}{busyLangs.has(code) ? ` (${t('c2b.channel_live')})` : ''}</option>
             ))}
           </select>
-          <button onClick={handleStart} disabled={busy || !pickKey} className="premium-btn premium-btn-primary" style={{ fontSize: '0.8rem', padding: '0.5rem', justifyContent: 'center' }}>
-            {t('c2b.start_interpretation')}
+          <button type="button" onClick={handleAddChannel} disabled={busy || !pickKey} className="premium-btn premium-btn-primary" style={{ fontSize: '0.8rem', padding: '0.5rem', justifyContent: 'center' }}>
+            {channels.length === 0 ? t('c2b.start_interpretation') : t('c2b.add_interpretation_channel')}
           </button>
         </div>
       )}
-      {error && <p style={{ margin: 0, fontSize: '0.75rem', color: '#F87171' }}>{error}</p>}
+      {error && <p role="alert" style={{ margin: 0, fontSize: '0.75rem', color: '#F87171' }}>{error}</p>}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Phase 7 (E4). Sign language interpreter panel. The host designates
+// one person as the sign language interpreter; each viewer decides
+// for themself whether that person always stays large on their own
+// screen. The toggle is per viewer, saved on this device, and it
+// never changes what anyone else sees.
+// ---------------------------------------------------------------------------
+export interface SignInterpreterState {
+  active: boolean;
+  interpreterKey?: string;
+  interpreterName?: string;
+}
+
+export function SignInterpreterPanel({ meetingId, isAdmin, myKey, participants, state, signSpotlightAlways, onToggleSignSpotlight, onChanged }: {
+  meetingId: string;
+  isAdmin: boolean;
+  myKey: string;
+  participants: { key: string; name: string }[];
+  state: SignInterpreterState | null;
+  signSpotlightAlways: boolean;
+  onToggleSignSpotlight: () => void;
+  onChanged: () => void;
+}) {
+  const [pickKey, setPickKey] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const amSignInterpreter = !!state?.active && state.interpreterKey === myKey;
+
+  const handleStart = async () => {
+    if (!pickKey) { setError(t('c2b.pick_a_sign_interpreter')); return; }
+    setBusy(true);
+    setError('');
+    try {
+      await giinApi.setSignInterpreter(meetingId, pickKey);
+      setPickKey('');
+      onChanged();
+    } catch (e: any) {
+      setError(e?.message || 'Sign interpretation could not be started.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleStop = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await giinApi.stopSignInterpreter(meetingId);
+      onChanged();
+    } catch (e: any) {
+      setError(e?.message || 'Sign interpretation could not be stopped.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem', borderTop: '1px solid #1E293B', paddingTop: '0.6rem' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+        <Hand size={15} color="var(--color-accent)" />
+        <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'white' }}>{t('c2b.sign_language_interpreter')}</span>
+      </div>
+      {!state?.active ? (
+        <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--text-muted)' }}>{t('c2b.no_sign_interpreter_yet')}</p>
+      ) : (
+        <>
+          <p style={{ margin: 0, fontSize: '0.8rem', color: 'white' }}>
+            {t('c2b.sign_interpreter_is', { v1: state.interpreterName || 'Interpreter' })}
+          </p>
+          {amSignInterpreter && (
+            <p style={{ margin: 0, fontSize: '0.75rem', color: 'var(--color-accent)' }}>
+              {t('c2b.you_are_the_sign_interpreter')}
+            </p>
+          )}
+          <button
+            type="button"
+            role="switch"
+            aria-checked={signSpotlightAlways}
+            aria-label={t('c2b.always_show_sign_interpreter_large')}
+            onClick={onToggleSignSpotlight}
+            className="premium-btn premium-btn-secondary"
+            style={{ justifyContent: 'flex-start', gap: '0.5rem', fontSize: '0.8rem', padding: '0.5rem 0.7rem', backgroundColor: signSpotlightAlways ? 'var(--color-primary)' : undefined, color: signSpotlightAlways ? 'white' : undefined }}
+          >
+            <span aria-hidden="true" style={{ display: 'inline-flex', width: '32px', height: '18px', borderRadius: '10px', backgroundColor: signSpotlightAlways ? 'white' : 'rgba(255,255,255,0.25)', alignItems: 'center', padding: '2px', flexShrink: 0 }}>
+              <span style={{ width: '14px', height: '14px', borderRadius: '50%', backgroundColor: signSpotlightAlways ? 'var(--color-primary)' : 'white', marginLeft: signSpotlightAlways ? '14px' : '0', transition: 'margin-left 0.15s ease' }} />
+            </span>
+            {t('c2b.always_show_sign_interpreter_large')}
+          </button>
+          {isAdmin && (
+            <button type="button" onClick={handleStop} disabled={busy} className="premium-btn premium-btn-secondary" style={{ fontSize: '0.8rem', padding: '0.45rem 0.7rem', alignSelf: 'flex-start' }}>
+              {t('c2b.stop_sign_interpreting')}
+            </button>
+          )}
+        </>
+      )}
+      {isAdmin && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', borderTop: '1px solid #1E293B', paddingTop: '0.6rem' }}>
+          <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{t('c2b.host_pick_a_sign_interpreter')}</span>
+          <select value={pickKey} onChange={(e) => setPickKey(e.target.value)} aria-label={t('c2b.pick_a_sign_interpreter')} style={{ height: '30px', fontSize: '0.8rem', backgroundColor: 'rgba(255,255,255,0.1)', color: 'white', border: '1px solid #1E293B', borderRadius: '4px' }}>
+            <option value="" style={{ color: 'black' }}>{t('c2b.choose_a_person')}</option>
+            {participants.map((p) => (
+              <option key={p.key} value={p.key} style={{ color: 'black' }}>{p.name}{p.key === myKey ? ` (${t('room.you')})` : ''}</option>
+            ))}
+          </select>
+          <button type="button" onClick={handleStart} disabled={busy || !pickKey} className="premium-btn premium-btn-primary" style={{ fontSize: '0.8rem', padding: '0.5rem', justifyContent: 'center' }}>
+            {t('c2b.start_sign_interpreting')}
+          </button>
+        </div>
+      )}
+      {error && <p role="alert" style={{ margin: 0, fontSize: '0.75rem', color: '#F87171' }}>{error}</p>}
     </div>
   );
 }

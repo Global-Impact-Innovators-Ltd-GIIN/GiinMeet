@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Users, Plus, Trash2, LogOut, Clock, Play, CheckCircle2, UserPlus, AlertCircle, RefreshCw, Calendar } from 'lucide-react';
-import { giinApi, generateMeetingPasscode, probeTeamsSupport, TEAMS_NOT_SET_UP_MESSAGE } from '../supabaseClient';
+import { Users, Plus, Trash2, LogOut, Clock, Play, CheckCircle2, UserPlus, AlertCircle, RefreshCw, Calendar, Link2, Copy, Check, History } from 'lucide-react';
+import { giinApi, generateMeetingPasscode, probeTeamsSupport, TEAMS_NOT_SET_UP_MESSAGE, buildJoinLink } from '../supabaseClient';
 import type { Team, TeamMember, TeamSettings } from '../supabaseClient';
 import { TIER_MAX_DURATION_MINUTES, clampDurationToTier, type PlanTier } from '../utils/tiers';
 import { t } from '../i18n';
@@ -65,6 +65,20 @@ export const Teams: React.FC<TeamsProps> = ({ user, onStartMeeting, onScheduleTe
   const [brandAccent, setBrandAccent] = useState('#3B82F6');
   const [roomBusy, setRoomBusy] = useState(false);
 
+  // Phase 7 (E8), persistent team room: the permanent link and the
+  // room history (chat + files) outside a live meeting. The room is
+  // one meeting row that never gets scheduled and never ends on a
+  // timetable; its meeting id is the permanent address, so the link
+  // is the same every day. Chat and files already persist in the
+  // meeting (messages table, thread_id is the meeting id); the
+  // saved-chat route reads them back here, so nothing is rebuilt.
+  const [roomMeetingId, setRoomMeetingId] = useState<string | null>(null);
+  const [roomLinkCopied, setRoomLinkCopied] = useState(false);
+  const [roomHistory, setRoomHistory] = useState<{ senderName: string; text: string; createdAt: string }[] | null>(null);
+  const [roomHistoryBusy, setRoomHistoryBusy] = useState(false);
+  const [roomHistoryError, setRoomHistoryError] = useState<string | null>(null);
+
+
   const [createName, setCreateName] = useState('');
   const [addEmail, setAddEmail] = useState('');
   const [schedTitle, setSchedTitle] = useState('');
@@ -73,6 +87,15 @@ export const Teams: React.FC<TeamsProps> = ({ user, onStartMeeting, onScheduleTe
   const [schedPasscode, setSchedPasscode] = useState('');
 
   const selectedTeam = teams.find((t) => t.id === selectedTeamId) || null;
+
+  // The room meeting id arrives with the team (teams.room_meeting_id):
+  // prefill it so the permanent link shows without opening the room.
+  useEffect(() => {
+    setRoomMeetingId(selectedTeam?.room_meeting_id || null);
+    setRoomHistory(null);
+    setRoomHistoryError(null);
+    setRoomLinkCopied(false);
+  }, [selectedTeam?.id]);
   const isAdmin = selectedTeam?.myRole === 'admin';
   const isCreator = !!user && !!selectedTeam && selectedTeam.created_by === user.id;
   const canSchedule = !!selectedTeam && (settings?.who_can_start !== 'admin_only' || isAdmin);
@@ -95,11 +118,66 @@ export const Teams: React.FC<TeamsProps> = ({ user, onStartMeeting, onScheduleTe
     setNotice(null);
     try {
       const room = await giinApi.getOrCreateTeamRoom(selectedTeam.id);
+      setRoomMeetingId(room.meetingId);
       onStartMeeting(room.title, undefined, true, room.meetingId);
     } catch (e: any) {
       setNotice({ kind: 'error', text: e?.message || 'Could not open the team room.' });
     } finally {
       setRoomBusy(false);
+    }
+  };
+
+  // Phase 7 (E8): copy the room's permanent link. The room is
+  // created first when it does not exist yet, so the link is always
+  // real, never a guess.
+  const copyRoomLink = async () => {
+    if (!selectedTeam || roomBusy) return;
+    setRoomBusy(true);
+    setNotice(null);
+    try {
+      const meetingId = roomMeetingId || (await giinApi.getOrCreateTeamRoom(selectedTeam.id)).meetingId;
+      setRoomMeetingId(meetingId);
+      const link = buildJoinLink(meetingId);
+      try {
+        await navigator.clipboard.writeText(link);
+      } catch (e) {
+        const el = document.createElement('textarea');
+        el.value = link;
+        document.body.appendChild(el);
+        el.select();
+        document.execCommand('copy');
+        document.body.removeChild(el);
+      }
+      setRoomLinkCopied(true);
+      window.setTimeout(() => setRoomLinkCopied(false), 3000);
+    } catch (e: any) {
+      setNotice({ kind: 'error', text: e?.message || 'Could not copy the room link.' });
+    } finally {
+      setRoomBusy(false);
+    }
+  };
+
+  // Phase 7 (E8): load the room's saved chat (and its shared files,
+  // which are chat messages starting with the paperclip mark). The
+  // route answers NOT_CONFIGURED until giinmeet_phase4_chat.sql runs;
+  // the panel says so instead of showing an empty history.
+  const loadRoomHistory = async () => {
+    if (!roomMeetingId || roomHistoryBusy) return;
+    setRoomHistoryBusy(true);
+    setRoomHistoryError(null);
+    try {
+      const data: any = await giinApi.getSavedChat(roomMeetingId);
+      if (!data || data.ok === false) {
+        setRoomHistoryError(data?.message || data?.reason || 'Could not load the room history.');
+        setRoomHistory(null);
+      } else {
+        setRoomHistory((data.messages || []) as { senderName: string; text: string; createdAt: string }[]);
+      }
+    } catch (e: any) {
+      setRoomHistoryError(e?.message || 'Could not load the room history.');
+      setRoomHistory(null);
+    } finally {
+      setRoomHistoryBusy(false);
     }
   };
 
@@ -423,6 +501,82 @@ export const Teams: React.FC<TeamsProps> = ({ user, onStartMeeting, onScheduleTe
                 {notice && (
                   <p style={{ fontSize: '0.85rem', marginTop: '0.75rem', color: notice.kind === 'error' ? '#FCA5A5' : '#6EE7B7' }}>{notice.text}</p>
                 )}
+
+                {/* Phase 7 (E8), persistent team room: permanent link + history. */}
+                <div style={{ marginTop: '1rem', padding: '0.9rem', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)', backgroundColor: 'var(--bg-card)' }}>
+                  <h4 style={{ fontSize: '0.95rem', marginBottom: '0.25rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                    <Link2 size={15} /> {t('team.room_permanent_link')}
+                  </h4>
+                  <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', margin: '0 0 0.6rem' }}>{t('team.room_always_open')}</p>
+                  <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                    <input
+                      type="text"
+                      readOnly
+                      className="premium-input"
+                      aria-label={t('team.room_permanent_link')}
+                      value={roomMeetingId ? buildJoinLink(roomMeetingId) : ''}
+                      placeholder={t('team.room_link_placeholder')}
+                      style={{ flex: 1, minWidth: '220px', height: '40px', fontSize: '0.8rem' }}
+                    />
+                    <button
+                      type="button"
+                      className="premium-btn premium-btn-secondary"
+                      disabled={roomBusy}
+                      onClick={() => void copyRoomLink()}
+                      style={{ padding: '0.4rem 0.75rem', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '4px' }}
+                    >
+                      {roomLinkCopied ? <Check size={14} /> : <Copy size={14} />}
+                      {roomLinkCopied ? t('team.room_link_copied') : t('team.copy_room_link')}
+                    </button>
+                  </div>
+
+                  <h4 style={{ fontSize: '0.95rem', marginTop: '1rem', marginBottom: '0.25rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                    <History size={15} /> {t('team.room_history')}
+                  </h4>
+                  <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', margin: '0 0 0.6rem' }}>{t('team.room_history_hint')}</p>
+                  <button
+                    type="button"
+                    className="premium-btn premium-btn-secondary"
+                    disabled={!roomMeetingId || roomHistoryBusy}
+                    onClick={() => void loadRoomHistory()}
+                    style={{ padding: '0.4rem 0.75rem', fontSize: '0.8rem' }}
+                  >
+                    {roomHistoryBusy ? t('common.loading') : t('team.load_room_history')}
+                  </button>
+                  {!roomMeetingId && (
+                    <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '0.5rem' }}>{t('team.room_link_placeholder')}</p>
+                  )}
+                  {roomHistoryError && (
+                    <p role="alert" style={{ fontSize: '0.85rem', color: '#FCA5A5', marginTop: '0.5rem' }}>{roomHistoryError}</p>
+                  )}
+                  {roomHistory !== null && roomHistory.length === 0 && (
+                    <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginTop: '0.5rem' }}>{t('team.no_room_history_yet')}</p>
+                  )}
+                  {roomHistory !== null && roomHistory.length > 0 && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginTop: '0.75rem', maxHeight: '260px', overflowY: 'auto' }}>
+                      <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)' }}>
+                        {t('team.room_files')} ({roomHistory.filter((m) => (m.text || '').startsWith('\u{1F4CE}')).length})
+                      </span>
+                      {roomHistory.filter((m) => (m.text || '').startsWith('\u{1F4CE}')).map((m, i) => (
+                        <div key={`f-${i}`} style={{ fontSize: '0.85rem', padding: '0.5rem 0.75rem', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)' }}>
+                          <span style={{ fontWeight: 600 }}>{m.senderName}</span>
+                          {m.createdAt && <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}> &bull; {new Date(m.createdAt).toLocaleString()}</span>}
+                          <div style={{ overflowWrap: 'anywhere' }}>{m.text}</div>
+                        </div>
+                      ))}
+                      <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)', marginTop: '0.5rem' }}>
+                        {t('team.room_chat_history')} ({roomHistory.length})
+                      </span>
+                      {roomHistory.map((m, i) => (
+                        <div key={`m-${i}`} style={{ fontSize: '0.85rem', padding: '0.5rem 0.75rem', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)' }}>
+                          <span style={{ fontWeight: 600 }}>{m.senderName}</span>
+                          {m.createdAt && <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}> &bull; {new Date(m.createdAt).toLocaleString()}</span>}
+                          <div style={{ overflowWrap: 'anywhere' }}>{m.text}</div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
 
                 {/* Members */}
                 <h4 style={{ fontSize: '0.95rem', marginTop: '1.25rem', marginBottom: '0.5rem' }}>{t('team.members')}</h4>

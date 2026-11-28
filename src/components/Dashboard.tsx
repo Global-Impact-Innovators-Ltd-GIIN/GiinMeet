@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { Video, UserPlus, Calendar, ArrowRight, Clock, CheckCircle2, Play, AlertCircle, Copy, Check, RefreshCw, Link2, Trash2, Download, ListChecks } from 'lucide-react';
-import { buildJoinLink, buildShortPersonalRoomLink, generateMeetingPasscode, getSystemSettings, downloadICS, giinApi, isDeletableFromHistory, LINK_EXPIRY_OPTIONS, computeLinkExpiry, formatLinkExpiry, buildWhatsAppInviteUrl, buildGoogleCalendarUrl, supabase } from '../supabaseClient';
+import { buildJoinLink, buildShortPersonalRoomLink, generateMeetingPasscode, getSystemSettings, downloadICS, giinApi, isDeletableFromHistory, LINK_EXPIRY_OPTIONS, computeLinkExpiry, formatLinkExpiry, buildWhatsAppInviteUrl, buildGoogleCalendarUrl, buildOutlookCalendarUrl, supabase } from '../supabaseClient';
 import { readRecentMeetings } from '../utils/recent';
 import { getLocalBrandName, getLocalBrandSlogan, getLocalLogoUrl } from '../utils/brand';
 import SchedulingAssistant from './SchedulingAssistant';
@@ -8,6 +8,10 @@ import MeetingInsights from './MeetingInsights';
 import ActionItemsPanel from './ActionItemsPanel';
 import { MeetingRecordExtras } from './MeetingRecordExtras';
 import { MeetingRecap } from './MeetingRecap';
+import { PaidMeetingPanel } from './PaidMeetingPanel';
+import { EventTicketsPanel } from './EventTicketsPanel';
+import { PAYMENT_CURRENCIES } from '../utils/payments';
+import { WebinarRegistrations } from './WebinarRegistrations';
 import { ShortLinkBox } from './ShortLinkBox';
 import { CertificatesPanel } from './CertificatesPanel';
 import { NotesExport } from './NotesExport';
@@ -40,6 +44,10 @@ interface Meeting {
   // Both are optional: personal meetings have neither.
   team_id?: string | null;
   team_name?: string | null;
+  // Phase 7 (E9), webinar mode: true means the stage/audience split
+  // applies. Optional: the column only exists once
+  // giinmeet_phase7_rooms_webinar.sql runs.
+  is_webinar?: boolean | null;
 }
 
 interface DashboardProps {
@@ -50,7 +58,7 @@ interface DashboardProps {
   onNavigate: (view: string) => void;
   onStartMeeting: (title?: string, dmThreadId?: string, isVideo?: boolean, existingMeetingId?: string, requireWaitingRoom?: boolean, passcode?: string | null) => void;
   meetingHistory: Meeting[];
-  onAddMeeting: (meeting: { title: string; time: string; duration: string; requireWaitingRoom?: boolean; passcode?: string | null; linkExpiry?: { mode: string; expiresAt: string | null }; reminder?: { enabled: boolean; minutesBefore: number }; series?: { id: string; rule: string; count: number }; teamId?: string; teamName?: string; e2eeEnabled?: boolean; organisationId?: string | null; welcomeMessage?: string | null }) => Promise<Meeting | null>;
+  onAddMeeting: (meeting: { title: string; time: string; duration: string; requireWaitingRoom?: boolean; passcode?: string | null; linkExpiry?: { mode: string; expiresAt: string | null }; reminder?: { enabled: boolean; minutesBefore: number }; series?: { id: string; rule: string; count: number }; teamId?: string; teamName?: string; e2eeEnabled?: boolean; organisationId?: string | null; welcomeMessage?: string | null; price?: { amountCents: number; currency: string } | null; isWebinar?: boolean; certificatesEnabled?: boolean }) => Promise<Meeting | null>;
   onCancelMeeting?: (meetingId: string, title: string) => void;
   // Delete from history (soft delete, owner only, completed/expired only).
   onDeleteMeeting?: (meetingId: string, title: string) => void;
@@ -97,6 +105,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
   // Phase 6 (D5), per-meeting welcome message, shown first in the
   // waiting room. 500 characters, plain text.
   const [scheduleWelcomeMessage, setScheduleWelcomeMessage] = useState('');
+  // Phase 7 (E5), paid meeting price, in minor units (whole francs
+  // for RWF). Zero, or empty, means the meeting is free.
+  const [schedulePrice, setSchedulePrice] = useState('');
+  const [schedulePriceCurrency, setSchedulePriceCurrency] = useState('RWF');
+  // Phase 7 (E10), per-meeting certificates switch, on by default.
+  const [scheduleCertificatesEnabled, setScheduleCertificatesEnabled] = useState(true);
   // The message as saved, for the edit box in the success modal.
   const [savedWelcomeMessage, setSavedWelcomeMessage] = useState('');
   const [welcomeSaveState, setWelcomeSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
@@ -421,6 +435,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const [recordMeetingId, setRecordMeetingId] = useState<string | null>(null);
   // Phase 6 (D1 + D8), meeting recap panel for one meeting.
   const [recapMeetingId, setRecapMeetingId] = useState<string | null>(null);
+  // Phase 7 (E9), webinar mode: the schedule-form checkbox and the
+  // per-meeting registrations panel toggle (same pattern as Recap).
+  const [scheduleWebinar, setScheduleWebinar] = useState(false);
+  const [webinarMeetingId, setWebinarMeetingId] = useState<string | null>(null);
   const [meetingRecords, setMeetingRecords] = useState<Record<string, { transcript: any; summary: any; loading: boolean; note: string | null }>>({});
   const loadMeetingRecord = async (id: string) => {
     setMeetingRecords(prev => ({ ...prev, [id]: { transcript: prev[id]?.transcript || null, summary: prev[id]?.summary || null, loading: true, note: null } }));
@@ -665,8 +683,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
         requireWaitingRoom,
         passcode,
         e2eeEnabled: scheduleE2ee,
+        isWebinar: scheduleWebinar,
         organisationId: scheduleOrganisationId || null,
         welcomeMessage: scheduleWelcomeMessage.trim() || null,
+        price: (() => { const cents = Math.floor(Number(schedulePrice || 0)); return cents > 0 ? { amountCents: cents, currency: schedulePriceCurrency } : null; })(),
+        certificatesEnabled: scheduleCertificatesEnabled,
         linkExpiry: { mode: scheduleLinkExpiry, expiresAt: computeLinkExpiry(scheduleLinkExpiry, t.toISOString()) },
         reminder: { enabled: scheduleReminderEnabled, minutesBefore: scheduleReminderMinutes },
         series: seriesId ? { id: seriesId, rule: scheduleRecurrence, count: occurrences } : undefined
@@ -687,9 +708,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
       setSchedulePasscodeEnabled(true);
       setSchedulePasscode('');
       setScheduleE2ee(false);
+      setScheduleWebinar(false);
       setScheduleOrganisationId('');
       setSavedWelcomeMessage(scheduleWelcomeMessage.trim());
       setScheduleWelcomeMessage('');
+      setSchedulePrice('');
+      setSchedulePriceCurrency('RWF');
+      setScheduleCertificatesEnabled(true);
       setWelcomeSaveState('idle');
       setScheduleRecurrence('none');
       setScheduleRecurrenceCount(4);
@@ -1240,6 +1265,18 @@ export const Dashboard: React.FC<DashboardProps> = ({
                         <span>Google</span>
                       </button>
                       <button
+                        onClick={async () => {
+                          const full = await withHostPasscode(meeting);
+                          window.open(buildOutlookCalendarUrl(full, getLocalBrandName()), '_blank', 'noopener,noreferrer');
+                        }}
+                        className="premium-btn premium-btn-secondary"
+                        style={{ padding: '0.4rem 0.75rem', fontSize: '0.8rem', borderRadius: '4px', display: 'flex', alignItems: 'center', gap: '4px' }}
+                        title={t('cal.add_to_outlook_title')}
+                      >
+                        <Calendar size={14} />
+                        <span>Outlook</span>
+                      </button>
+                      <button
                         onClick={() => openInviteModal(meeting)}
                         className="premium-btn premium-btn-secondary"
                         style={{ padding: '0.4rem 0.75rem', fontSize: '0.8rem', borderRadius: '4px', display: 'flex', alignItems: 'center', gap: '4px' }}
@@ -1263,6 +1300,17 @@ export const Dashboard: React.FC<DashboardProps> = ({
                         {copiedHistoryId === meeting.id ? <Check size={14} /> : <Copy size={14} />}
                         <span>{copiedHistoryId === meeting.id ? 'Copied' : 'Copy Link'}</span>
                       </button>
+                      {meeting.is_webinar && (
+                        <button
+                          onClick={() => setWebinarMeetingId(webinarMeetingId === meeting.id ? null : meeting.id)}
+                          className="premium-btn premium-btn-secondary"
+                          style={{ padding: '0.4rem 0.75rem', fontSize: '0.8rem', borderRadius: '4px' }}
+                          title={t('web.registrations_hint')}
+                          aria-expanded={webinarMeetingId === meeting.id}
+                        >
+                          {t('web.registrations')}
+                        </button>
+                      )}
                       <button 
                         onClick={() => onStartMeeting(meeting.title, undefined, true, meeting.id)}
                         className="premium-btn premium-btn-primary" 
@@ -1342,6 +1390,17 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       >
                         {t('dash.recap')}
                       </button>
+                      {meeting.is_webinar && (
+                        <button
+                          onClick={() => setWebinarMeetingId(webinarMeetingId === meeting.id ? null : meeting.id)}
+                          className="premium-btn premium-btn-secondary"
+                          style={{ padding: '0.4rem 0.75rem', fontSize: '0.8rem', borderRadius: '4px' }}
+                          title={t('web.registrations_hint')}
+                          aria-expanded={webinarMeetingId === meeting.id}
+                        >
+                          {t('web.registrations')}
+                        </button>
+                      )}
                       <button
                         onClick={() => onDeleteMeeting?.(meeting.id, meeting.title)}
                         className="premium-btn premium-btn-secondary"
@@ -1479,7 +1538,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                         {/* Phase C1 (34), attendance and engagement insights. */}
                         <MeetingInsights meetingId={meeting.id} />
                         {/* Phase C2a (5), attendance certificates for this meeting. */}
-                        <CertificatesPanel meetingId={meeting.id} meetingTitle={meeting.title} meetingDate={meeting.time} />
+                        <CertificatesPanel meetingId={meeting.id} meetingTitle={meeting.title} meetingDate={meeting.time} hostName={meeting.host} duration={meeting.duration} />
                         {/* Phase C2a (7), download the summary and notes as PDF or Word. */}
                         <NotesExport meetingId={meeting.id} meetingTitle={meeting.title} meetingDate={meeting.time} />
                         {/* Phase C2a (1 + 2), short link and QR code for this meeting. */}
@@ -1493,6 +1552,24 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 <div style={{ padding: '1rem', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)', backgroundColor: 'var(--bg-card)' }}>
                   <h4 style={{ fontSize: '0.9rem', fontWeight: 700, margin: '0 0 0.5rem' }}>Meeting recap, {meeting.title}</h4>
                   <MeetingRecap meetingId={meeting.id} meetingTitle={meeting.title} />
+                </div>
+              )}
+              {webinarMeetingId === meeting.id && (
+                <div style={{ padding: '1rem', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)', backgroundColor: 'var(--bg-card)' }}>
+                  <h4 style={{ fontSize: '0.9rem', fontWeight: 700, margin: '0 0 0.5rem' }}>{t('web.registrations')}, {meeting.title}</h4>
+                  <WebinarRegistrations meetingId={meeting.id} />
+                </div>
+              )}
+              {recapMeetingId === meeting.id && (
+                <div style={{ padding: '1rem', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)', backgroundColor: 'var(--bg-card)' }}>
+                  <h4 style={{ fontSize: '0.9rem', fontWeight: 700, margin: '0 0 0.5rem' }}>{t('pay.paid_meeting')}, {meeting.title}</h4>
+                  <PaidMeetingPanel meetingId={meeting.id} isHost />
+                </div>
+              )}
+              {recapMeetingId === meeting.id && (
+                <div style={{ padding: '1rem', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)', backgroundColor: 'var(--bg-card)' }}>
+                  <h4 style={{ fontSize: '0.9rem', fontWeight: 700, margin: '0 0 0.5rem' }}>{t('pay.ticketed_event')}, {meeting.title}</h4>
+                  <EventTicketsPanel meetingId={meeting.id} isHost />
                 </div>
               )}
               </React.Fragment>
@@ -1893,6 +1970,27 @@ export const Dashboard: React.FC<DashboardProps> = ({
               </div>
 
               <div>
+                <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.5rem', color: 'var(--text-main)' }}>{t('web.webinar_mode')}</label>
+                <label style={{ display: 'flex', alignItems: 'flex-start', gap: '0.6rem', fontSize: '0.85rem', cursor: 'pointer', color: 'white' }}>
+                  <input
+                    type="checkbox"
+                    checked={scheduleWebinar}
+                    onChange={(e) => setScheduleWebinar(e.target.checked)}
+                    style={{ marginTop: '3px' }}
+                  />
+                  <div>
+                    <strong style={{ display: 'block' }}>{t('web.webinar_mode_label')}</strong>
+                    <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                      {t('web.webinar_mode_hint')}
+                    </span>
+                    <span style={{ display: 'block', fontSize: '0.75rem', color: '#F59E0B', marginTop: '0.25rem' }}>
+                      {t('web.webinar_capacity_note')}
+                    </span>
+                  </div>
+                </label>
+              </div>
+
+              <div>
                 <label htmlFor="schedule-welcome-message" style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.5rem', color: 'var(--text-main)' }}>{t('dash.welcome_message')}</label>
                 <textarea
                   id="schedule-welcome-message"
@@ -1907,6 +2005,57 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 <span style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.4rem' }}>
                   {t('dash.welcome_message_hint')} ({scheduleWelcomeMessage.length}/500)
                 </span>
+              </div>
+
+              <div>
+                <label htmlFor="schedule-price" style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.5rem', color: 'var(--text-main)' }}>{t('pay.price')}</label>
+                <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                  <input
+                    id="schedule-price"
+                    type="number"
+                    min={0}
+                    step={1}
+                    inputMode="numeric"
+                    value={schedulePrice}
+                    onChange={(e) => setSchedulePrice(e.target.value)}
+                    placeholder="0"
+                    aria-label={t('pay.price_in_minor_units')}
+                    className="premium-input"
+                    style={{ width: '140px', padding: '0.6rem 0.75rem' }}
+                  />
+                  <select
+                    value={schedulePriceCurrency}
+                    onChange={(e) => setSchedulePriceCurrency(e.target.value)}
+                    aria-label={t('pay.currency')}
+                    className="premium-input"
+                    style={{ height: '44px', padding: '0 0.6rem' }}
+                  >
+                    {PAYMENT_CURRENCIES.map((c) => (
+                      <option key={c} value={c}>{c}</option>
+                    ))}
+                  </select>
+                </div>
+                <span style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.4rem' }}>
+                  {t('pay.price_hint')}
+                </span>
+              </div>
+
+              <div>
+                <label style={{ display: 'flex', alignItems: 'flex-start', gap: '0.6rem', cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={scheduleCertificatesEnabled}
+                    onChange={(e) => setScheduleCertificatesEnabled(e.target.checked)}
+                    aria-label={t('cert.enable_certificates')}
+                    style={{ marginTop: '3px' }}
+                  />
+                  <div>
+                    <strong style={{ display: 'block' }}>{t('cert.enable_certificates')}</strong>
+                    <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                      {t('cert.hint')}
+                    </span>
+                  </div>
+                </label>
               </div>
 
               {myOrganisations.length > 0 && (
@@ -2420,6 +2569,18 @@ export const Dashboard: React.FC<DashboardProps> = ({
             >
               <Calendar size={16} />
               <span>{t('dash.add_to_google_calendar')}</span>
+            </button>
+            <button
+              onClick={async () => {
+                const full = await withHostPasscode(scheduledMeetingDetails);
+                window.open(buildOutlookCalendarUrl(full, getLocalBrandName()), '_blank', 'noopener,noreferrer');
+              }}
+              className="premium-btn premium-btn-secondary"
+              style={{ width: '100%', justifyContent: 'center', gap: '8px', padding: '0.75rem' }}
+              title={t('cal.add_to_outlook_title')}
+            >
+              <Calendar size={16} />
+              <span>{t('cal.add_to_outlook')}</span>
             </button>
 
             <button
