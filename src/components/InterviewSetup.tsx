@@ -39,6 +39,12 @@ export const InterviewSetup: React.FC<InterviewSetupProps> = ({ onCreated, onCan
   const [interviewers, setInterviewers] = useState<{ name: string; email: string }[]>([{ name: '', email: '' }]);
   const [questions, setQuestions] = useState<{ text: string; timeLimitSeconds: number | '' }[]>([{ text: '', timeLimitSeconds: 300 }]);
   const [criteria, setCriteria] = useState<string[]>(['Communication', 'Problem solving', 'Technical skill']);
+  // Phase 5 (C7): scoring criteria per role. Each entry is one role
+  // with its own criteria. An interview whose role has no entry here
+  // falls back to the simple rubric above.
+  const [rubrics, setRubrics] = useState<{ role: string; criteria: string[] }[]>([
+    { role: '', criteria: ['Communication', 'Problem solving', 'Technical skill'] },
+  ]);
   const [templates, setTemplates] = useState<any[]>([]);
   const [selectedTemplate, setSelectedTemplate] = useState('');
   const [saveAsTemplate, setSaveAsTemplate] = useState(false);
@@ -107,6 +113,12 @@ export const InterviewSetup: React.FC<InterviewSetupProps> = ({ onCreated, onCan
     try {
       const token = await giinApi.interviewSessionToken();
       if (!token) throw new Error(t('interview.sign_in_to_create_an_interview'));
+      const roleRubrics: Record<string, string[]> = {};
+      for (const r of rubrics) {
+        const role = r.role.trim();
+        const list = r.criteria.filter((c) => c.trim());
+        if (role && list.length > 0) roleRubrics[role] = list.slice(0, 10);
+      }
       const res: any = await giinApi.interviewPost('create', {
         accessToken: token,
         title,
@@ -118,6 +130,7 @@ export const InterviewSetup: React.FC<InterviewSetupProps> = ({ onCreated, onCan
         interviewers: interviewers.filter((iv) => iv.name.trim()),
         questions: questions.filter((q) => q.text.trim()).map((q) => ({ text: q.text, timeLimitSeconds: q.timeLimitSeconds === '' ? undefined : q.timeLimitSeconds })),
         criteria: criteria.filter((c) => c.trim()),
+        roleRubrics,
       });
       if (saveAsTemplate) {
         try {
@@ -330,6 +343,54 @@ export const InterviewSetup: React.FC<InterviewSetupProps> = ({ onCreated, onCan
           <input type="checkbox" checked={saveAsTemplate} onChange={(e) => setSaveAsTemplate(e.target.checked)} style={{ width: '18px', height: '18px', accentColor: 'var(--color-secondary)' }} />
           {t('interview.save_these_questions_as_a_template')}
         </label>
+      </div>
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem', borderTop: '1px solid var(--border-color)', paddingTop: '1rem' }}>
+        <span style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-main)' }}>{t('interview.role_rubrics')}</span>
+        <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>{t('interview.role_rubrics_hint')}</span>
+        {rubrics.map((r, i) => (
+          <div key={i} style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', padding: '0.75rem', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
+            <div style={{ display: 'flex', gap: '0.5rem' }}>
+              <input
+                value={r.role}
+                onChange={(e) => setRubrics((prev) => prev.map((p, j) => (j === i ? { ...p, role: e.target.value } : p)))}
+                maxLength={200}
+                placeholder={t('interview.role_name_placeholder')}
+                aria-label={t('interview.role_name_placeholder')}
+                className="premium-input"
+                style={{ flex: 1, height: '42px' }}
+              />
+              {rubrics.length > 1 && (
+                <button type="button" onClick={() => setRubrics((prev) => prev.filter((_, j) => j !== i))} className="premium-btn premium-btn-secondary" style={{ height: '42px', padding: '0 0.7rem' }} aria-label={t('interview.remove')}>
+                  <X size={16} />
+                </button>
+              )}
+            </div>
+            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+              {r.criteria.map((c, k) => (
+                <span key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', padding: '0.35rem 0.6rem', borderRadius: '999px', border: '1px solid var(--border-color)', fontSize: '0.85rem', color: 'var(--text-main)' }}>
+                  {c}
+                  <button type="button" onClick={() => setRubrics((prev) => prev.map((p, j) => (j === i ? { ...p, criteria: p.criteria.filter((_, m) => m !== k) } : p)))} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, display: 'inline-flex', color: 'var(--text-muted)' }} aria-label={t('interview.remove')}>
+                    <X size={13} />
+                  </button>
+                </span>
+              ))}
+              <button
+                type="button"
+                onClick={() => {
+                  const next = window.prompt(t('interview.new_criterion'));
+                  if (next && next.trim()) setRubrics((prev) => prev.map((p, j) => (j === i ? { ...p, criteria: [...p.criteria, next.trim().slice(0, 120)] } : p)));
+                }}
+                className="premium-btn premium-btn-secondary" style={{ height: '32px', padding: '0 0.7rem', fontSize: '0.8rem' }}
+              >
+                <Plus size={14} /> {t('interview.add_criterion')}
+              </button>
+            </div>
+          </div>
+        ))}
+        <button type="button" onClick={() => setRubrics((prev) => [...prev, { role: '', criteria: ['Communication'] }])} className="premium-btn premium-btn-secondary" style={{ alignSelf: 'flex-start', height: '38px' }}>
+          <Plus size={16} /> {t('interview.add_role_rubric')}
+        </button>
       </div>
 
       {errorMsg && <span style={{ fontSize: '0.85rem', color: '#EF4444' }}>{errorMsg}</span>}

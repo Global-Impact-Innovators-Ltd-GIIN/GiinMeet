@@ -4,6 +4,7 @@ import {
   ArrowLeft, ArrowRight, RefreshCw, Wifi, WifiOff, User, ShieldCheck, Loader2,
 } from 'lucide-react';
 import { t, useUiLanguage } from '../i18n';
+import { CameraLightCheck } from './CameraLightCheck';
 
 // Pre-join prerequisite check. Runs BEFORE the passcode gate and the
 // waiting room for everyone who follows a join link (guests and signed-in
@@ -681,6 +682,11 @@ export const PreJoinCheck: React.FC<PreJoinCheckProps> = ({
             fix={cameraStatus === 'fail' ? cameraError : undefined}
           >
             <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.35rem' }}>Browser permission: {cameraPerm}</div>
+            {cameraStatus === 'pass' && (
+              <div style={{ marginTop: '0.75rem' }}>
+                <CameraLightCheck videoRef={videoRef} active={cameraStatus === 'pass'} />
+              </div>
+            )}
           </Row>
 
           <Row

@@ -27,6 +27,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Video, VideoOff, Mic, MicOff, Maximize, Minimize, CheckCircle2, XCircle, Loader2, ArrowRight, ArrowLeft, RefreshCw } from 'lucide-react';
 import { t } from '../i18n';
+import { CameraLightCheck } from './CameraLightCheck';
+import type { LightStatus } from './CameraLightCheck';
 
 type CheckStatus = 'checking' | 'pass' | 'fail';
 
@@ -59,6 +61,11 @@ export const InterviewPracticeRoom: React.FC<InterviewPracticeRoomProps> = ({
   const [fullscreenOn, setFullscreenOn] = useState(false);
   const [fullscreenSupported, setFullscreenSupported] = useState(true);
   const [runId, setRunId] = useState(0);
+  // Phase 5 (C9): lighting is measured from the camera image; framing
+  // is a guided self-check (there is no face-detection model in this
+  // app, so the candidate confirms their face is inside the oval).
+  const [lightStatus, setLightStatus] = useState<LightStatus>('checking');
+  const [framingConfirmed, setFramingConfirmed] = useState(false);
 
   const stopStream = () => {
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
@@ -252,6 +259,34 @@ export const InterviewPracticeRoom: React.FC<InterviewPracticeRoomProps> = ({
           </div>
           {cameraStatus === 'pass' && (
             <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>{t('interview.practice_camera_working')}</span>
+          )}
+          {/* Phase 5 (C9): framing guide plus a self-check, and a
+              measured lighting reading, so the candidate sees whether
+              their face is in frame and whether the light is good
+              enough before joining. Neither blocks starting. */}
+          {cameraStatus === 'pass' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', padding: '0.75rem', borderRadius: '8px', border: '1px solid var(--border-color)', backgroundColor: 'var(--bg-app)' }}>
+              <span style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-main)' }}>{t('interview.framing_and_lighting')}</span>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                <span style={{ fontSize: '0.85rem', color: 'var(--text-main)', lineHeight: 1.5 }}>{t('interview.framing_guide_text')}</span>
+                <button
+                  type="button"
+                  onClick={() => setFramingConfirmed((v) => !v)}
+                  aria-pressed={framingConfirmed}
+                  className="premium-btn premium-btn-secondary"
+                  style={{ alignSelf: 'flex-start', height: '38px', padding: '0 0.9rem', fontSize: '0.85rem', backgroundColor: framingConfirmed ? 'rgba(16, 185, 129, 0.15)' : undefined }}
+                >
+                  {framingConfirmed ? <CheckCircle2 size={15} /> : null} {framingConfirmed ? t('interview.framing_confirmed') : t('interview.framing_confirm_button')}
+                </button>
+                <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>{t('interview.framing_self_check_note')}</span>
+              </div>
+              <CameraLightCheck videoRef={videoRef} active={cameraStatus === 'pass'} onStatusChange={(next) => setLightStatus(next)} />
+              <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                {lightStatus === 'good' && framingConfirmed
+                  ? t('interview.camera_check_ready')
+                  : t('interview.camera_check_not_ready')}
+              </span>
+            </div>
           )}
         </div>
 

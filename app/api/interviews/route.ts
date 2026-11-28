@@ -6,12 +6,28 @@
 // Actions:
 //   create           { accessToken, title, roleTitle, description,
 //                      durationMinutes, scheduledAt, candidate,
-//                      interviewers, questions, criteria }
+//                      interviewers, questions, criteria, roleRubrics,
+//                      roundNumber, roundGroupId, previousInterviewId }
 //     Signed-in host only. Creates a normal meeting (no passcode,
 //     waiting room required) plus the interview rows, then emails the
 //     invite links. An email only counts as sent when Resend accepts
 //     it; the reply says plainly which emails went out and which did
 //     not, so the host can copy the link instead.
+//     Phase 5 (C6, C7): round_number, round_group_id and
+//     previous_interview_id link rounds of one candidate journey, and
+//     role_rubrics holds the scoring criteria per role. The new
+//     columns are written best-effort after the insert, so creating
+//     still works before giinmeet_phase5_c6_c7_c12.sql has been run.
+//   next-round       { accessToken, interviewId, scheduledAt? }
+//     Host only. Phase 5 (C12): one click creates the next round for
+//     the same candidate, role and panel, copies the questions and
+//     rubrics, and sends the invite links. The reply is the same shape
+//     as create, so the host sees the new links and which emails went
+//     out.
+//   rubrics-save     { accessToken, interviewId, roleRubrics }
+//     Host only. Phase 5 (C7): replaces the per-role scoring rubrics
+//     on an interview. Needs giinmeet_phase5_c6_c7_c12.sql run first;
+//     the reply says so plainly when the column is missing.
 //   list             { accessToken } — the host's interviews.
 //   get              { accessToken, interviewId } — host or interviewer.
 //   verify-token     { interviewId, token } — no sign-in needed, the
@@ -133,15 +149,291 @@ function joinLink(interviewId: string, token: string): string {
   return `${origin}/#/join?interview=${interviewId}&token=${token}`;
 }
 
-function inviteEmailBody(name: string, title: string, roleTitle: string, link: string, when: string, isCandidate: boolean): { subject: string; text: string; html: string } {
+function inviteEmailBody(name: string, title: string, roleTitle: string, link: string, when: string, isCandidate: boolean, roundNumber?: number): { subject: string; text: string; html: string } {
+  // Phase 5 (C6, C12): a second-round invite says so in the subject
+  // and the body, so the candidate knows this is round 2, not a
+  // duplicate of round 1.
+  const roundLabel = roundNumber && roundNumber > 1 ? `, round ${roundNumber}` : '';
+  const roundLine = roundNumber && roundNumber > 1 ? ` This is round ${roundNumber} of your interview process.` : '';
   const subject = isCandidate
-    ? `Your interview: ${title}`
-    : `Interview invite: ${title}`;
+    ? `Your interview${roundLabel}: ${title}`
+    : `Interview invite${roundLabel}: ${title}`;
   const text = isCandidate
-    ? `Hi ${name},\n\nYou are invited to a live video interview for ${roleTitle || title}.\n\nWhen: ${when}\nInterview link: ${link}\n\nThe link is yours only, do not share it. You will join from your phone or computer, no account needed. The interview is in full screen, and switching tabs or leaving full screen will be flagged to the interviewers. The session is recorded.\n\nGIIN Meet`
-    : `Hi ${name},\n\nYou are invited to interview for ${roleTitle || title} as an interviewer.\n\nWhen: ${when}\nInterview link: ${link}\n\nThe link is yours only, do not share it. Open it to join the interview room.\n\nGIIN Meet`;
-  const html = `<p>Hi ${name},</p><p>${isCandidate ? `You are invited to a live video interview for <strong>${roleTitle || title}</strong>.` : `You are invited to interview for <strong>${roleTitle || title}</strong> as an interviewer.`}</p><p>When: ${when}<br>Interview link: <a href="${link}">${link}</a></p><p>The link is yours only, do not share it.${isCandidate ? ' You will join from your phone or computer, no account needed. The interview is in full screen, and switching tabs or leaving full screen will be flagged to the interviewers. The session is recorded.' : ' Open it to join the interview room.'}</p><p>GIIN Meet</p>`;
+    ? `Hi ${name},\n\nYou are invited to a live video interview for ${roleTitle || title}.${roundLine}\n\nWhen: ${when}\nInterview link: ${link}\n\nThe link is yours only, do not share it. You will join from your phone or computer, no account needed. The interview is in full screen, and switching tabs or leaving full screen will be flagged to the interviewers. The session is recorded.\n\nGIIN Meet`
+    : `Hi ${name},\n\nYou are invited to interview for ${roleTitle || title} as an interviewer.${roundLine}\n\nWhen: ${when}\nInterview link: ${link}\n\nThe link is yours only, do not share it. Open it to join the interview room.\n\nGIIN Meet`;
+  const html = `<p>Hi ${name},</p><p>${isCandidate ? `You are invited to a live video interview for <strong>${roleTitle || title}</strong>.` : `You are invited to interview for <strong>${roleTitle || title}</strong> as an interviewer.`}${roundLine}</p><p>When: ${when}<br>Interview link: <a href="${link}">${link}</a></p><p>The link is yours only, do not share it.${isCandidate ? ' You will join from your phone or computer, no account needed. The interview is in full screen, and switching tabs or leaving full screen will be flagged to the interviewers. The session is recorded.' : ' Open it to join the interview room.'}</p><p>GIIN Meet</p>`;
   return { subject, text, html };
+}
+
+// Phase 5 (C7): the per-role scoring rubrics, as a plain object keyed
+// by role name. At most 10 roles, at most 10 criteria each, each
+// criterion at most 120 characters. Anything else is dropped, never
+// trusted as-is.
+function cleanRoleRubrics(input: unknown): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return out;
+  for (const [role, list] of Object.entries(input as Record<string, unknown>)) {
+    const cleanRole = cleanText(role, 200);
+    if (!cleanRole || !Array.isArray(list)) continue;
+    const criteria = list
+      .filter((c: unknown) => typeof c === 'string' && (c as string).trim())
+      .slice(0, 10)
+      .map((c: string) => c.trim().slice(0, 120));
+    if (criteria.length === 0) continue;
+    out[cleanRole] = criteria;
+    if (Object.keys(out).length >= 10) break;
+  }
+  return out;
+}
+
+// Phase 5 (C6): every round of one candidate journey, with the scores
+// carried forward. Returns the rounds ordered by round number, each
+// with its per-criterion average and its overall average. When the
+// Phase 5 columns do not exist yet the query fails and the caller
+// falls back to the single round it already has.
+async function loadRounds(admin: any, interview: any) {
+  const groupId = (interview as any).round_group_id || interview.id;
+  const empty = (iv: any) => ({
+    id: iv.id,
+    roundNumber: (iv as any).round_number || 1,
+    title: iv.title,
+    roleTitle: iv.role_title,
+    status: iv.status,
+    scheduledAt: iv.scheduled_at,
+    startedAt: iv.started_at,
+    endedAt: iv.ended_at,
+    averageByCriterion: {} as Record<string, number>,
+    overallAverage: null as number | null,
+    scoreCount: 0,
+  });
+  const { data, error } = await admin
+    .from('interviews')
+    .select('id, round_number, title, role_title, status, scheduled_at, started_at, ended_at')
+    .eq('round_group_id', groupId)
+    .order('round_number', { ascending: true });
+  if (error || !data || data.length === 0) return [empty(interview)];
+  const ids = (data as any[]).map((r) => r.id);
+  const { data: scores } = await admin
+    .from('interview_scores')
+    .select('interview_id, criterion, score')
+    .in('interview_id', ids);
+  const byInterview: Record<string, any[]> = {};
+  for (const s of scores || []) {
+    (byInterview[s.interview_id] = byInterview[s.interview_id] || []).push(s);
+  }
+  return (data as any[]).map((row: any) => {
+    const mine = byInterview[row.id] || [];
+    const byCriterion: Record<string, number[]> = {};
+    for (const s of mine) {
+      (byCriterion[s.criterion] = byCriterion[s.criterion] || []).push(s.score);
+    }
+    const averageByCriterion: Record<string, number> = {};
+    for (const [c, vals] of Object.entries(byCriterion)) {
+      averageByCriterion[c] = Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 10) / 10;
+    }
+    const overallAverage = mine.length > 0
+      ? Math.round((mine.reduce((a: number, s: any) => a + s.score, 0) / mine.length) * 10) / 10
+      : null;
+    return {
+      id: row.id,
+      roundNumber: row.round_number || 1,
+      title: row.title,
+      roleTitle: row.role_title,
+      status: row.status,
+      scheduledAt: row.scheduled_at,
+      startedAt: row.started_at,
+      endedAt: row.ended_at,
+      averageByCriterion,
+      overallAverage,
+      scoreCount: mine.length,
+    };
+  });
+}
+
+// Phase 5 (C6, C7, C12): the shared interview creation used by both
+// `create` and `next-round`, so a second round is built exactly like
+// a first one, with the same candidate, role, panel, questions and
+// rubrics, and the same invite emails. Returns { error } (a Response
+// to return as-is) when the meeting or the interview row cannot be
+// created, otherwise the created interview, links and mail results.
+async function createInterviewRecord(
+  admin: any,
+  caller: any,
+  opts: {
+    title: string;
+    roleTitle: string;
+    description: string;
+    durationMinutes: number;
+    scheduledAt: string;
+    candidate: { name: string; email: string; phone: string };
+    interviewers: { name: string; email: string }[];
+    questions: { text: string; timeLimitSeconds?: number }[];
+    criteria: string[];
+    roleRubrics: Record<string, string[]>;
+    roundNumber: number;
+    roundGroupId: string | null;
+    previousInterviewId: string | null;
+  },
+): Promise<any> {
+  const { title, roleTitle, description, durationMinutes, scheduledAt } = opts;
+  const candidateEmail = typeof opts.candidate.email === 'string' && isEmail(opts.candidate.email) ? opts.candidate.email.trim() : '';
+
+  const meetingId = crypto.randomUUID();
+  const { error: meetingError } = await admin.from('meetings').insert([{
+    id: meetingId,
+    user_id: caller.id,
+    admin_id: caller.id,
+    title,
+    time: scheduledAt,
+    duration: String(durationMinutes),
+    status: 'Scheduled',
+    host: caller.user_metadata?.full_name || caller.email || 'Host',
+    require_waiting_room: true,
+    passcode: null,
+  }]);
+  if (meetingError) return { error: internalError(TAG, meetingError) };
+
+  const { data: interview, error: interviewError } = await admin.from('interviews').insert([{
+    meeting_id: meetingId,
+    host_id: caller.id,
+    title,
+    role_title: roleTitle,
+    description,
+    duration_minutes: durationMinutes,
+    scheduled_at: scheduledAt,
+    status: 'scheduled',
+  }]).select().maybeSingle();
+  if (interviewError || !interview) {
+    await admin.from('meetings').delete().eq('id', meetingId);
+    return { error: internalError(TAG, interviewError) };
+  }
+
+  const participants: any[] = [];
+  const { data: candRow } = await admin.from('interview_participants').insert([{
+    interview_id: interview.id,
+    role: 'candidate',
+    name: cleanText(opts.candidate.name, 120),
+    email: candidateEmail,
+    phone: cleanText(opts.candidate.phone, 40),
+  }]).select().maybeSingle();
+  if (candRow) {
+    participants.push(candRow);
+    // The candidate gets a meeting_participants row in Waiting, so
+    // the host sees them in the waiting list and admits them through
+    // the normal flow. The row id is stored here so the invite link
+    // can point the candidate's browser at it (the token route
+    // accepts an admitted row id as the credential).
+    const { data: candMeetRow } = await admin.from('meeting_participants').insert([{
+      meeting_id: meetingId,
+      user_id: null,
+      name: cleanText(opts.candidate.name, 120),
+      status: 'Waiting',
+      role: 'Participant',
+    }]).select().maybeSingle();
+    if (candMeetRow) {
+      await admin.from('interview_participants').update({ meeting_participant_id: (candMeetRow as any).id }).eq('id', (candRow as any).id);
+      (candRow as any).meeting_participant_id = (candMeetRow as any).id;
+    }
+  }
+  for (const iv of opts.interviewers) {
+    if (!iv || typeof iv.name !== 'string' || !iv.name.trim()) continue;
+    const email = typeof iv.email === 'string' && isEmail(iv.email) ? iv.email.trim() : '';
+    let userId: string | null = null;
+    if (email) {
+      try {
+        const found = await admin.auth.admin.getUserByEmail(email);
+        if (found?.data?.user) userId = found.data.user.id;
+      } catch (e) { /* no account for this email: token link still works */ }
+    }
+    const { data: ivRow } = await admin.from('interview_participants').insert([{
+      interview_id: interview.id,
+      role: 'interviewer',
+      name: cleanText(iv.name, 120),
+      email,
+      user_id: userId,
+    }]).select().maybeSingle();
+    if (ivRow) {
+      participants.push(ivRow);
+      // Interviewers are pre-admitted: their invite link opens the
+      // room without waiting. Same row-id link as the candidate.
+      const { data: ivMeetRow } = await admin.from('meeting_participants').insert([{
+        meeting_id: meetingId,
+        user_id: userId,
+        name: cleanText(iv.name, 120),
+        status: 'Admitted',
+        role: 'Participant',
+      }]).select().maybeSingle();
+      if (ivMeetRow) {
+        await admin.from('interview_participants').update({ meeting_participant_id: (ivMeetRow as any).id }).eq('id', (ivRow as any).id);
+        (ivRow as any).meeting_participant_id = (ivMeetRow as any).id;
+      }
+    }
+  }
+
+  const qRows = opts.questions
+    .filter((q: any) => q && typeof q.text === 'string' && q.text.trim())
+    .slice(0, 50)
+    .map((q: any, i: number) => ({
+      interview_id: interview.id,
+      question_text: cleanText(q.text, 1000),
+      sort_order: i,
+      time_limit_seconds: typeof q.timeLimitSeconds === 'number' && q.timeLimitSeconds > 0
+        ? Math.min(3600, Math.round(q.timeLimitSeconds)) : null,
+    }));
+  if (qRows.length > 0) await admin.from('interview_questions').insert(qRows);
+  // The scoring rubric criteria live on the interview row, so the
+  // rubric UI has them even before anyone has scored.
+  const cleanCriteria = opts.criteria.filter((c: any) => typeof c === 'string' && c.trim()).slice(0, 10).map((c: string) => c.trim());
+  if (cleanCriteria.length > 0) {
+    await admin.from('interviews').update({ criteria: cleanCriteria }).eq('id', interview.id);
+  }
+  // Phase 5 (C6, C7): the round link and the per-role rubrics, written
+  // as a separate best-effort update. When giinmeet_phase5_c6_c7_c12.sql
+  // has not been run yet the columns do not exist and this update
+  // fails silently; the interview still works as a plain round 1 and
+  // the simple rubric above still lands.
+  const roundUpdate = await admin.from('interviews').update({
+    round_number: opts.roundNumber,
+    round_group_id: opts.roundGroupId || interview.id,
+    previous_interview_id: opts.previousInterviewId,
+    role_rubrics: opts.roleRubrics,
+  }).eq('id', interview.id);
+  if (roundUpdate && roundUpdate.error) { /* Phase 5 columns not added yet */ }
+
+  const when = new Date(scheduledAt).toLocaleString();
+  const mailResults: { candidate: boolean; interviewers: boolean[] } = { candidate: false, interviewers: [] };
+  const cand = participants.find((p) => p.role === 'candidate');
+  if (cand && cand.email) {
+    const link = joinLink(interview.id, cand.token);
+    const { subject, text, html } = inviteEmailBody(cand.name, title, roleTitle, link, when, true, opts.roundNumber);
+    const r = await sendMail(cand.email, subject, text, html);
+    mailResults.candidate = r.ok;
+  }
+  for (const p of participants.filter((x) => x.role === 'interviewer')) {
+    if (!p.email) { mailResults.interviewers.push(false); continue; }
+    const link = joinLink(interview.id, p.token);
+    const { subject, text, html } = inviteEmailBody(p.name, title, roleTitle, link, when, false, opts.roundNumber);
+    const r = await sendMail(p.email, subject, text, html);
+    mailResults.interviewers.push(r.ok);
+  }
+
+  return {
+    interview: {
+      ...interview,
+      criteria: cleanCriteria,
+      role_rubrics: opts.roleRubrics,
+      round_number: opts.roundNumber,
+      round_group_id: opts.roundGroupId || interview.id,
+      previous_interview_id: opts.previousInterviewId,
+    },
+    meetingId,
+    links: {
+      candidate: cand ? joinLink(interview.id, cand.token) : null,
+      interviewers: participants.filter((p) => p.role === 'interviewer').map((p) => ({ name: p.name, link: joinLink(interview.id, p.token) })),
+    },
+    mail: mailResults,
+    emailConfigured: mailerConfigured(),
+  };
 }
 
 function icsContent(title: string, roleTitle: string, start: Date, minutes: number, link: string): string {
@@ -339,148 +631,33 @@ export async function POST(req: NextRequest) {
       if (!candidate || typeof candidate.name !== 'string' || !candidate.name.trim()) {
         return errorWithSecurity('BAD_REQUEST', 'Add the candidate name.', 400);
       }
-      const candidateEmail = typeof candidate.email === 'string' && isEmail(candidate.email) ? candidate.email.trim() : '';
-      const interviewers = Array.isArray(body.interviewers) ? body.interviewers : [];
-      const questions = Array.isArray(body.questions) ? body.questions : [];
-      const criteria = Array.isArray(body.criteria) ? body.criteria : [];
-
-      const meetingId = crypto.randomUUID();
-      const { error: meetingError } = await admin.from('meetings').insert([{
-        id: meetingId,
-        user_id: caller.id,
-        admin_id: caller.id,
+      const result = await createInterviewRecord(admin, caller, {
         title,
-        time: scheduledAt,
-        duration: String(durationMinutes),
-        status: 'Scheduled',
-        host: caller.user_metadata?.full_name || caller.email || 'Host',
-        require_waiting_room: true,
-        passcode: null,
-      }]);
-      if (meetingError) return internalError(TAG, meetingError);
-
-      const { data: interview, error: interviewError } = await admin.from('interviews').insert([{
-        meeting_id: meetingId,
-        host_id: caller.id,
-        title,
-        role_title: roleTitle,
+        roleTitle,
         description,
-        duration_minutes: durationMinutes,
-        scheduled_at: scheduledAt,
-        status: 'scheduled',
-      }]).select().maybeSingle();
-      if (interviewError || !interview) {
-        await admin.from('meetings').delete().eq('id', meetingId);
-        return internalError(TAG, interviewError);
-      }
-
-      const participants: any[] = [];
-      const { data: candRow } = await admin.from('interview_participants').insert([{
-        interview_id: interview.id,
-        role: 'candidate',
-        name: cleanText(candidate.name, 120),
-        email: candidateEmail,
-        phone: cleanText(candidate.phone, 40),
-      }]).select().maybeSingle();
-      if (candRow) {
-        participants.push(candRow);
-        // The candidate gets a meeting_participants row in Waiting, so
-        // the host sees them in the waiting list and admits them through
-        // the normal flow. The row id is stored here so the invite link
-        // can point the candidate's browser at it (the token route
-        // accepts an admitted row id as the credential).
-        const { data: candMeetRow } = await admin.from('meeting_participants').insert([{
-          meeting_id: meetingId,
-          user_id: null,
-          name: cleanText(candidate.name, 120),
-          status: 'Waiting',
-          role: 'Participant',
-        }]).select().maybeSingle();
-        if (candMeetRow) {
-          await admin.from('interview_participants').update({ meeting_participant_id: (candMeetRow as any).id }).eq('id', (candRow as any).id);
-          (candRow as any).meeting_participant_id = (candMeetRow as any).id;
-        }
-      }
-      for (const iv of interviewers) {
-        if (!iv || typeof iv.name !== 'string' || !iv.name.trim()) continue;
-        const email = typeof iv.email === 'string' && isEmail(iv.email) ? iv.email.trim() : '';
-        let userId: string | null = null;
-        if (email) {
-          try {
-            const found = await admin.auth.admin.getUserByEmail(email);
-            if (found?.data?.user) userId = found.data.user.id;
-          } catch (e) { /* no account for this email: token link still works */ }
-        }
-        const { data: ivRow } = await admin.from('interview_participants').insert([{
-          interview_id: interview.id,
-          role: 'interviewer',
-          name: cleanText(iv.name, 120),
-          email,
-          user_id: userId,
-        }]).select().maybeSingle();
-        if (ivRow) {
-          participants.push(ivRow);
-          // Interviewers are pre-admitted: their invite link opens the
-          // room without waiting. Same row-id link as the candidate.
-          const { data: ivMeetRow } = await admin.from('meeting_participants').insert([{
-            meeting_id: meetingId,
-            user_id: userId,
-            name: cleanText(iv.name, 120),
-            status: 'Admitted',
-            role: 'Participant',
-          }]).select().maybeSingle();
-          if (ivMeetRow) {
-            await admin.from('interview_participants').update({ meeting_participant_id: (ivMeetRow as any).id }).eq('id', (ivRow as any).id);
-            (ivRow as any).meeting_participant_id = (ivMeetRow as any).id;
-          }
-        }
-      }
-
-      const qRows = questions
-        .filter((q: any) => q && typeof q.text === 'string' && q.text.trim())
-        .slice(0, 50)
-        .map((q: any, i: number) => ({
-          interview_id: interview.id,
-          question_text: cleanText(q.text, 1000),
-          sort_order: i,
-          time_limit_seconds: typeof q.timeLimitSeconds === 'number' && q.timeLimitSeconds > 0
-            ? Math.min(3600, Math.round(q.timeLimitSeconds)) : null,
-        }));
-      if (qRows.length > 0) await admin.from('interview_questions').insert(qRows);
-      // The scoring rubric criteria live on the interview row, so the
-      // rubric UI has them even before anyone has scored.
-      const cleanCriteria = criteria.filter((c: any) => typeof c === 'string' && c.trim()).slice(0, 10).map((c: string) => c.trim());
-      if (cleanCriteria.length > 0) {
-        await admin.from('interviews').update({ criteria: cleanCriteria }).eq('id', interview.id);
-      }
-
-      const when = new Date(scheduledAt).toLocaleString();
-      const mailResults: { candidate: boolean; interviewers: boolean[] } = { candidate: false, interviewers: [] };
-      const cand = participants.find((p) => p.role === 'candidate');
-      if (cand && cand.email) {
-        const link = joinLink(interview.id, cand.token);
-        const { subject, text, html } = inviteEmailBody(cand.name, title, roleTitle, link, when, true);
-        const r = await sendMail(cand.email, subject, text, html);
-        mailResults.candidate = r.ok;
-      }
-      for (const p of participants.filter((x) => x.role === 'interviewer')) {
-        if (!p.email) { mailResults.interviewers.push(false); continue; }
-        const link = joinLink(interview.id, p.token);
-        const { subject, text, html } = inviteEmailBody(p.name, title, roleTitle, link, when, false);
-        const r = await sendMail(p.email, subject, text, html);
-        mailResults.interviewers.push(r.ok);
-      }
-
+        durationMinutes,
+        scheduledAt,
+        candidate: {
+          name: candidate.name,
+          email: typeof candidate.email === 'string' ? candidate.email : '',
+          phone: typeof candidate.phone === 'string' ? candidate.phone : '',
+        },
+        interviewers: Array.isArray(body.interviewers) ? body.interviewers : [],
+        questions: Array.isArray(body.questions) ? body.questions : [],
+        criteria: Array.isArray(body.criteria) ? body.criteria : [],
+        roleRubrics: cleanRoleRubrics(body.roleRubrics),
+        roundNumber: typeof body.roundNumber === 'number' ? Math.max(1, Math.min(20, Math.round(body.roundNumber))) : 1,
+        roundGroupId: typeof body.roundGroupId === 'string' && isUuid(body.roundGroupId) ? body.roundGroupId : null,
+        previousInterviewId: typeof body.previousInterviewId === 'string' && isUuid(body.previousInterviewId) ? body.previousInterviewId : null,
+      });
+      if (result.error) return result.error;
       return jsonWithSecurity({
         ok: true,
-        interview: { ...interview, criteria: cleanCriteria },
-        meetingId,
-        links: {
-          candidate: cand ? joinLink(interview.id, cand.token) : null,
-          interviewers: participants.filter((p) => p.role === 'interviewer').map((p) => ({ name: p.name, link: joinLink(interview.id, p.token) })),
-        },
-        mail: mailResults,
-        emailConfigured: mailerConfigured(),
+        interview: result.interview,
+        meetingId: result.meetingId,
+        links: result.links,
+        mail: result.mail,
+        emailConfigured: result.emailConfigured,
       });
     }
 
@@ -488,11 +665,19 @@ export async function POST(req: NextRequest) {
     if (action === 'list') {
       const { data } = await admin
         .from('interviews')
-        .select('id, meeting_id, title, role_title, duration_minutes, scheduled_at, status, created_at, started_at, ended_at')
+        .select('*')
         .eq('host_id', caller.id)
         .order('created_at', { ascending: false })
         .limit(50);
       const rows = data || [];
+      // Phase 5 (C6): how many rounds each candidate journey has, so
+      // the list can say "Round 2 of 3". The 50-row limit can split a
+      // very large group; the count is exact within the listed rows.
+      const groupCounts: Record<string, number> = {};
+      for (const row of rows) {
+        const g = (row as any).round_group_id || row.id;
+        groupCounts[g] = (groupCounts[g] || 0) + 1;
+      }
       const withCandidates = await Promise.all(rows.map(async (row: any) => {
         const { data: cand } = await admin
           .from('interview_participants')
@@ -504,7 +689,7 @@ export async function POST(req: NextRequest) {
           .from('interview_events')
           .select('id', { count: 'exact', head: true })
           .eq('interview_id', row.id);
-        return { ...row, candidateName: (cand as any)?.name || '', identityConfirmed: !!(cand as any)?.identity_confirmed, eventCount: count || 0 };
+        return { ...row, roundNumber: (row as any).round_number || 1, roundsTotal: groupCounts[(row as any).round_group_id || row.id] || 1, candidateName: (cand as any)?.name || '', identityConfirmed: !!(cand as any)?.identity_confirmed, eventCount: count || 0 };
       }));
       return jsonWithSecurity({ ok: true, interviews: withCandidates });
     }
@@ -518,6 +703,46 @@ export async function POST(req: NextRequest) {
     const isLead = isHost || mine.role === 'lead';
     const isInterviewer = isLead || mine.role === 'interviewer';
 
+    // ---- next-round: one-click second-round invite (C12) ----
+    // Host only. Builds the next round from this interview: same
+    // candidate, same role, same panel, same questions, same rubrics.
+    // The new interview starts now, so the invite link works at once.
+    if (action === 'next-round') {
+      if (!isHost) return errorWithSecurity('FORBIDDEN', 'Only the host can invite a candidate to the next round.', 403);
+      if (interview.status === 'cancelled') return errorWithSecurity('BAD_REQUEST', 'That interview was cancelled.', 400);
+      const { data: parts } = await admin.from('interview_participants').select('role, name, email, phone').eq('interview_id', interviewId);
+      const { data: qs } = await admin.from('interview_questions').select('question_text, sort_order, time_limit_seconds').eq('interview_id', interviewId).order('sort_order');
+      const cand = (parts || []).find((p: any) => p.role === 'candidate');
+      if (!cand) return errorWithSecurity('BAD_REQUEST', 'That interview has no candidate to invite.', 400);
+      const scheduledAt = typeof body.scheduledAt === 'string' && body.scheduledAt
+        ? new Date(body.scheduledAt).toISOString()
+        : new Date().toISOString();
+      const result = await createInterviewRecord(admin, caller, {
+        title: interview.title,
+        roleTitle: interview.role_title || '',
+        description: interview.description || '',
+        durationMinutes: interview.duration_minutes || 60,
+        scheduledAt,
+        candidate: { name: cand.name, email: cand.email || '', phone: cand.phone || '' },
+        interviewers: (parts || []).filter((p: any) => p.role !== 'candidate').map((p: any) => ({ name: p.name, email: p.email || '' })),
+        questions: (qs || []).map((q: any) => ({ text: q.question_text, timeLimitSeconds: q.time_limit_seconds || undefined })),
+        criteria: Array.isArray(interview.criteria) ? interview.criteria : [],
+        roleRubrics: cleanRoleRubrics(interview.role_rubrics),
+        roundNumber: ((interview as any).round_number || 1) + 1,
+        roundGroupId: (interview as any).round_group_id || interviewId,
+        previousInterviewId: interviewId,
+      });
+      if (result.error) return result.error;
+      return jsonWithSecurity({
+        ok: true,
+        interview: result.interview,
+        meetingId: result.meetingId,
+        links: result.links,
+        mail: result.mail,
+        emailConfigured: result.emailConfigured,
+      });
+    }
+
     // ---- get: full record for host or interviewer ----
     if (action === 'get') {
       if (!isInterviewer) return errorWithSecurity('FORBIDDEN', 'You are not part of this interview.', 403);
@@ -526,9 +751,21 @@ export async function POST(req: NextRequest) {
       const { data: notes } = await admin.from('interview_notes').select('interviewer_id, interviewer_name, question_id, note_text').eq('interview_id', interviewId);
       const { data: scores } = await admin.from('interview_scores').select('interviewer_id, interviewer_name, criterion, score').eq('interview_id', interviewId);
       const { data: feedback } = await admin.from('interview_feedback').select('rating, comment, created_at').eq('interview_id', interviewId);
-      const criteria = Array.isArray((interview as any).criteria) && (interview as any).criteria.length > 0
-        ? (interview as any).criteria
-        : Array.from(new Set((scores || []).map((s: any) => s.criterion)));
+      // Phase 5 (C7): the rubric for this interview's role wins. A
+      // developer and a manager are scored on different criteria.
+      // When the role has no rubric, the simple criteria list on the
+      // interview row is the fallback, then any criteria already
+      // scored.
+      const roleRubrics = cleanRoleRubrics((interview as any).role_rubrics);
+      const rubricForRole = interview.role_title && Array.isArray(roleRubrics[interview.role_title]) && roleRubrics[interview.role_title].length > 0
+        ? roleRubrics[interview.role_title]
+        : null;
+      const criteria = rubricForRole
+        || (Array.isArray((interview as any).criteria) && (interview as any).criteria.length > 0
+          ? (interview as any).criteria
+          : Array.from(new Set((scores || []).map((s: any) => s.criterion))));
+      // Phase 5 (C6): the whole journey, with scores carried forward.
+      const rounds = await loadRounds(admin, interview);
       return jsonWithSecurity({
         ok: true,
         interview: { ...interview, criteria },
@@ -538,6 +775,9 @@ export async function POST(req: NextRequest) {
         scores: scores || [],
         feedback: feedback || [],
         myRole: isLead ? 'lead' : 'interviewer',
+        roleRubrics,
+        rubricRole: rubricForRole ? interview.role_title : null,
+        rounds,
       });
     }
 
@@ -726,6 +966,20 @@ export async function POST(req: NextRequest) {
       return jsonWithSecurity({ ok: true, count: qRows.length });
     }
 
+    // ---- rubrics-save: host replaces the per-role rubrics (C7) ----
+    if (action === 'rubrics-save') {
+      if (!isHost) return errorWithSecurity('FORBIDDEN', 'Only the host can change the scoring rubrics.', 403);
+      const roleRubrics = cleanRoleRubrics(body.roleRubrics);
+      const { error } = await admin.from('interviews').update({ role_rubrics: roleRubrics }).eq('id', interviewId);
+      if (error) {
+        if ((error as any).code === '42703') {
+          return errorWithSecurity('BAD_REQUEST', 'Run giinmeet_phase5_c6_c7_c12.sql in Supabase first, then save the rubric again.', 400);
+        }
+        return internalError(TAG, error);
+      }
+      return jsonWithSecurity({ ok: true, roleRubrics });
+    }
+
     // ---- templates ----
     if (action === 'templates-list') {
       const { data } = await admin.from('interview_templates').select('*').eq('host_id', caller.id).order('created_at', { ascending: false }).limit(20);
@@ -755,6 +1009,130 @@ export async function POST(req: NextRequest) {
       const { data, error } = await admin.storage.from('interview-recordings').createSignedUrl(interview.recording_path, 3600);
       if (error || !data?.signedUrl) return internalError(TAG, error);
       return jsonWithSecurity({ ok: true, url: data.signedUrl });
+    }
+
+    // ---- transcript-save: Phase 5 (C8). The lead interviewer's
+    // client saves the live caption lines with their exact times, so
+    // the report can mark each flag at the line that was being spoken.
+    // Lines are stored as JSON in interviews.transcript_text (the
+    // existing column, no new table). A plain-text transcript saved
+    // before this change stays plain text and the report says so.
+    if (action === 'transcript-save') {
+      if (!isInterviewer) return errorWithSecurity('FORBIDDEN', 'Only an interviewer can save the transcript.', 403);
+      const rawLines = Array.isArray(body.lines) ? body.lines : [];
+      if (rawLines.length === 0) return jsonWithSecurity({ ok: true, saved: 0 });
+      const lines = rawLines.slice(0, 500).map((l: any) => ({
+        name: typeof l?.name === 'string' ? cleanText(l.name, 120) : '',
+        text: cleanText(l?.text, 2000),
+        time: typeof l?.time === 'string' ? cleanText(l.time, 20) : '',
+        at: typeof l?.at === 'string' && !Number.isNaN(new Date(l.at).getTime()) ? new Date(l.at).toISOString() : null,
+      })).filter((l: any) => l.text);
+      if (lines.length === 0) return jsonWithSecurity({ ok: true, saved: 0 });
+      await admin.from('interviews').update({ transcript_text: JSON.stringify(lines) }).eq('id', interviewId);
+      return jsonWithSecurity({ ok: true, saved: lines.length });
+    }
+
+    // ---- analytics: Phase 5 (C11). Host only. Counts from stored
+    // data only: flags (medium and high events) per candidate, time
+    // per question from question-asked events, and scores from
+    // interview_scores. A question with no next question and no
+    // interview end has no measured time and is left out of the
+    // average, never guessed.
+    if (action === 'analytics') {
+      if (!isHost) return errorWithSecurity('FORBIDDEN', 'Only the host can see interview analytics.', 403);
+      const roleTitle = typeof body.roleTitle === 'string' ? cleanText(body.roleTitle, 200) : '';
+      const { data: allRows } = await admin
+        .from('interviews')
+        .select('role_title')
+        .eq('host_id', caller.id)
+        .order('created_at', { ascending: false })
+        .limit(200);
+      const roles = Array.from(new Set((allRows || []).map((r: any) => r.role_title).filter((r: any) => typeof r === 'string' && r.trim())));
+      let query = admin
+        .from('interviews')
+        .select('id, title, role_title, status, scheduled_at, started_at, ended_at')
+        .eq('host_id', caller.id)
+        .order('created_at', { ascending: false })
+        .limit(100);
+      if (roleTitle) query = query.eq('role_title', roleTitle);
+      const { data: ivRows } = await query;
+      const list = ivRows || [];
+      const interviews: any[] = [];
+      let flagSum = 0;
+      let scoreSum = 0;
+      let scoreInterviews = 0;
+      let questionSecondsSum = 0;
+      let measuredQuestions = 0;
+      for (const iv of list) {
+        const { data: cand } = await admin
+          .from('interview_participants')
+          .select('name')
+          .eq('interview_id', (iv as any).id)
+          .eq('role', 'candidate')
+          .maybeSingle();
+        const { count: flagCount } = await admin
+          .from('interview_events')
+          .select('id', { count: 'exact', head: true })
+          .eq('interview_id', (iv as any).id)
+          .in('severity', ['medium', 'high']);
+        const { data: scores } = await admin
+          .from('interview_scores')
+          .select('score')
+          .eq('interview_id', (iv as any).id);
+        const scoreList = (scores || []).map((s: any) => s.score).filter((s: any) => typeof s === 'number');
+        const avgScore = scoreList.length > 0 ? scoreList.reduce((a: number, b: number) => a + b, 0) / scoreList.length : null;
+        const { data: asked } = await admin
+          .from('interview_events')
+          .select('occurred_at, detail, question_id')
+          .eq('interview_id', (iv as any).id)
+          .eq('event_type', 'question-asked')
+          .order('occurred_at', { ascending: true })
+          .limit(50);
+        const askedList = asked || [];
+        const endedAt = (iv as any).ended_at ? new Date((iv as any).ended_at).getTime() : null;
+        const questions = askedList.map((a: any, i: number) => {
+          const start = new Date(a.occurred_at).getTime();
+          const next = i + 1 < askedList.length ? new Date(askedList[i + 1].occurred_at).getTime() : endedAt;
+          const seconds = next !== null && !Number.isNaN(start) && next > start ? Math.round((next - start) / 1000) : null;
+          if (seconds !== null) {
+            questionSecondsSum += seconds;
+            measuredQuestions += 1;
+          }
+          return { text: typeof a.detail === 'string' ? a.detail : '', seconds };
+        });
+        const flags = flagCount || 0;
+        flagSum += flags;
+        if (avgScore !== null) {
+          scoreSum += avgScore;
+          scoreInterviews += 1;
+        }
+        interviews.push({
+          id: (iv as any).id,
+          title: (iv as any).title,
+          roleTitle: (iv as any).role_title,
+          candidateName: (cand as any)?.name || '',
+          status: (iv as any).status,
+          scheduledAt: (iv as any).scheduled_at,
+          flagCount: flags,
+          avgScore,
+          scoreCount: scoreList.length,
+          questions,
+        });
+      }
+      return jsonWithSecurity({
+        ok: true,
+        roles,
+        role: roleTitle || null,
+        summary: {
+          interviews: list.length,
+          candidates: interviews.filter((i) => i.candidateName).length,
+          avgFlagsPerCandidate: list.length > 0 ? flagSum / list.length : null,
+          avgScore: scoreInterviews > 0 ? scoreSum / scoreInterviews : null,
+          avgSecondsPerQuestion: measuredQuestions > 0 ? questionSecondsSum / measuredQuestions : null,
+          measuredQuestions,
+        },
+        interviews,
+      });
     }
 
     // ---- ics: calendar file for one participant ----

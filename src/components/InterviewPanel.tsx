@@ -24,10 +24,11 @@
 // timeline: no AI needed, and no AI summary is claimed (spec 8.1 is
 // blocked on the LLM key, see the report).
 import React, { useEffect, useMemo, useState } from 'react';
-import { Flag, ListChecks, NotebookPen, Code2, MessageSquare, Pause, Play, PhoneOff, MicOff, Video, Clock, Send, CheckCircle2 } from 'lucide-react';
+import { Flag, ListChecks, NotebookPen, Code2, MessageSquare, Pause, Play, PhoneOff, MicOff, Video, Clock, Send, CheckCircle2, FileText } from 'lucide-react';
 import { giinApi } from '../supabaseClient';
 import type { InterviewFlagEvent } from '../hooks/useInterviewMonitor';
 import { InterviewWhisper } from './InterviewWhisper';
+import { InterviewTranscriptWithFlags } from './InterviewTranscriptWithFlags';
 import { t } from '../i18n';
 
 export interface InterviewQuestion {
@@ -66,6 +67,9 @@ interface InterviewPanelProps {
   codeValue: string;
   codeOutput: string;
   currentQuestion: InterviewCurrentQuestion | null;
+  // Phase 5 (C8): live caption lines from the room (MeetingRoom
+  // transcripts state), with an exact timestamp when one was captured.
+  transcriptLines?: { name: string; text: string; time: string; at?: string }[];
   onPause: (paused: boolean) => void;
   onEnd: () => void;
   onSendToWaiting: () => void;
@@ -79,7 +83,7 @@ interface InterviewPanelProps {
   onSendWaitingMessage: (message: string) => void;
 }
 
-type Tab = 'flags' | 'questions' | 'notes' | 'code' | 'whisper';
+type Tab = 'flags' | 'questions' | 'notes' | 'code' | 'whisper' | 'transcript';
 
 export const InterviewPanel: React.FC<InterviewPanelProps> = (props) => {
   const {
@@ -97,6 +101,10 @@ export const InterviewPanel: React.FC<InterviewPanelProps> = (props) => {
   const [noteText, setNoteText] = useState('');
   const [noteSaved, setNoteSaved] = useState(false);
   const [myScores, setMyScores] = useState<Record<string, number>>({});
+  // Phase 5 (C6): this round's number, and the scores carried forward
+  // from earlier rounds of the same candidate journey.
+  const [roundNumber, setRoundNumber] = useState(1);
+  const [priorRounds, setPriorRounds] = useState<any[]>([]);
   const [waitingMessage, setWaitingMessage] = useState('');
   const [messageSent, setMessageSent] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -111,6 +119,8 @@ export const InterviewPanel: React.FC<InterviewPanelProps> = (props) => {
         setCriteria(res.interview?.criteria || []);
         setNotes(res.notes || []);
         setScores(res.scores || []);
+        setRoundNumber(res.interview?.round_number || 1);
+        setPriorRounds((res.rounds || []).filter((r: any) => (r.roundNumber || 1) < (res.interview?.round_number || 1)));
         const mine: Record<string, number> = {};
         for (const s of res.scores || []) {
           if (s.interviewer_id === myId) mine[s.criterion] = s.score;
@@ -278,7 +288,7 @@ export const InterviewPanel: React.FC<InterviewPanelProps> = (props) => {
     <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', height: '100%', overflowY: 'auto' }}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
         <span style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--text-main)' }}>{t('interview.interview_dashboard')}</span>
-        <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{interviewTitle} · {candidateName}</span>
+        <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{interviewTitle} · {candidateName}{roundNumber > 1 ? ` · ${t('interview.round_number', { v1: roundNumber })}` : ''}</span>
       </div>
 
       <div style={{ display: 'flex', gap: '0.35rem', padding: '0.3rem', borderRadius: '10px', backgroundColor: 'var(--bg-app)', border: '1px solid var(--border-color)' }}>
@@ -287,6 +297,7 @@ export const InterviewPanel: React.FC<InterviewPanelProps> = (props) => {
         {tabBtn('notes', t('interview.notes_scores'), <NotebookPen size={14} />)}
         {tabBtn('code', t('interview.code'), <Code2 size={14} />)}
         {tabBtn('whisper', t('interview.whisper'), <MessageSquare size={14} />)}
+        {tabBtn('transcript', t('interview.transcript'), <FileText size={14} />)}
       </div>
 
       {loadError && <span style={{ fontSize: '0.8rem', color: '#EF4444' }}>{loadError}</span>}
@@ -459,6 +470,18 @@ export const InterviewPanel: React.FC<InterviewPanelProps> = (props) => {
               ))}
             </div>
           )}
+
+          {priorRounds.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', borderTop: '1px solid var(--border-color)', paddingTop: '0.75rem' }}>
+              <span style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-main)' }}>{t('interview.scores_carried_forward')}</span>
+              {priorRounds.map((r) => (
+                <span key={r.id} style={{ fontSize: '0.85rem', color: 'var(--text-main)' }}>
+                  {t('interview.round_number', { v1: r.roundNumber })}: {r.overallAverage !== null && r.overallAverage !== undefined ? `${t('interview.average_score')} ${r.overallAverage}/5` : t('interview.no_scores_yet')}
+                  {Object.keys(r.averageByCriterion || {}).length > 0 && ` (${Object.entries(r.averageByCriterion).map(([c, a]) => `${c} ${a}`).join(', ')})`}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -497,6 +520,29 @@ export const InterviewPanel: React.FC<InterviewPanelProps> = (props) => {
 
       {tab === 'whisper' && (
         <InterviewWhisper interviewId={interviewId} token={token} myId={myId} myName={myName} />
+      )}
+
+      {tab === 'transcript' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+          <span style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-main)' }}>{t('interview.live_transcript')}</span>
+          <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>{t('interview.transcript_needs_captions')}</span>
+          <InterviewTranscriptWithFlags
+            lines={(props.transcriptLines || []).map((l) => ({ name: l.name, text: l.text, time: l.time, at: l.at || null }))}
+            flags={events
+              .filter((e) => e.type !== 'question-asked' && (e.severity === 'medium' || e.severity === 'high'))
+              .map((e) => {
+                const pinned = pinnedQuestionFor(e);
+                return {
+                  occurredAt: e.occurredAt,
+                  type: e.type,
+                  severity: e.severity,
+                  detail: e.detail,
+                  questionLabel: pinned ? `${pinned.label}: ${pinned.text}` : null,
+                };
+              })}
+            emptyText={t('interview.no_transcript_lines_yet')}
+          />
+        </div>
       )}
     </div>
   );

@@ -1569,13 +1569,13 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
     } catch (e) { /* the choice is best-effort in this browser */ }
     void giinApi.saveCaptionLanguage(lang);
   };
-  const [transcripts, setTranscripts] = useState<{ name: string; text: string; time: string; sourceLang?: 'en' | 'fr' }[]>([]);
+  const [transcripts, setTranscripts] = useState<{ name: string; text: string; time: string; at?: string; sourceLang?: 'en' | 'fr' }[]>([]);
   const [activeCaption, setActiveCaption] = useState<{ name: string; text: string } | null>(null);
   // Phase B (9): plain-words notice when captions cannot run in this
   // browser (never a technical error), and a ref mirror of the
   // transcript so the end-of-meeting save reads the latest lines.
   const [captionsUnavailable, setCaptionsUnavailable] = useState<string | null>(null);
-  const transcriptsRef = useRef<{ name: string; text: string; time: string }[]>([]);
+  const transcriptsRef = useRef<{ name: string; text: string; time: string; at?: string }[]>([]);
   useEffect(() => { transcriptsRef.current = transcripts; }, [transcripts]);
   // Phase B (10): AI summary state (generation + stored result).
   const [summaryStatus, setSummaryStatus] = useState<'idle' | 'loading' | 'done' | 'unavailable'>('idle');
@@ -1903,8 +1903,18 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
       try { await giinApi.interviewPost('pause', { interviewId: interview.interviewId, paused, ...auth }); } catch (e) { /* the room state already changed; the API retry is the panel's */ }
     })();
   };
+  const saveInterviewTranscript = async () => {
+    if (!interview) return;
+    const lines = transcriptsRef.current;
+    if (lines.length === 0) return;
+    try {
+      const auth = await interviewApiAuth();
+      await giinApi.interviewPost('transcript-save', { interviewId: interview.interviewId, lines, ...auth });
+    } catch (e) { /* the report still works without a transcript */ }
+  };
   const interviewEnd = () => {
     if (!interview || !isInterviewLead) return;
+    void saveInterviewTranscript();
     // The candidate is told first (live data channel), then the end is
     // persisted, and only then does the lead leave: leaving unmounts
     // the room, so an un-awaited API call might never land and the
@@ -5809,7 +5819,7 @@ ${interviewCode}`);
         
         if (data.isFinal) {
           const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-          setTranscripts(prev => [...prev, { name: data.senderName, text: data.text, time, sourceLang: data.sourceLang === 'fr' ? 'fr' : 'en' }]);
+          setTranscripts(prev => [...prev, { name: data.senderName, text: data.text, time, at: new Date().toISOString(), sourceLang: data.sourceLang === 'fr' ? 'fr' : 'en' }]);
           setTimeout(() => {
             setActiveCaption(null);
           }, 4000);
@@ -7144,7 +7154,7 @@ ${interviewCode}`);
 
             if (finalTranscript) {
               const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-              setTranscripts(prev => [...prev, { name: currentUser?.name || 'You', text: finalTranscript, time, sourceLang: captionLang === 'fr' ? 'fr' : 'en' }]);
+              setTranscripts(prev => [...prev, { name: currentUser?.name || 'You', text: finalTranscript, time, at: new Date().toISOString(), sourceLang: captionLang === 'fr' ? 'fr' : 'en' }]);
               setTimeout(() => {
                 setActiveCaption(null);
               }, 4000);
@@ -7404,6 +7414,9 @@ ${interviewCode}`);
       if (isAdmin) void giinApi.saveMeetingChat(meetingId).catch(() => { /* a missing table never blocks ending the meeting */ });
       // Phase B (9 + 10), transcript save + AI summary (fire-and-forget).
       void saveTranscriptAndSummary();
+      // Phase 5 (C8): the same lines go to the interview record, so
+      // the integrity report can mark each flag on the transcript.
+      if (interview) void saveInterviewTranscript();
     } catch (err: any) {
       console.error('[GiinMeet] End for everyone failed:', err);
       setEndError(err?.message || 'Could not end the meeting. Nobody was removed, please try again.');
@@ -11724,6 +11737,7 @@ ${interviewCode}`);
                 onMuteCandidate={interviewMuteCandidate}
                 onStartCandidateRecording={startInterviewRecording}
                 onStopCandidateRecording={stopInterviewRecording}
+                transcriptLines={transcripts}
                 onAskQuestion={interviewAskQuestion}
                 onCodeChange={interviewCodeChange}
                 onToggleCode={interviewToggleCode}

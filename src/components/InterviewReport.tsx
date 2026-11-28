@@ -17,8 +17,9 @@
 // where the host sees the full participant list.
 import React, { useEffect, useState } from 'react';
 import { jsPDF } from 'jspdf';
-import { ArrowLeft, Download, Printer, ShieldCheck, Mail, Loader2, Video, FileText } from 'lucide-react';
+import { ArrowLeft, Download, Printer, ShieldCheck, Mail, Loader2, Video, FileText, X, Plus, Check } from 'lucide-react';
 import { giinApi } from '../supabaseClient';
+import { InterviewTranscriptWithFlags, parseStoredTranscript } from './InterviewTranscriptWithFlags';
 import { t } from '../i18n';
 
 interface InterviewReportProps {
@@ -54,6 +55,12 @@ export const InterviewReport: React.FC<InterviewReportProps> = ({ interviewId, o
   const [recordingBusy, setRecordingBusy] = useState(false);
   const [copied, setCopied] = useState('');
   const [busyId, setBusyId] = useState('');
+  // Phase 5 (C7): the rubric in use, editable by the lead. It starts
+  // from the role rubric when this interview has one, otherwise from
+  // the simple criteria list on the interview row.
+  const [rubricCriteria, setRubricCriteria] = useState<string[]>([]);
+  const [rubricSaved, setRubricSaved] = useState(false);
+  const [rubricBusy, setRubricBusy] = useState(false);
 
   useEffect(() => {
     void (async () => {
@@ -73,6 +80,34 @@ export const InterviewReport: React.FC<InterviewReportProps> = ({ interviewId, o
       }
     })();
   }, [interviewId]);
+
+  useEffect(() => {
+    if (!record?.interview) return;
+    const list = (record.rubricRole && record.roleRubrics?.[record.rubricRole])
+      || record.interview.criteria
+      || [];
+    setRubricCriteria(Array.isArray(list) ? [...list] : []);
+  }, [record]);
+
+  // Phase 5 (C7): save the edited rubric for this interview's role.
+  // Other roles' rubrics are kept as they are.
+  const saveRubric = async () => {
+    setRubricBusy(true);
+    try {
+      const token = await giinApi.interviewSessionToken();
+      if (!token) return;
+      const roleRubrics = { ...(record.roleRubrics || {}) };
+      const role = record.rubricRole || record.interview.role_title || '';
+      if (role) roleRubrics[role] = rubricCriteria.filter((c) => c.trim());
+      await giinApi.interviewPost('rubrics-save', { accessToken: token, interviewId, roleRubrics });
+      setRubricSaved(true);
+      setTimeout(() => setRubricSaved(false), 2000);
+    } catch (e: any) {
+      setErrorMsg(e?.message || t('interview.could_not_save_rubric'));
+    } finally {
+      setRubricBusy(false);
+    }
+  };
 
   if (loading) {
     return (
@@ -106,6 +141,20 @@ export const InterviewReport: React.FC<InterviewReportProps> = ({ interviewId, o
   const ended = iv.ended_at ? new Date(iv.ended_at) : null;
   const durationMin = started && ended ? Math.max(1, Math.round((ended.getTime() - started.getTime()) / 60000)) : iv.duration_minutes;
   const summary = counts ? plainSummary(counts) : '';
+  // Phase 5 (C8): timed lines when the transcript was saved by the
+  // transcript-save action, null for older plain-text transcripts.
+  const storedTranscriptLines = iv.transcript_text ? parseStoredTranscript(iv.transcript_text) : null;
+  const storedTranscriptPlain = iv.transcript_text && !storedTranscriptLines ? iv.transcript_text.split('\n').map((text: string) => ({ text })) : [];
+  // Phase 5 (C6): every round of this candidate's journey, with the
+  // scores carried forward. The carried-forward average is the mean
+  // of the rounds that have scores, so the panel sees the whole
+  // journey instead of starting from zero each round.
+  const rounds: any[] = record.rounds || [];
+  const carriedForwardAverage = (() => {
+    const avgs = rounds.map((r) => r.overallAverage).filter((a: any) => typeof a === 'number');
+    if (avgs.length === 0) return null;
+    return (avgs.reduce((a: number, b: number) => a + b, 0) / avgs.length).toFixed(1);
+  })();
 
   // Phase 2 (C4): recording chapters, computed from the stored event
   // log only, never invented. One chapter per question asked, starting
@@ -252,7 +301,44 @@ export const InterviewReport: React.FC<InterviewReportProps> = ({ interviewId, o
       const pinned = pinnedQuestionForEvent(e);
       line(`${new Date(e.occurred_at).toLocaleTimeString()}  ${e.event_type} (${e.severity})  ${e.detail || ''}${e.away_seconds ? `  Away ${e.away_seconds}s` : ''}${pinned ? `  During ${pinned.label}: ${pinned.text}` : ''}`, 10);
     }
+    // Phase 5 (C8): transcript with flag markers in the PDF. Timed
+    // lines get the flag written at the line it falls on; a plain-text
+    // transcript has no line times, so the flags follow it as a list.
+    line('Transcript with flag markers', 12, true);
+    if (storedTranscriptLines) {
+      const timed = storedTranscriptLines.map((l: any) => ({ ...l, ms: l.at ? new Date(l.at).getTime() : null }));
+      const flagList = events.filter((e: any) => e.event_type !== 'question-asked' && (e.severity === 'medium' || e.severity === 'high'));
+      for (const l of timed) {
+        for (const f of flagList.filter((f: any) => {
+          const fms = new Date(f.occurred_at).getTime();
+          return l.ms !== null && fms <= l.ms && !f._printed;
+        })) {
+          line(`FLAG ${new Date(f.occurred_at).toLocaleTimeString()} ${f.event_type} (${f.severity}) ${f.detail || ''}`, 10, true);
+          f._printed = true;
+        }
+        line(`${l.at ? new Date(l.at).toLocaleTimeString() : (l.time || '')} ${l.name ? `${l.name}: ` : ''}${l.text}`, 10);
+      }
+      for (const f of flagList.filter((f: any) => !f._printed)) {
+        line(`FLAG ${new Date(f.occurred_at).toLocaleTimeString()} ${f.event_type} (${f.severity}) ${f.detail || ''}`, 10, true);
+      }
+    } else if (iv.transcript_text) {
+      line(iv.transcript_text, 10);
+      for (const f of events.filter((e: any) => e.event_type !== 'question-asked' && (e.severity === 'medium' || e.severity === 'high'))) {
+        line(`FLAG ${new Date(f.occurred_at).toLocaleTimeString()} ${f.event_type} (${f.severity}) ${f.detail || ''}`, 10, true);
+      }
+    } else {
+      line('No transcript was captured for this interview.', 10);
+    }
     line('Second screen use cannot be detected by the browser.', 10);
+    if (rounds.length > 0) {
+      line('Rounds', 12, true);
+      for (const r of rounds) {
+        line(`  Round ${r.roundNumber}: ${r.status}${r.overallAverage !== null && r.overallAverage !== undefined ? `, average ${r.overallAverage}/5` : ', no scores yet'}`, 11);
+        for (const [c, a] of Object.entries(r.averageByCriterion || {})) line(`    ${c}: ${a}/5`, 11);
+      }
+      if (carriedForwardAverage !== null) line(`  Carried forward overall average: ${carriedForwardAverage}/5`, 11, true);
+    }
+    if (record.rubricRole) line(`Scoring rubric for ${record.rubricRole}: ${(record.roleRubrics?.[record.rubricRole] || []).join(', ')}`, 11);
     if (scores.length > 0) {
       line('Scores', 12, true);
       for (const s of scores) line(`  ${s.interviewer_name}: ${s.criterion} ${s.score}/5`, 11);
@@ -261,6 +347,14 @@ export const InterviewReport: React.FC<InterviewReportProps> = ({ interviewId, o
   };
 
   const severityColor = (s: string) => (s === 'high' ? '#EF4444' : s === 'medium' ? '#D97706' : '#6B7280');
+
+  const roundStatusLabel = (status: string) => {
+    if (status === 'live') return t('interview.live');
+    if (status === 'paused') return t('interview.paused');
+    if (status === 'ended') return t('interview.ended');
+    if (status === 'cancelled') return t('interview.cancelled');
+    return t('interview.scheduled');
+  };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', maxWidth: '760px', width: '100%' }}>
@@ -296,6 +390,87 @@ export const InterviewReport: React.FC<InterviewReportProps> = ({ interviewId, o
         <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', margin: 0, lineHeight: 1.5 }}>
           {t('interview.second_screen_note')}
         </p>
+      </div>
+
+      <div className="glass-panel" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+        <h4 style={{ fontSize: '1.05rem', fontFamily: 'var(--font-heading)', color: 'var(--text-main)', margin: 0 }}>{t('interview.interview_rounds')}</h4>
+        {rounds.length === 0 ? (
+          <p style={{ fontSize: '0.9rem', color: 'var(--text-muted)', margin: 0 }}>{t('interview.no_earlier_rounds')}</p>
+        ) : (
+          <>
+            <table style={{ borderCollapse: 'collapse', fontSize: '0.9rem', color: 'var(--text-main)', width: '100%' }}>
+              <thead>
+                <tr>
+                  <th style={{ textAlign: 'left', padding: '0.4rem', borderBottom: '1px solid var(--border-color)' }}>{t('interview.round')}</th>
+                  <th style={{ textAlign: 'left', padding: '0.4rem', borderBottom: '1px solid var(--border-color)' }}>{t('interview.date')}</th>
+                  <th style={{ textAlign: 'left', padding: '0.4rem', borderBottom: '1px solid var(--border-color)' }}>{t('interview.status')}</th>
+                  <th style={{ textAlign: 'left', padding: '0.4rem', borderBottom: '1px solid var(--border-color)' }}>{t('interview.average_score')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rounds.map((r) => (
+                  <tr key={r.id}>
+                    <td style={{ padding: '0.4rem', borderBottom: '1px solid var(--border-color)' }}>{t('interview.round_number', { v1: r.roundNumber })}</td>
+                    <td style={{ padding: '0.4rem', borderBottom: '1px solid var(--border-color)' }}>{r.startedAt ? new Date(r.startedAt).toLocaleString() : r.scheduledAt ? new Date(r.scheduledAt).toLocaleString() : ''}</td>
+                    <td style={{ padding: '0.4rem', borderBottom: '1px solid var(--border-color)' }}>{roundStatusLabel(r.status)}</td>
+                    <td style={{ padding: '0.4rem', borderBottom: '1px solid var(--border-color)' }}>{r.overallAverage !== null && r.overallAverage !== undefined ? `${r.overallAverage} / 5` : '-'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {rounds.map((r) => Object.keys(r.averageByCriterion || {}).length > 0 && (
+              <div key={r.id} style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+                {t('interview.round_number', { v1: r.roundNumber })}: {Object.entries(r.averageByCriterion).map(([c, a]) => `${c} ${a}`).join(' · ')}
+              </div>
+            ))}
+            {rounds.length > 1 && carriedForwardAverage !== null && (
+              <div style={{ fontSize: '0.9rem', color: 'var(--text-main)' }}>
+                {t('interview.scores_carried_forward')}: <strong>{carriedForwardAverage} / 5</strong>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
+      <div className="glass-panel" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+        <h4 style={{ fontSize: '1.05rem', fontFamily: 'var(--font-heading)', color: 'var(--text-main)', margin: 0 }}>
+          {record.rubricRole ? t('interview.rubric_for_role', { v1: record.rubricRole }) : t('interview.scoring_rubric')}
+        </h4>
+        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+          {rubricCriteria.map((c, i) => (
+            <span key={i} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', padding: '0.35rem 0.6rem', borderRadius: '999px', border: '1px solid var(--border-color)', fontSize: '0.85rem', color: 'var(--text-main)' }}>
+              {c}
+              {record.myRole === 'lead' && (
+                <button type="button" onClick={() => setRubricCriteria((prev) => prev.filter((_, j) => j !== i))} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, display: 'inline-flex', color: 'var(--text-muted)' }} aria-label={t('interview.remove')}>
+                  <X size={13} />
+                </button>
+              )}
+            </span>
+          ))}
+          {record.myRole === 'lead' && (
+            <button
+              type="button"
+              onClick={() => {
+                const next = window.prompt(t('interview.new_criterion'));
+                if (next && next.trim()) setRubricCriteria((prev) => [...prev, next.trim().slice(0, 120)]);
+              }}
+              className="premium-btn premium-btn-secondary" style={{ height: '32px', padding: '0 0.7rem', fontSize: '0.8rem' }}
+            >
+              <Plus size={14} /> {t('interview.add_criterion')}
+            </button>
+          )}
+        </div>
+        {rubricCriteria.length === 0 && (
+          <p style={{ fontSize: '0.9rem', color: 'var(--text-muted)', margin: 0 }}>{t('interview.no_scores_yet')}</p>
+        )}
+        {record.myRole === 'lead' && (
+          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+            <button type="button" onClick={saveRubric} disabled={rubricBusy} className="premium-btn premium-btn-primary" style={{ height: '38px', padding: '0 0.9rem', fontSize: '0.85rem' }}>
+              {rubricBusy ? <Loader2 size={15} style={{ animation: 'spin 1s linear infinite' }} /> : <Check size={15} />} {t('common.save')}
+            </button>
+            {rubricSaved && <span style={{ fontSize: '0.8rem', color: '#10B981' }}>{t('interview.rubric_saved')}</span>}
+          </div>
+        )}
       </div>
 
       <div className="glass-panel" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
@@ -374,13 +549,22 @@ export const InterviewReport: React.FC<InterviewReportProps> = ({ interviewId, o
         {recordingUrl && (
           <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{t('interview.recording_link_expires_in_one_hour')}</span>
         )}
-        {iv.transcript_text ? (
-          <div style={{ fontSize: '0.9rem', color: 'var(--text-main)', lineHeight: 1.55, whiteSpace: 'pre-wrap', maxHeight: '240px', overflowY: 'auto', padding: '0.75rem', border: '1px solid var(--border-color)', borderRadius: '8px' }}>
-            {iv.transcript_text}
-          </div>
-        ) : (
-          <p style={{ fontSize: '0.9rem', color: 'var(--text-muted)', margin: 0 }}>{t('interview.no_transcript_captured')}</p>
-        )}
+        <InterviewTranscriptWithFlags
+          lines={storedTranscriptLines || storedTranscriptPlain}
+          flags={events
+            .filter((e: any) => e.event_type !== 'question-asked' && (e.severity === 'medium' || e.severity === 'high'))
+            .map((e: any) => {
+              const pinned = pinnedQuestionForEvent(e);
+              return {
+                occurredAt: e.occurred_at,
+                type: e.event_type,
+                severity: e.severity,
+                detail: e.detail || '',
+                questionLabel: pinned ? `${pinned.label}: ${pinned.text}` : null,
+              };
+            })}
+          emptyText={t('interview.no_transcript_captured')}
+        />
       </div>
 
       {scores.length > 0 && (
