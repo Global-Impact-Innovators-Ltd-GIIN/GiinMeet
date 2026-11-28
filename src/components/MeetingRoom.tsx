@@ -3,10 +3,10 @@ import { Room as LiveKitRoom, RoomEvent, Track, ExternalE2EEKeyProvider } from '
 import { MeetingFeedback } from './MeetingFeedback';
 import { 
   Mic, MicOff, AudioLines, Video as VideoIcon, VideoOff, Monitor, Users, MessageSquare, PhoneOff,
-  Clock, Pin, LayoutGrid, LayoutList, Star, Wifi, WifiOff,
+  Clock, Pin, LayoutGrid, LayoutList, Star, Wifi, WifiOff, Radio, DoorOpen,
   SendHorizontal, Edit2, ShieldCheck, AlertTriangle, Copy, Check, Settings,
   MoreHorizontal, BarChart3, Volume2, VolumeX, Info, Languages, Sparkles, Sliders, Minimize2, Maximize2, Smile,
-  LogOut, UserCheck, User, Keyboard, X, Hand, Paperclip, ListChecks, Plus, Trash2, GripVertical,
+  LogOut, UserCheck, User, Keyboard, X, Hand, Paperclip, ListChecks, Plus, Trash2, GripVertical, ExternalLink,
   ChevronUp, HelpCircle
 } from 'lucide-react';
 import { ScreenAnnotation } from './ScreenAnnotation';
@@ -235,7 +235,9 @@ export const clearStoredBreakout = (meetingId: string) => {
   try { sessionStorage.removeItem(breakoutStorageKey(meetingId)); } catch (e) { /* ignore */ }
 };
 
-import { giinApi, supabase, ensureMeetingRoom, generateMeetingPasscode, buildJoinLink, buildWhatsAppInviteUrl, isMeetingHostForUser, getSystemSettings } from '../supabaseClient';
+import { giinApi, supabase, ensureMeetingRoom, generateMeetingPasscode, buildJoinLink, buildWhatsAppInviteUrl, isMeetingHostForUser, getSystemSettings, getMeetingRoomSlug } from '../supabaseClient';
+import { LiveStreamPanel } from './LiveStreamPanel';
+import { GreenRoomPanel } from './GreenRoomPanel';
 import { ShortLinkBox } from './ShortLinkBox';
 import { t, useUiLanguage, LANGUAGES } from '../i18n';
 import { useClickOutside, useClickOutsideMany } from '../hooks/useClickOutside';
@@ -524,7 +526,38 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   const [isScreenSharing, setIsScreenSharing] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [isAnnotating, setIsAnnotating] = useState(false);
-  const [activePanel, setActivePanel] = useState<'none' | 'chat' | 'participants' | 'workspace' | 'host-settings' | 'polls' | 'filters' | 'soundboard' | 'info' | 'transcript' | 'interview'>('none');
+  const [activePanel, setActivePanel] = useState<'none' | 'chat' | 'participants' | 'workspace' | 'host-settings' | 'polls' | 'filters' | 'soundboard' | 'info' | 'transcript' | 'interview' | 'stream' | 'greenroom'>('none');
+  // Phase 3 (A12), live streaming: the panel owns the form, the room
+  // only needs to know whether a stream is live, for the control bar
+  // badge and the live indicator.
+  const [isStreaming, setIsStreaming] = useState(false);
+  const handleStreamingChange = useCallback((live: boolean, _platform: string | null) => {
+    setIsStreaming(live);
+  }, []);
+  // Phase 3 (A13), backstage green room state, polled so the host's
+  // Go live reaches every speaker in the room without a reload.
+  // Before the SQL file is run the route reads the flags as off.
+  const [greenRoom, setGreenRoom] = useState<{ enabled: boolean; live: boolean; configured: boolean }>({ enabled: false, live: false, configured: false });
+  const refreshGreenRoom = useCallback(async () => {
+    try {
+      const data = await giinApi.getGreenRoom(meetingId);
+      setGreenRoom({ enabled: data.enabled, live: data.live, configured: data.configured });
+    } catch (e) { /* green room off until the setup runs */ }
+  }, [meetingId]);
+  useEffect(() => {
+    refreshGreenRoom();
+    const greenRoomPoll = setInterval(refreshGreenRoom, 15000);
+    return () => clearInterval(greenRoomPoll);
+  }, [refreshGreenRoom]);
+  const handleGreenRoomToggle = useCallback(async (enabled: boolean) => {
+    const data = await giinApi.setGreenRoomEnabled(meetingId, enabled);
+    setGreenRoom((prev) => ({ ...prev, enabled: data.enabled, live: data.live }));
+  }, [meetingId]);
+  const handleGreenRoomGoLive = useCallback(async () => {
+    const data = await giinApi.goLiveGreenRoom(meetingId);
+    setGreenRoom((prev) => ({ ...prev, live: true }));
+    return { admitted: data.admitted, waitingLeft: data.waitingLeft };
+  }, [meetingId]);
   const [copiedInfo, setCopiedInfo] = useState<'link' | 'details' | null>(null);
   // In-room invite by email: no mail provider is configured, so this
   // opens the user's own mail app with the invitation pre-filled (a real
@@ -1263,11 +1296,30 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   }, []);
   // Phase C2a (3): re-render when the UI language changes.
   useUiLanguage();
-  const [pinnedKey, setPinnedKey] = useState<string | null>(null);
+  // Phase 3 (A10): pin up to three videos. pinnedKeys is the pin list
+  // in pin order, at most MAX_PINS entries. pinnedKey (derived, the
+  // first pin) keeps the old single-spotlight fallback working: the
+  // first pinned video is the speaker-view spotlight when the host
+  // has not spotlighted anyone.
+  const MAX_PINS = 3;
+  const [pinnedKeys, setPinnedKeys] = useState<string[]>([]);
+  const pinnedKey = pinnedKeys[0] ?? null;
   // Phase B (14): host spotlight, the person the host spotlights for
   // EVERYONE in the room (synced by broadcast). Local pinning
-  // (pinnedKey) stays local: it only changes what YOU watch.
+  // (pinnedKeys) stays local: it only changes what YOU watch. The
+  // host spotlight is the way to pin a video for everyone.
   const [spotlightKey, setSpotlightKey] = useState<string | null>(null);
+  // Phase 3 (A6): active speaker auto spotlight. On by default, so a
+  // speaker layout already followed the speaker; turning it off freezes
+  // the big card on the host spotlight, your pin, or the first person.
+  // The choice is per user, saved on this device.
+  const [autoSpotlight, setAutoSpotlight] = useState<boolean>(() => {
+    try { const saved = localStorage.getItem('giin_auto_spotlight'); return saved === null ? true : saved === 'on'; } catch (e) { return true; }
+  });
+  // The last person heard speaking ('local' or a participant key).
+  // When nobody is speaking the big card stays on them instead of
+  // jumping back to the first tile.
+  const [autoSpotlightKey, setAutoSpotlightKey] = useState<string | null>(null);
   // Phase B (21): low-bandwidth mode, audio-first for weak connections.
   const [lowBandwidth, setLowBandwidth] = useState(false);
   const lowBandwidthRef = useRef(false);
@@ -1276,6 +1328,16 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   // Phase B (16): blur / virtual background state.
   const [bgFxMode, setBgFxMode] = useState<BackgroundFxMode>('none');
   const [bgFxStatus, setBgFxStatus] = useState<string | null>(null);
+  // Phase 3 (A4): the user's own photo background, saved on this device
+  // as a data URL (giin_background_image) so it survives a rejoin. The
+  // ref mirrors the state for the camera-switch restart and the pre-join
+  // apply, which run outside a render.
+  const [bgFxImage, setBgFxImage] = useState<string | null>(() => {
+    try { return localStorage.getItem('giin_background_image'); } catch (e) { return null; }
+  });
+  const bgFxImageRef = useRef<string | null>(null);
+  const bgFxFileInputRef = useRef<HTMLInputElement | null>(null);
+  useEffect(() => { bgFxImageRef.current = bgFxImage; }, [bgFxImage]);
   const bgFxSessionRef = useRef<{ track: MediaStreamTrack; stop: () => void } | null>(null);
   const bgFxRawTrackRef = useRef<MediaStreamTrack | null>(null);
   // Every enable / disable of the background effect bumps this, so an
@@ -1495,6 +1557,7 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   const [myParticipantRowId] = useState<string | null>(() => {
     try { return localStorage.getItem(`giin_participant_row_${meetingId}`); } catch (e) { return null; }
   });
+
 
   // ------------------------------------------------------------------
   // Live Interview Mode (all of this is a no-op when `interview` is
@@ -1934,6 +1997,32 @@ ${interviewCode}`);
   const peerStatesRef = useRef(peerStates);
   const remoteStreamsRef = useRef(remoteStreams);
   useEffect(() => { peerStatesRef.current = peerStates; }, [peerStates]);
+  // Phase 3 (A6): track the active speaker from the audio levels the
+  // room already measures (local isSpeaking plus each remote peer's
+  // isSpeaking, which the speaking detector sets from mic volume).
+  // The last speaker is kept, so silence holds the big card instead of
+  // dropping it. A manual pin or host spotlight always wins: this key
+  // is only consulted when neither is set (see the spotlight
+  // computation in the stage render).
+  useEffect(() => {
+    const remoteKeys = participants
+      .filter(p => (p.userId || p.id) !== myKey)
+      .map(p => p.userId || p.id);
+    const current: string | null = (isSpeaking && !isMuted)
+      ? 'local'
+      : (remoteKeys.find(k => peerStates[k]?.isSpeaking && !peerStates[k]?.isMuted) || null);
+    if (current) {
+      setAutoSpotlightKey(prev => (prev === current ? prev : current));
+      return;
+    }
+    // Nobody speaking: drop a speaker who has left, keep the rest.
+    setAutoSpotlightKey(prev => {
+      if (!prev) return prev;
+      if (prev === 'local') return prev;
+      return remoteKeys.includes(prev) ? prev : null;
+    });
+  }, [isSpeaking, isMuted, peerStates, participants, myKey]);
+
 
   // Phase C1 (34), speaking time: who spoke, and who never got a turn.
   // A 1-second tick adds one second for every person whose speaking
@@ -2333,6 +2422,103 @@ ${interviewCode}`);
     const showVideo = hasLiveVideo && !videoMuted && !signalledVideoOff;
     return { activeStreamObj, hasLiveVideo, showVideo, connecting, isPresent, hasCameraPub };
   };
+
+  // Phase 3 (A11): pop-out video window. A separate browser window
+  // that shows live meeting video while the user works in other
+  // windows. It is NOT a second join: the token route derives the
+  // LiveKit identity from the session / participant row, so a second
+  // join would take the same identity and push the main window out
+  // of the room. Instead the pop-out reuses the MediaStreams this
+  // window already receives (remote streams, or the local camera),
+  // attached to a <video> element in the pop-out window's document.
+  // Same-origin windows can share a MediaStream object, so the
+  // video in the pop-out is the live stream, not a screenshot.
+  // Audio stays in the main window on purpose (muted in the pop-out),
+  // so there is no echo and no double audio. Closing the meeting
+  // (or this tab) closes the pop-out too, because the streams live here.
+  const popoutWindowRef = useRef<Window | null>(null);
+  const popoutVideoRef = useRef<HTMLVideoElement | null>(null);
+  const popoutLabelRef = useRef<HTMLDivElement | null>(null);
+  const [isPopoutOpen, setIsPopoutOpen] = useState(false);
+
+  const syncPopoutVideo = () => {
+    const win = popoutWindowRef.current;
+    const videoEl = popoutVideoRef.current;
+    if (!win || win.closed || !videoEl) return;
+    const remoteKeys = participants
+      .filter(p => (p.userId || p.id) !== myKey)
+      .map(p => p.userId || p.id);
+    const speakingKey = remoteKeys.find(k => peerStates[k]?.isSpeaking && !peerStates[k]?.isMuted && getRemoteTileState(k).showVideo);
+    const liveKey = speakingKey || remoteKeys.find(k => getRemoteTileState(k).showVideo) || null;
+    let nextStream: MediaStream | null = null;
+    let nextName = '';
+    if (liveKey) {
+      nextStream = getRemoteTileState(liveKey).activeStreamObj || null;
+      nextName = peerStates[liveKey]?.name || participants.find(p => (p.userId || p.id) === liveKey)?.name || 'Participant';
+    } else if (stream && isVideoOn) {
+      nextStream = stream;
+      nextName = currentUser?.name || t('room.you');
+    }
+    if (videoEl.srcObject !== nextStream) {
+      videoEl.srcObject = nextStream;
+      if (nextStream) videoEl.play().catch(() => { /* autoplay is best effort */ });
+    }
+    if (popoutLabelRef.current) {
+      popoutLabelRef.current.textContent = nextStream ? nextName : t('room.pop_out_no_video');
+    }
+  };
+
+  const handleTogglePopOutWindow = () => {
+    const existing = popoutWindowRef.current;
+    if (existing && !existing.closed) {
+      existing.close();
+      popoutWindowRef.current = null;
+      popoutVideoRef.current = null;
+      popoutLabelRef.current = null;
+      setIsPopoutOpen(false);
+      return;
+    }
+    const win = window.open('', 'giinmeet-popout', 'width=720,height=480,menubar=no,toolbar=no,location=no,status=no,resizable=yes');
+    if (!win) {
+      triggerToast(t('room.pop_out_blocked'));
+      return;
+    }
+    popoutWindowRef.current = win;
+    win.document.title = t('room.pop_out_window_title');
+    win.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;background:#07090E;color:#fff;font-family:system-ui,sans-serif} .wrap{display:flex;flex-direction:column;height:100%} video{flex:1;width:100%;min-height:0;background:#111827;object-fit:contain} .bar{display:flex;align-items:center;gap:8px;padding:10px 14px;background:#0B0F19;border-top:1px solid #1E293B;font-size:14px;font-weight:700} .note{padding:8px 14px 12px;font-size:12px;color:#94A3B8;background:#0B0F19}</style></head><body><div class="wrap"><video id="giinmeet-popout-video" autoplay playsinline muted></video><div class="bar" id="giinmeet-popout-label"></div><div class="note" id="giinmeet-popout-note"></div></div></body></html>');
+    win.document.close();
+    popoutVideoRef.current = win.document.getElementById('giinmeet-popout-video') as HTMLVideoElement | null;
+    popoutLabelRef.current = win.document.getElementById('giinmeet-popout-label') as HTMLDivElement | null;
+    const noteEl = win.document.getElementById('giinmeet-popout-note');
+    if (noteEl) noteEl.textContent = t('room.pop_out_video_only_note');
+    setIsPopoutOpen(true);
+    syncPopoutVideo();
+    const watchClosed = window.setInterval(() => {
+      if (win.closed) {
+        window.clearInterval(watchClosed);
+        popoutWindowRef.current = null;
+        popoutVideoRef.current = null;
+        popoutLabelRef.current = null;
+        setIsPopoutOpen(false);
+      }
+    }, 1000);
+  };
+
+  // Phase 3 (A11): follow the active speaker (or the first live
+  // video, or your own camera) into the pop-out window.
+  useEffect(() => {
+    if (isPopoutOpen) syncPopoutVideo();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isPopoutOpen, livekitRemoteStreams, remoteStreams, stream, peerStates, participants]);
+
+  // Phase 3 (A11): the pop-out shows streams owned by this tab, so
+  // it closes with the meeting instead of playing a dead window.
+  useEffect(() => {
+    return () => {
+      const win = popoutWindowRef.current;
+      if (win && !win.closed) win.close();
+    };
+  }, []);
 
   useEffect(() => {
     if (!isMediaInitialized || engineType !== 'LIVEKIT') return;
@@ -3328,10 +3514,45 @@ ${interviewCode}`);
       return;
     }
     if (pinnedKey) {
-      setPinnedKey(null);
+      setPinnedKeys([]);
       setLayoutMode('grid');
     }
   };
+
+  // Phase 3 (A10): pin / unpin one video, at most MAX_PINS pins.
+  // Unpinning one pin keeps the others. Pinning a fourth shows a
+  // plain message instead of silently dropping a pin. Pinning the
+  // first video moves the room to speaker view (the old behaviour);
+  // later pins just join the pinned row in grid view.
+  const togglePin = (key: string) => {
+    if (pinnedKeys.includes(key)) {
+      setPinnedKeys(pinnedKeys.filter(k => k !== key));
+      if (pinnedKeys.length === 1 && !spotlightKey) setLayoutMode('grid');
+      return;
+    }
+    if (pinnedKeys.length >= MAX_PINS) {
+      triggerToast(t('room.pin_limit_reached'));
+      return;
+    }
+    setPinnedKeys([...pinnedKeys, key]);
+    if (pinnedKeys.length === 0 && !spotlightKey) setLayoutMode('speaker');
+  };
+  const unpinAllPins = () => {
+    setPinnedKeys([]);
+    if (!spotlightKey) setLayoutMode('grid');
+  };
+  const pinLabelFor = (key: string, displayName: string) =>
+    pinnedKeys.includes(key) ? t('room.unpin_video', { v1: displayName }) : t('room.pin_video', { v1: displayName });
+
+  // Phase 3 (A10): drop pins for people who left, so a stale pin
+  // never holds a slot in the pinned row.
+  useEffect(() => {
+    setPinnedKeys(prev => {
+      const kept = prev.filter(k => k === 'local' || participants.some(p => (p.userId || p.id) === k));
+      return kept.length === prev.length ? prev : kept;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [participants]);
 
   // Phase B (12): call on the next person in the hand-raise queue ,
   // oldest raised hand first. Their hand comes down and the host
@@ -3400,7 +3621,7 @@ ${interviewCode}`);
         // camera. If the restart fails, the new raw camera is already
         // published below, so the video stays normal and only the
         // effect is off.
-        const fxMode: 'blur' | 'giin' | null = bgFxSessionRef.current && bgFxMode !== 'none' ? bgFxMode : null;
+        const fxMode: Exclude<BackgroundFxMode, 'none'> | null = bgFxSessionRef.current && bgFxMode !== 'none' ? bgFxMode : null;
         if (fxMode) {
           await disableBackgroundFx(true);
           // The effect is off until the restart below succeeds, so the
@@ -7556,7 +7777,86 @@ ${interviewCode}`);
     resumeVideoElements();
   };
 
-  const enableBackgroundFx = async (mode: 'blur' | 'giin') => {
+  // Phase 3 (A4): load a saved photo (data URL) into an image the
+  // segmenter can draw. Rejects when the file is not a readable image.
+  const loadBackgroundImageElement = (dataUrl: string): Promise<HTMLImageElement> => {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error('That photo could not be read, try another one.'));
+      img.src = dataUrl;
+    });
+  };
+
+  // Phase 3 (A4): shrink a big upload to at most 1280 px wide (JPEG,
+  // quality 0.85) before it is saved, so a phone photo cannot blow the
+  // roughly 5 MB localStorage limit. Falls back to the original file
+  // when the shrink itself fails.
+  const downscaleBackgroundImage = async (dataUrl: string): Promise<string> => {
+    try {
+      const img = await loadBackgroundImageElement(dataUrl);
+      const maxWidth = 1280;
+      if (img.naturalWidth <= maxWidth) return dataUrl;
+      const canvas = document.createElement('canvas');
+      canvas.width = maxWidth;
+      canvas.height = Math.max(1, Math.round(img.naturalHeight * maxWidth / img.naturalWidth));
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return dataUrl;
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL('image/jpeg', 0.85);
+    } catch (e) {
+      return dataUrl;
+    }
+  };
+
+  // Phase 3 (A4): take an uploaded file, check it, save it on this
+  // device, and turn it on as the background. Type and size are checked
+  // before anything is read: JPG, PNG or WebP, at most 2 MB.
+  const handleCustomBackgroundFile = async (file: File) => {
+    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+    if (!allowedTypes.includes(file.type)) {
+      triggerToast(t('room.custom_background_wrong_type'));
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      triggerToast(t('room.custom_background_too_large'));
+      return;
+    }
+    let dataUrl: string;
+    try {
+      dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(new Error('read failed'));
+        reader.readAsDataURL(file);
+      });
+    } catch (e) {
+      triggerToast(t('room.custom_background_could_not_read'));
+      return;
+    }
+    const savedUrl = await downscaleBackgroundImage(dataUrl);
+    setBgFxImage(savedUrl);
+    bgFxImageRef.current = savedUrl;
+    try {
+      localStorage.setItem('giin_background_image', savedUrl);
+    } catch (e) {
+      // Quota or private mode: the photo still works for this meeting,
+      // it just will not be there next time. Say so plainly.
+      triggerToast(t('room.custom_background_not_saved'));
+    }
+    await enableBackgroundFx('image', savedUrl);
+  };
+
+  // Phase 3 (A4): forget the saved photo. If it is the background right
+  // now, the video goes back to normal first.
+  const removeCustomBackgroundImage = async () => {
+    try { localStorage.removeItem('giin_background_image'); } catch (e) { /* already gone */ }
+    setBgFxImage(null);
+    bgFxImageRef.current = null;
+    if (bgFxMode === 'image') await disableBackgroundFx();
+  };
+
+  const enableBackgroundFx = async (mode: Exclude<BackgroundFxMode, 'none'>, imageDataUrl?: string) => {
     if (lowBandwidthRef.current) {
       triggerToast(t('room.background_effects_are_off_in'));
       return;
@@ -7564,6 +7864,27 @@ ${interviewCode}`);
     if (!isVideoOnRef.current) {
       triggerToast(t('room.turn_your_camera_on_first'));
       return;
+    }
+    // Phase 3 (A4): an image mode needs the photo. With no photo saved
+    // yet, open the picker instead of failing: the user picked My photo
+    // to choose one. The pre-join apply never calls this without a
+    // saved photo, so this path is only a user tap.
+    let imageElement: HTMLImageElement | null = null;
+    if (mode === 'image') {
+      let savedImage: string | null = imageDataUrl || bgFxImageRef.current || bgFxImage;
+      if (!savedImage) {
+        try { savedImage = localStorage.getItem('giin_background_image'); } catch (e) { savedImage = null; }
+      }
+      if (!savedImage) {
+        bgFxFileInputRef.current?.click();
+        return;
+      }
+      try {
+        imageElement = await loadBackgroundImageElement(savedImage);
+      } catch (e) {
+        triggerToast(t('room.custom_background_could_not_read'));
+        return;
+      }
     }
     const raw = bgFxSessionRef.current ? bgFxRawTrackRef.current : localVideoTrackRef.current;
     if (!raw || raw.readyState !== 'live') {
@@ -7583,7 +7904,7 @@ ${interviewCode}`);
         // The model failed mid-call: fall back to the normal camera.
         void disableBackgroundFx();
         triggerToast(t('room.the_background_effect_stopped_your'));
-      });
+      }, mode === 'image' ? { image: imageElement } : undefined);
       if (token !== bgFxEnableTokenRef.current) {
         try { session.stop(); } catch (e) { /* ignore */ }
         return;
@@ -7591,7 +7912,10 @@ ${interviewCode}`);
       bgFxSessionRef.current = session;
       bgFxRawTrackRef.current = raw;
       setBgFxMode(mode);
-      setBgFxStatus(mode === 'blur' ? 'Background blur is on.' : 'GIIN background is on.');
+      // Phase 3 (A4): the choice is per user, saved on this device, so
+      // the pre-join check can apply it again next time.
+      try { localStorage.setItem('giin_background_fx', mode); } catch (e) { /* the effect still applies for this meeting */ }
+      setBgFxStatus(mode === 'blur' ? 'Background blur is on.' : mode === 'giin' ? 'GIIN background is on.' : t('room.custom_background_on'));
       await replaceLocalVideoTrack(session.track);
     } catch (e: any) {
       setBgFxStatus(null);
@@ -7617,12 +7941,30 @@ ${interviewCode}`);
     }
     if (session && raw && raw.readyState === 'live') {
       setBgFxMode('none');
-      if (!silent) setBgFxStatus(null);
+      if (!silent) {
+        setBgFxStatus(null);
+        try { localStorage.setItem('giin_background_fx', 'none'); } catch (e) { /* best effort */ }
+      }
       await replaceLocalVideoTrack(raw);
     } else {
       setBgFxMode('none');
-      if (!silent) setBgFxStatus(null);
+      if (!silent) {
+        setBgFxStatus(null);
+        try { localStorage.setItem('giin_background_fx', 'none'); } catch (e) { /* best effort */ }
+      }
     }
+  };
+
+  // Phase 3 (A6): flip auto spotlight. Turning it on while the room is
+  // in grid view moves to speaker view, so the big card the toggle
+  // promises is actually visible. Turning it off leaves the layout
+  // alone, the big card just stops following the speaker.
+  const toggleAutoSpotlight = () => {
+    const next = !autoSpotlight;
+    setAutoSpotlight(next);
+    try { localStorage.setItem('giin_auto_spotlight', next ? 'on' : 'off'); } catch (e) { /* the toggle still applies for this meeting */ }
+    if (next && layoutMode === 'grid') setLayoutMode('speaker');
+    triggerToast(next ? t('room.auto_spotlight_on') : t('room.auto_spotlight_off'));
   };
 
   // Pre-join background choice: apply the choice saved in PreJoinCheck
@@ -7634,8 +7976,15 @@ ${interviewCode}`);
     if (!isMediaInitialized || bgFxPrejoinAppliedRef.current) return;
     let saved: string | null = null;
     try { saved = localStorage.getItem('giin_background_fx'); } catch (e) { /* no saved choice */ }
-    if (saved !== 'blur' && saved !== 'giin') return;
-    const mode = saved as 'blur' | 'giin';
+    if (saved !== 'blur' && saved !== 'giin' && saved !== 'image') return;
+    // A saved photo choice with no photo saved (it was removed) means
+    // nothing to apply: stay on the normal camera, quietly.
+    if (saved === 'image') {
+      let hasImage: string | null = null;
+      try { hasImage = localStorage.getItem('giin_background_image'); } catch (e) { hasImage = null; }
+      if (!hasImage) return;
+    }
+    const mode = saved as Exclude<BackgroundFxMode, 'none'>;
     let tries = 0;
     let cancelled = false;
     const attempt = () => {
@@ -8732,8 +9081,9 @@ ${interviewCode}`);
               {!isVideoOn ? <VideoOff size={14} /> : <VideoIcon size={14} />}
             </button>
 
-            <button 
+            <button
               onClick={handleTogglePictureInPicture}
+              aria-label={t('room.pop_out_picture_in_picture')}
               style={{
                 background: 'none',
                 border: 'none',
@@ -8745,6 +9095,23 @@ ${interviewCode}`);
               title={t('room.pop_out_picture_in_picture')}
             >
               <Monitor size={14} />
+            </button>
+
+            <button
+              onClick={handleTogglePopOutWindow}
+              aria-label={isPopoutOpen ? t('room.close_pop_out_window') : t('room.pop_out_video_window')}
+              aria-pressed={isPopoutOpen}
+              style={{
+                background: 'none',
+                border: 'none',
+                color: isPopoutOpen ? 'var(--color-accent)' : 'white',
+                cursor: 'pointer',
+                padding: '2px',
+                display: 'flex'
+              }}
+              title={isPopoutOpen ? t('room.close_pop_out_window') : t('room.pop_out_video_window')}
+            >
+              <ExternalLink size={14} />
             </button>
 
             <div style={{ width: '1px', height: '12px', backgroundColor: 'rgba(255,255,255,0.2)' }} />
@@ -9471,6 +9838,7 @@ ${interviewCode}`);
                       zIndex: 10
                     }}>
                       <span style={{ fontWeight: 600, color: 'var(--color-accent)' }}>{p.name}{tileRoleSuffix(p.role)}</span>
+                    {pinnedKeys.includes(peerKey) && (<span style={{ fontSize: '0.65rem', fontWeight: 800, color: 'black', backgroundColor: 'var(--color-accent)', padding: '2px 6px', borderRadius: '10px' }}>{t('room.pinned')}</span>)}
                     {/* Phase C2b (11), organisation badge on the tile. */}
                     <OrgBadge org={orgBadges[peerKey]} />
                       {pState.isMuted ? <MicOff size={14} color="#EF4444" /> : <Mic size={14} color="#10B981" />}
@@ -9768,11 +10136,25 @@ ${interviewCode}`);
             const remotePeerKeys = participants
               .filter(p => (p.userId || p.id) !== myKey)
               .map(p => p.userId || p.id);
-            const speakingPeerKey = remotePeerKeys.find(k => peerStates[k]?.isSpeaking && !peerStates[k]?.isMuted);
+            // Phase 3 (A6): the speaker now includes you, not only
+            // remote peers, so your own turn moves you to the big card.
+            const speakingPeerKey = (isSpeaking && !isMuted)
+              ? 'local'
+              : remotePeerKeys.find(k => peerStates[k]?.isSpeaking && !peerStates[k]?.isMuted);
+            // The last speaker heard, still in the room, so silence
+            // holds the big card instead of dropping it.
+            const lastSpeakerKey = autoSpotlightKey && (autoSpotlightKey === 'local' || remotePeerKeys.includes(autoSpotlightKey)) ? autoSpotlightKey : null;
             // Phase C2a (8): Focus uses the same spotlight as Speaker
             // and Side-by-side, then hides every other tile.
+            // Priority never changes: host spotlight first, then your
+            // pin, then (only while auto spotlight is on) the last
+            // speaker, then the speaker right now, then the first
+            // person. A manual pin or spotlight set by the host or by
+            // you always wins over auto spotlight, it never fights it.
+            // With auto spotlight off the big card is stable: host
+            // spotlight, pin, or the first person, never the speaker.
             const computedSpotlightKey = (layoutMode === 'speaker' || layoutMode === 'side' || layoutMode === 'focus')
-              ? (spotlightKey && (spotlightKey === 'local' || remotePeerKeys.includes(spotlightKey)) ? spotlightKey : (pinnedKey && (pinnedKey === 'local' || remotePeerKeys.includes(pinnedKey)) ? pinnedKey : (speakingPeerKey || remotePeerKeys[0] || 'local')))
+              ? (spotlightKey && (spotlightKey === 'local' || remotePeerKeys.includes(spotlightKey)) ? spotlightKey : (pinnedKey && (pinnedKey === 'local' || remotePeerKeys.includes(pinnedKey)) ? pinnedKey : (autoSpotlight ? (lastSpeakerKey || speakingPeerKey || remotePeerKeys[0] || 'local') : (remotePeerKeys[0] || 'local'))))
               : null;
 
             // Phase 1 (7): video grid pagination. Before this, every
@@ -9807,7 +10189,9 @@ ${interviewCode}`);
             // In speaker / side-by-side the spotlight tile is always
             // shown big and only the other tiles paginate; in grid
             // every tile paginates, spotlight included.
-            const paginatedCount = (layoutMode === 'speaker' || layoutMode === 'side') ? Math.max(0, totalTiles - 1) : totalTiles;
+            // Phase 3 (A10): in grid view the pinned tiles live in the
+            // pinned row above the grid, so they do not paginate.
+            const paginatedCount = (layoutMode === 'speaker' || layoutMode === 'side') ? Math.max(0, totalTiles - 1) : (layoutMode === 'grid' ? Math.max(0, totalTiles - pinnedKeys.length) : totalTiles);
             let gridPageSize = pageSizeFor(stageHeightBase);
             let gridTotalPages = Math.max(1, Math.ceil(paginatedCount / gridPageSize));
             if (gridTotalPages > 1) {
@@ -9834,13 +10218,7 @@ ${interviewCode}`);
                 <button
                   onClick={(e) => {
                     e.stopPropagation();
-                    if (pinnedKey === 'local') {
-                      setPinnedKey(null);
-                      if (!spotlightKey) setLayoutMode('grid');
-                    } else {
-                      setPinnedKey('local');
-                      setLayoutMode('speaker');
-                    }
+                    togglePin('local');
                   }}
                   style={{
                     position: 'absolute',
@@ -9849,16 +10227,18 @@ ${interviewCode}`);
                     width: '28px',
                     height: '28px',
                     borderRadius: '50%',
-                    backgroundColor: pinnedKey === 'local' ? 'var(--color-accent)' : 'rgba(0,0,0,0.55)',
+                    backgroundColor: pinnedKeys.includes('local') ? 'var(--color-accent)' : 'rgba(0,0,0,0.55)',
                     border: 'none',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    color: pinnedKey === 'local' ? 'black' : 'white',
+                    color: pinnedKeys.includes('local') ? 'black' : 'white',
                     cursor: 'pointer',
                     zIndex: 10
                   }}
-                  title={pinnedKey === 'local' ? 'Unpin (stop spotlighting yourself)' : 'Pin yourself as the spotlight (speaker view)'}
+                  title={pinLabelFor('local', currentUser?.name || t('room.you'))}
+                  aria-label={pinLabelFor('local', currentUser?.name || t('room.you'))}
+                  aria-pressed={pinnedKeys.includes('local')}
                 >
                   <Pin size={13} />
                 </button>
@@ -9979,6 +10359,7 @@ ${interviewCode}`);
                   {/* Only Host / Co-host / Moderator get a role shown on a video card;
                       everyone else is just their name. */}
                   <span style={{ fontWeight: 600, color: 'var(--color-accent)' }}>You{isAdmin ? ' (Host)' : isCoHost ? ' (Co-host)' : isModerator ? ' (Moderator)' : ''}</span>
+                  {pinnedKeys.includes('local') && (<span style={{ fontSize: '0.65rem', fontWeight: 800, color: 'black', backgroundColor: 'var(--color-accent)', padding: '2px 6px', borderRadius: '10px' }}>{t('room.pinned')}</span>)}
                   {isMuted ? <MicOff size={11} color="#EF4444" /> : <Mic size={11} color="#10B981" />}
                   <span
                     style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: engineType === 'LIVEKIT' ? '#10B981' : 'var(--color-accent)' }}
@@ -10046,13 +10427,7 @@ ${interviewCode}`);
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
-                        if (pinnedKey === peerKey) {
-                          setPinnedKey(null);
-                          if (!spotlightKey) setLayoutMode('grid');
-                        } else {
-                          setPinnedKey(peerKey);
-                          setLayoutMode('speaker');
-                        }
+                        togglePin(peerKey);
                       }}
                       style={{
                         position: 'absolute',
@@ -10061,16 +10436,18 @@ ${interviewCode}`);
                         width: '28px',
                         height: '28px',
                         borderRadius: '50%',
-                        backgroundColor: pinnedKey === peerKey ? 'var(--color-accent)' : 'rgba(0,0,0,0.55)',
+                        backgroundColor: pinnedKeys.includes(peerKey) ? 'var(--color-accent)' : 'rgba(0,0,0,0.55)',
                         border: 'none',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        color: pinnedKey === peerKey ? 'black' : 'white',
+                        color: pinnedKeys.includes(peerKey) ? 'black' : 'white',
                         cursor: 'pointer',
                         zIndex: 10
                       }}
-                      title={pinnedKey === peerKey ? `Unpin ${p.name}` : t('room.pin_as_the_spotlight_speaker', { v1: p.name })}
+                      title={pinLabelFor(peerKey, p.name)}
+                      aria-label={pinLabelFor(peerKey, p.name)}
+                      aria-pressed={pinnedKeys.includes(peerKey)}
                     >
                       <Pin size={13} />
                     </button>
@@ -10305,6 +10682,7 @@ ${interviewCode}`);
                     zIndex: 10
                   }}>
                     <span style={{ fontWeight: 600, color: 'var(--color-accent)' }}>{p.name}{tileRoleSuffix(p.role)}</span>
+                    {pinnedKeys.includes(peerKey) && (<span style={{ fontSize: '0.65rem', fontWeight: 800, color: 'black', backgroundColor: 'var(--color-accent)', padding: '2px 6px', borderRadius: '10px' }}>{t('room.pinned')}</span>)}
                     {/* Phase C2b (11), organisation badge on the tile. */}
                     <OrgBadge org={orgBadges[peerKey]} />
                     {pState.isMuted ? <MicOff size={11} color="#EF4444" /> : <Mic size={11} color="#10B981" />}
@@ -10546,6 +10924,20 @@ ${interviewCode}`);
                     <button type="button" className="premium-btn premium-btn-secondary" style={{ padding: '0.3rem 0.7rem', fontSize: '0.75rem' }} onClick={() => setLayoutMode('grid')}>{t('room.show_everyone')}</button>
                   </div>
                 )}
+                {/* Phase 3 (A13): backstage banner. While the green room is
+                    on and the event is not live yet, everyone in this room
+                    is backstage and the audience is in the lobby. The host
+                    goes live from the green room panel; nobody here is
+                    interrupted when that happens. */}
+                {greenRoom.enabled && !greenRoom.live && (
+                  <div role="status" style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap', marginBottom: '0.75rem', padding: '0.5rem 0.8rem', borderRadius: '8px', border: '1px solid var(--border-color)', backgroundColor: 'rgba(245, 158, 11, 0.10)', fontSize: '0.8rem', color: 'var(--text-main)', position: 'relative', zIndex: 5 }}>
+                    <span style={{ flex: '1 1 auto', minWidth: 0 }}>{t('greenroom.backstage')} ({t('greenroom.lobby_count', { v1: waitingList.length })})</span>
+                    <button type="button" className="premium-btn premium-btn-secondary" style={{ padding: '0.3rem 0.7rem', fontSize: '0.75rem' }} onClick={() => setActivePanel('greenroom')}>{t('greenroom.title')}</button>
+                    {(isAdmin || canAdmit) && (
+                      <button type="button" className="premium-btn premium-btn-accent" style={{ padding: '0.3rem 0.7rem', fontSize: '0.75rem' }} onClick={() => { void handleGreenRoomGoLive(); }}>{t('greenroom.go_live')}</button>
+                    )}
+                  </div>
+                )}
                 {/* Portrait-phone tile auto-size: this inner wrapper carries
                     the wrap layout and margin:auto centres the tiles when
                     they fit, but collapses to the top (never clips the
@@ -10568,9 +10960,41 @@ ${interviewCode}`);
                     ? [...(spotlightIsLocal ? [] : [localVideoCard]), ...otherRemoteCards]
                     : [];
                   const pageOthers = isSpotlightLayout ? otherTiles.slice(gridPageStart, gridPageEnd) : [];
-                  const shownCount = isSpotlightLayout ? 1 + pageOthers.length : gridPageEnd - gridPageStart;
+                  // Phase 3 (A10): the pinned row (grid view only) holds
+                  // the pinned tiles, in pin order, so the grid below
+                  // shows only the unpinned tiles. A pinned tile never
+                  // appears twice: it is in the row, not in the grid.
+                  const pinnedRemoteCards = remoteVideoCards.filter((c: any) => pinnedKeys.includes(String(c.key)));
+                  const pinnedLocalCard = pinnedKeys.includes('local') ? localVideoCard : null;
+                  const pinnedRowCards: React.ReactNode[] = [
+                    ...(pinnedLocalCard ? [<React.Fragment key="pinned-local">{pinnedLocalCard}</React.Fragment>] : []),
+                    ...pinnedRemoteCards
+                  ];
+                  const unpinnedRemoteCards = remoteVideoCards.filter((c: any) => !pinnedKeys.includes(String(c.key)));
+                  const gridPageTiles: React.ReactNode[] = [
+                    ...(pinnedKeys.includes('local') ? [] : [<React.Fragment key="grid-local">{localVideoCard}</React.Fragment>]),
+                    ...unpinnedRemoteCards
+                  ];
+                  const visibleGridTiles = gridPageTiles.slice(gridPageStart, gridPageEnd);
+                  const shownCount = isSpotlightLayout ? 1 + pageOthers.length : visibleGridTiles.length + (layoutMode === 'grid' ? pinnedKeys.length : 0);
                   return (
                     <>
+                      {/* Phase 3 (A10): pinned row, grid view only. */}
+                      {layoutMode === 'grid' && pinnedRowCards.length > 0 && (
+                        <div style={{ margin: '0 auto 0.75rem auto', width: '100%', flexShrink: 0 }} role="region" aria-label={t('room.pinned_videos', { v1: pinnedKeys.length })}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem', flexWrap: 'wrap' }}>
+                            <Pin size={14} color="var(--color-accent)" aria-hidden="true" />
+                            <span style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-main)' }}>{t('room.pinned_videos', { v1: pinnedKeys.length })}</span>
+                            <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{t('room.pinned_videos_hint')}</span>
+                            <button type="button" onClick={unpinAllPins} style={{ marginLeft: 'auto', minHeight: '32px', padding: '0.25rem 0.7rem', borderRadius: '8px', border: '1px solid var(--border-color)', backgroundColor: 'transparent', color: 'var(--text-main)', fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer' }}>{t('room.unpin_all')}</button>
+                          </div>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', justifyContent: 'center' }}>
+                            {pinnedRowCards.map((el: any, i: number) => (
+                              <div key={el?.key ?? `pinned-${i}`} style={{ flex: '1 1 260px', maxWidth: '360px', minWidth: '220px' }}>{el}</div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                       <div className={`meeting-tiles${participants.length === 0 && layoutMode === 'grid' ? ' solo-tiles' : ''}`} style={{
                         margin: participants.length === 0 && layoutMode === 'grid' ? 'auto' : '0 auto',
                         flexShrink: 0,
@@ -10594,8 +11018,9 @@ ${interviewCode}`);
                           </>
                         ) : (
                           <>
-                            {gridPageStart === 0 && localVideoCard}
-                            {remoteVideoCards.slice(Math.max(0, gridPageStart - 1), Math.max(0, gridPageEnd - 1))}
+                            {visibleGridTiles.map((el: any, i: number) => (
+                              <React.Fragment key={el?.key ?? `grid-${gridPageStart + i}`}>{el}</React.Fragment>
+                            ))}
                           </>
                         )}
                       </div>
@@ -10900,6 +11325,56 @@ ${interviewCode}`);
               {interviewRecordingPath && (
                 <span style={{ fontSize: '0.8rem', color: '#86EFAC', marginTop: '0.5rem' }}>{t('interview.recording_saved')}</span>
               )}
+            </div>
+          </div>
+        )}
+        {activePanel === 'stream' && isAdmin && (
+          <div className="meeting-side-panel" style={{
+            width: '360px',
+            borderLeft: '1px solid #1E293B',
+            backgroundColor: 'rgba(11, 15, 25, 0.95)',
+            display: 'flex',
+            minHeight: 0,
+            flexDirection: 'column',
+            animation: 'slide-in 0.2s ease',
+            zIndex: 5
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', padding: '0.6rem 0.75rem 0' }}>
+              <button onClick={() => setActivePanel('none')} className="panel-close-btn" aria-label={t('room.close_panel')}><X size={16} /></button>
+            </div>
+            <div style={{ flex: 1, minHeight: 0, padding: '0 1rem 1rem', display: 'flex', flexDirection: 'column' }}>
+              <LiveStreamPanel meetingId={meetingId} roomSlug={getMeetingRoomSlug(meetingId)} onStreamingChange={handleStreamingChange} />
+            </div>
+          </div>
+        )}
+        {activePanel === 'greenroom' && (
+          <div className="meeting-side-panel" style={{
+            width: '360px',
+            borderLeft: '1px solid #1E293B',
+            backgroundColor: 'rgba(11, 15, 25, 0.95)',
+            display: 'flex',
+            minHeight: 0,
+            flexDirection: 'column',
+            animation: 'slide-in 0.2s ease',
+            zIndex: 5
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', padding: '0.6rem 0.75rem 0' }}>
+              <button onClick={() => setActivePanel('none')} className="panel-close-btn" aria-label={t('room.close_panel')}><X size={16} /></button>
+            </div>
+            <div style={{ flex: 1, minHeight: 0, padding: '0 1rem 1rem', display: 'flex', flexDirection: 'column' }}>
+              <GreenRoomPanel
+                meetingTitle={meetingTitle}
+                isHost={isAdmin || canAdmit}
+                enabled={greenRoom.enabled}
+                live={greenRoom.live}
+                configured={greenRoom.configured}
+                isVideoOn={isVideoOn}
+                isMuted={isMuted}
+                backstage={participants.map((p) => ({ name: p.name, role: displayRoleLabel(p.role) }))}
+                waitingCount={waitingList.length}
+                onToggleEnabled={handleGreenRoomToggle}
+                onGoLive={handleGreenRoomGoLive}
+              />
             </div>
           </div>
         )}
@@ -12419,15 +12894,18 @@ ${interviewCode}`);
                   background, via on-device segmentation. */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
                 <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)' }}>BACKGROUND</span>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '0.5rem', minWidth: 0 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '0.5rem', minWidth: 0 }}>
                   {[
                     { id: 'none', label: 'Off' },
                     { id: 'blur', label: t('room.blur_background') },
-                    { id: 'giin', label: t('room.giin_background') }
+                    { id: 'giin', label: t('room.giin_background') },
+                    { id: 'image', label: t('room.custom_background') }
                   ].map(f => (
                     <button
                       key={f.id}
-                      onClick={() => { if (f.id === 'none') void disableBackgroundFx(); else void enableBackgroundFx(f.id as 'blur' | 'giin'); }}
+                      type="button"
+                      aria-pressed={bgFxMode === f.id}
+                      onClick={() => { if (f.id === 'none') void disableBackgroundFx(); else if (f.id === 'image') { if (bgFxImage) void enableBackgroundFx('image'); else bgFxFileInputRef.current?.click(); } else void enableBackgroundFx(f.id as 'blur' | 'giin'); }}
                       className="premium-btn"
                       style={{
                         justifyContent: 'center',
@@ -12447,8 +12925,30 @@ ${interviewCode}`);
                     </button>
                   ))}
                 </div>
+                {/* Phase 3 (A4): upload your own photo, see it, remove it. */}
+                <input
+                  ref={bgFxFileInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  aria-label={t('room.upload_custom_background')}
+                  style={{ display: 'none' }}
+                  onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void handleCustomBackgroundFile(file); }}
+                />
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                  <button type="button" onClick={() => bgFxFileInputRef.current?.click()} className="premium-btn" style={{ fontSize: '0.75rem', minHeight: '36px', padding: '0.35rem 0.7rem', height: 'auto' }}>
+                    {t('room.upload_custom_background')}
+                  </button>
+                  {bgFxImage && (
+                    <>
+                      <img src={bgFxImage} alt="" style={{ width: '56px', height: '32px', objectFit: 'cover', borderRadius: '6px', border: '1px solid var(--border-color)' }} />
+                      <button type="button" onClick={() => void removeCustomBackgroundImage()} className="premium-btn" aria-label={t('room.remove_custom_background')} style={{ fontSize: '0.75rem', minHeight: '36px', padding: '0.35rem 0.7rem', height: 'auto' }}>
+                        {t('room.remove_custom_background')}
+                      </button>
+                    </>
+                  )}
+                </div>
                 <p style={{ fontSize: '0.7rem', color: 'var(--text-muted)', margin: 0, lineHeight: 1.3 }}>
-                  {bgFxStatus || 'You stay sharp and your background is blurred or replaced with the GIIN backdrop. It loads once from the internet; if it cannot load, your video stays normal. It switches off automatically in low-bandwidth mode.'}
+                  {bgFxStatus || 'You stay sharp and your background is blurred, replaced with the GIIN backdrop, or replaced with your own photo. It loads once from the internet; if it cannot load, your video stays normal. It switches off automatically in low-bandwidth mode.'}
                 </p>
               </div>
 
@@ -13398,9 +13898,10 @@ ${interviewCode}`);
           </button>
 
           {/* Picture-in-Picture Popout Button */}
-          <button 
+          <button
             className="mobile-hidden"
             onClick={handleTogglePictureInPicture}
+            aria-label={t('room.pop_out_floating_video_picture')}
             style={{
               width: '52px',
               height: '52px',
@@ -13417,6 +13918,31 @@ ${interviewCode}`);
             title={t('room.pop_out_floating_video_picture')}
           >
             <Maximize2 size={20} />
+          </button>
+
+          {/* Phase 3 (A11): pop-out video window, a separate browser window. */}
+          <button
+            type="button"
+            className="mobile-hidden"
+            onClick={handleTogglePopOutWindow}
+            aria-label={isPopoutOpen ? t('room.close_pop_out_window') : t('room.pop_out_video_window')}
+            aria-pressed={isPopoutOpen}
+            style={{
+              width: '52px',
+              height: '52px',
+              borderRadius: '50%',
+              backgroundColor: isPopoutOpen ? 'var(--color-accent)' : 'rgba(255, 255, 255, 0.1)',
+              border: 'none',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              color: isPopoutOpen ? 'black' : 'white',
+              cursor: 'pointer',
+              transition: 'all 0.2s ease'
+            }}
+            title={isPopoutOpen ? t('room.close_pop_out_window') : t('room.pop_out_video_window')}
+          >
+            <ExternalLink size={20} />
           </button>
 
           {/* Live Interview Mode: interviewer dashboard. Only for
@@ -13464,6 +13990,93 @@ ${interviewCode}`);
               )}
             </button>
           )}
+
+          {/* Phase 3 (A12): live stream, host only. The red LIVE mark
+              shows while the meeting is streaming. */}
+          {isAdmin && (
+            <button
+              onClick={() => setActivePanel(activePanel === 'stream' ? 'none' : 'stream')}
+              aria-label={t('stream.title')}
+              aria-pressed={activePanel === 'stream'}
+              style={{
+                width: '56px',
+                height: '56px',
+                borderRadius: '14px',
+                backgroundColor: activePanel === 'stream' ? 'var(--color-primary)' : 'rgba(255, 255, 255, 0.1)',
+                border: 'none',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '2px',
+                color: 'white',
+                cursor: 'pointer',
+                transition: 'all 0.2s ease',
+                position: 'relative'
+              }}
+              title={t('stream.title')}
+            >
+              <Radio size={18} />
+              <span style={{ fontSize: '0.55rem', fontWeight: 600 }}>{t('stream.title')}</span>
+              {isStreaming && (
+                <span style={{
+                  position: 'absolute',
+                  top: '-4px',
+                  right: '-4px',
+                  minWidth: '18px',
+                  height: '18px',
+                  borderRadius: '9px',
+                  backgroundColor: '#EF4444',
+                  color: 'white',
+                  fontSize: '0.55rem',
+                  fontWeight: 700,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  padding: '0 4px'
+                }}>LIVE</span>
+              )}
+            </button>
+          )}
+
+          {/* Phase 3 (A13): backstage green room. */}
+          <button
+            onClick={() => setActivePanel(activePanel === 'greenroom' ? 'none' : 'greenroom')}
+            aria-label={t('greenroom.title')}
+            aria-pressed={activePanel === 'greenroom'}
+            style={{
+              width: '56px',
+              height: '56px',
+              borderRadius: '14px',
+              backgroundColor: activePanel === 'greenroom' ? 'var(--color-primary)' : 'rgba(255, 255, 255, 0.1)',
+              border: 'none',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '2px',
+              color: 'white',
+              cursor: 'pointer',
+              transition: 'all 0.2s ease',
+              position: 'relative'
+            }}
+            title={t('greenroom.title')}
+          >
+            <DoorOpen size={18} />
+            <span style={{ fontSize: '0.55rem', fontWeight: 600 }}>{t('greenroom.title')}</span>
+            {greenRoom.enabled && !greenRoom.live && (
+              <span style={{
+                position: 'absolute',
+                top: '-4px',
+                right: '-4px',
+                width: '12px',
+                height: '12px',
+                borderRadius: '50%',
+                backgroundColor: '#F59E0B',
+                border: '2px solid #0B0F19'
+              }} />
+            )}
+          </button>
 
           {/* Toggle Chat Panel */}
           <button 
@@ -13563,6 +14176,33 @@ ${interviewCode}`);
           >
             {layoutMode === 'grid' ? <LayoutGrid size={18} /> : <LayoutList size={18} />}
             <span style={{ fontSize: '0.55rem', fontWeight: 600 }}>{layoutMode === 'grid' ? t('room.layoutSpeaker') : layoutMode === 'speaker' ? t('room.layoutSide') : layoutMode === 'side' ? t('room.layoutFocus') : t('room.layoutGrid')}</span>
+          </button>
+
+          {/* Phase 3 (A6): auto spotlight toggle. When on, the person speaking moves to the big card in speaker, side-by-side and focus views. A host spotlight or your pin always wins over it. */}
+          <button
+            type="button"
+            onClick={toggleAutoSpotlight}
+            aria-pressed={autoSpotlight}
+            aria-label={t('room.auto_spotlight')}
+            style={{
+              width: '56px',
+              height: '56px',
+              borderRadius: '14px',
+              backgroundColor: autoSpotlight ? 'var(--color-primary)' : 'rgba(255, 255, 255, 0.1)',
+              border: 'none',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '2px',
+              color: 'white',
+              cursor: 'pointer',
+              transition: 'all 0.2s ease'
+            }}
+            title={autoSpotlight ? t('room.auto_spotlight_on') : t('room.auto_spotlight_off')}
+          >
+            <Sparkles size={18} />
+            <span style={{ fontSize: '0.55rem', fontWeight: 600 }}>{t('room.auto_spotlight')}</span>
           </button>
 
           {/* End Call / Hang Up */}
@@ -14756,6 +15396,52 @@ ${interviewCode}`);
                 )}
               </button>
             )}
+
+            {isAdmin && (
+              <button
+                onClick={() => setActivePanel(activePanel === 'stream' ? 'none' : 'stream')}
+                aria-label={t('stream.title')}
+                aria-pressed={activePanel === 'stream'}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.4rem',
+                  backgroundColor: activePanel === 'stream' ? 'rgba(112, 130, 190, 0.2)' : 'transparent',
+                  border: '1px solid #1E293B',
+                  padding: '0.45rem 0.75rem',
+                  borderRadius: 'var(--radius-sm)',
+                  color: isStreaming ? '#FCA5A5' : (activePanel === 'stream' ? 'var(--color-accent)' : 'var(--text-main)'),
+                  fontSize: '0.8rem',
+                  cursor: 'pointer',
+                  height: '36px'
+                }}
+              >
+                <Radio size={16} />
+                <span className="hide-mobile-text">{isStreaming ? 'Live' : t('stream.title')}</span>
+              </button>
+            )}
+
+            <button
+              onClick={() => setActivePanel(activePanel === 'greenroom' ? 'none' : 'greenroom')}
+              aria-label={t('greenroom.title')}
+              aria-pressed={activePanel === 'greenroom'}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.4rem',
+                backgroundColor: activePanel === 'greenroom' ? 'rgba(112, 130, 190, 0.2)' : 'transparent',
+                border: '1px solid #1E293B',
+                padding: '0.45rem 0.75rem',
+                borderRadius: 'var(--radius-sm)',
+                color: activePanel === 'greenroom' ? 'var(--color-accent)' : 'var(--text-main)',
+                fontSize: '0.8rem',
+                cursor: 'pointer',
+                height: '36px'
+              }}
+            >
+              <DoorOpen size={16} />
+              <span className="hide-mobile-text">{t('greenroom.title')}</span>
+            </button>
 
             <button 
               onClick={() => setActivePanel(activePanel === 'chat' ? 'none' : 'chat')}

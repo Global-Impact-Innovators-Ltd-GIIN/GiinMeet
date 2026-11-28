@@ -76,6 +76,7 @@ export const Waitroom: React.FC<WaitroomProps> = ({
     agenda: { id: string; text: string; startTime?: string; endTime?: string; durationMinutes?: number }[];
     e2eeEnabled: boolean; requireWaitingRoom: boolean;
     brand: { name: string; logoUrl: string | null; accent: string | null; slogan: string | null } | null;
+    greenRoom?: { enabled: boolean; live: boolean; configured: boolean };
   } | null>(null);
   const [knockMessage, setKnockMessage] = useState('');
   const [knockSent, setKnockSent] = useState(false);
@@ -735,11 +736,16 @@ export const Waitroom: React.FC<WaitroomProps> = ({
 
             <div>
               <h3 style={{ fontSize: '1.2rem', fontFamily: 'var(--font-heading)', color: 'var(--text-main)', marginBottom: '0.5rem' }}>
-                {t('wait.waitroom_access_granted')}
+                {preview?.greenRoom?.enabled && !preview.greenRoom.live ? t('greenroom.lobby_title') : t('wait.waitroom_access_granted')}
               </h3>
               <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', maxWidth: '300px', lineHeight: 1.45 }}>
-                {t('wait.wait_for_host_to_admit')}
+                {preview?.greenRoom?.enabled && !preview.greenRoom.live ? t('greenroom.lobby_text') : t('wait.wait_for_host_to_admit')}
               </p>
+              {preview?.greenRoom?.enabled && !preview.greenRoom.live && (
+                <p role="status" style={{ fontSize: '0.8rem', color: 'var(--text-main)', fontWeight: 600, marginTop: '0.5rem' }}>
+                  {t('greenroom.lobby_waiting')}
+                </p>
+              )}
             </div>
 
             <div style={{ width: '100%', padding: '0.75rem', borderRadius: '8px', border: '1px solid var(--border-color)', backgroundColor: 'var(--bg-app)', fontSize: '0.8rem', color: 'var(--text-muted)' }}>

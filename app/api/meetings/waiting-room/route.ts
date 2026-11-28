@@ -152,6 +152,25 @@ export async function POST(req: NextRequest) {
           }
         } catch { /* no workspace brand */ }
       }
+      // Phase 3 (A13), green room flags for the lobby view. A
+      // separate best-effort read: selecting the columns in the main
+      // query would fail the whole preview when the SQL file has not
+      // been run yet, and a missing setup means "green room off".
+      let greenRoom = { enabled: false, live: false, configured: false };
+      try {
+        const { data: gr, error: grError } = await admin
+          .from('meetings')
+          .select('green_room_enabled,green_room_live')
+          .eq('id', meetingId)
+          .maybeSingle();
+        if (!grError && gr) {
+          greenRoom = {
+            enabled: !!(gr as any).green_room_enabled,
+            live: !!(gr as any).green_room_live,
+            configured: true,
+          };
+        }
+      } catch { /* green room off */ }
       return jsonWithSecurity({
         ok: true,
         title: (meeting as any).title || 'GiinMeet meeting',
@@ -161,6 +180,7 @@ export async function POST(req: NextRequest) {
         e2eeEnabled: !!(meeting as any).e2ee_enabled,
         requireWaitingRoom: (meeting as any).require_waiting_room !== false,
         brand,
+        greenRoom,
       });
     }
 

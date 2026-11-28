@@ -2258,6 +2258,7 @@ export const giinApi = {
       agenda: { id: string; text: string; startTime?: string; endTime?: string; durationMinutes?: number }[];
       e2eeEnabled: boolean; requireWaitingRoom: boolean;
       brand: { name: string; logoUrl: string | null; accent: string | null; slogan: string | null } | null;
+      greenRoom?: { enabled: boolean; live: boolean; configured: boolean };
     };
   },
   knockWaitingRoom: async (meetingId: string, participantRowId: string, message: string) => {
@@ -2282,6 +2283,48 @@ export const giinApi = {
       action: 'admit-all', meetingId,
     });
     return data as { ok: boolean; admitted: number; waitingLeft: number; full: boolean };
+  },
+  // Phase 3 (A12), live streaming. The stream key is passed through
+  // once per start call and is never stored anywhere on the client.
+  getStreamStatus: async (meetingId: string, roomSlug: string) => {
+    const data = await giinApi.phaseDCall('/api/streaming', {
+      action: 'status', meetingId, roomSlug,
+    });
+    return data as { ok: boolean; streaming: boolean; active: { egressId: string; status?: number; startedAt: string | null }[] };
+  },
+  startStream: async (meetingId: string, roomSlug: string, platform: string, rtmpUrl: string, streamKey: string) => {
+    const data = await giinApi.phaseDCall('/api/streaming', {
+      action: 'start', meetingId, roomSlug, platform, rtmpUrl, streamKey,
+    });
+    return data as { ok: boolean; streaming: boolean; platform: string; egressId: string | null; startedAt: string };
+  },
+  stopStream: async (meetingId: string, roomSlug: string) => {
+    const data = await giinApi.phaseDCall('/api/streaming', {
+      action: 'stop', meetingId, roomSlug,
+    });
+    return data as { ok: boolean; streaming: boolean; stopped: number };
+  },
+  // Phase 3 (A13), backstage green room. get is safe before the SQL
+  // file is run (the route reads the flags as off); set and go-live
+  // answer GREEN_ROOM_NOT_SET_UP until Suku runs
+  // giinmeet_phase3_a13_greenroom.sql once.
+  getGreenRoom: async (meetingId: string) => {
+    const data = await giinApi.phaseDCall('/api/meetings/green-room', {
+      action: 'get', meetingId,
+    });
+    return data as { ok: boolean; enabled: boolean; live: boolean; configured: boolean };
+  },
+  setGreenRoomEnabled: async (meetingId: string, enabled: boolean) => {
+    const data = await giinApi.phaseDCall('/api/meetings/green-room', {
+      action: 'set-enabled', meetingId, enabled,
+    });
+    return data as { ok: boolean; enabled: boolean; live: boolean };
+  },
+  goLiveGreenRoom: async (meetingId: string) => {
+    const data = await giinApi.phaseDCall('/api/meetings/green-room', {
+      action: 'go-live', meetingId,
+    });
+    return data as { ok: boolean; live: boolean; admitted: number; waitingLeft: number; full: boolean; alreadyLive?: boolean };
   },
   checkRegularBypass: async (meetingId: string) => {
     try {
