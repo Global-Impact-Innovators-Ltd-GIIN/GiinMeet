@@ -1570,6 +1570,77 @@ export const giinApi = {
 
   // Phase C1 (28), recordings and notes library. Server-verified,
   // host-or-admitted reads; never throws.
+  // Phase 4 (B3, B6), saved chat and pinned messages. Server-verified,
+  // host-or-admitted reads; pinning is host, co-host, or moderator
+  // only. Never throws, callers show the honest reason instead.
+  getSavedChat: async (meetingId: string) => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
+      const res = await fetch(`/api/meetings/saved-chat?meetingId=${encodeURIComponent(meetingId)}&accessToken=${encodeURIComponent(session.access_token)}`);
+      const data = await res.json().catch(() => ({}));
+      return data || { ok: false, reason: 'BAD_RESPONSE' };
+    } catch (e: any) {
+      return { ok: false, reason: String(e?.message || e) };
+    }
+  },
+
+  saveMeetingChat: async (meetingId: string) => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
+      const res = await fetch('/api/meetings/saved-chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ meetingId, accessToken: session.access_token }),
+      });
+      const data = await res.json().catch(() => ({}));
+      return data || { ok: false, reason: 'BAD_RESPONSE' };
+    } catch (e: any) {
+      return { ok: false, reason: String(e?.message || e) };
+    }
+  },
+
+  getPinnedMessages: async (meetingId: string) => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
+      const res = await fetch(`/api/meetings/pinned-messages?meetingId=${encodeURIComponent(meetingId)}&accessToken=${encodeURIComponent(session.access_token)}`);
+      const data = await res.json().catch(() => ({}));
+      return data || { ok: false, reason: 'BAD_RESPONSE' };
+    } catch (e: any) {
+      return { ok: false, reason: String(e?.message || e) };
+    }
+  },
+
+  pinChatMessage: async (meetingId: string, messageId: string) => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
+      const res = await fetch('/api/meetings/pinned-messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ meetingId, messageId, accessToken: session.access_token }),
+      });
+      const data = await res.json().catch(() => ({}));
+      return data || { ok: false, reason: 'BAD_RESPONSE' };
+    } catch (e: any) {
+      return { ok: false, reason: String(e?.message || e) };
+    }
+  },
+
+  unpinChatMessage: async (meetingId: string, messageId: string) => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
+      const res = await fetch(`/api/meetings/pinned-messages?meetingId=${encodeURIComponent(meetingId)}&messageId=${encodeURIComponent(messageId)}&accessToken=${encodeURIComponent(session.access_token)}`, { method: 'DELETE' });
+      const data = await res.json().catch(() => ({}));
+      return data || { ok: false, reason: 'BAD_RESPONSE' };
+    } catch (e: any) {
+      return { ok: false, reason: String(e?.message || e) };
+    }
+  },
+
   getMeetingNotes: async (meetingId: string) => {
     try {
       const { data: { session } } = await supabase.auth.getSession();
@@ -2582,6 +2653,44 @@ export const giinApi = {
       localStorage.setItem(`giin_chat_messages_${message.thread_id}`, JSON.stringify(localMsgs));
     } catch (e) {
       console.warn('[Supabase Client] Failed to cache the sent message locally:', e);
+    }
+    return data;
+  },
+
+  // Phase 4 (B5), delete one meeting chat message for everyone in
+  // the room. There is no DELETE policy on the messages table (only
+  // authenticated read and insert), so a browser-side delete would
+  // fail under RLS. The server route deletes the row with the
+  // service-role client after verifying the caller is the host, a
+  // co-host or a moderator, then broadcasts the deletion so every
+  // client in the room removes the message at once. Throws with the
+  // server's honest message.
+  deleteChatMessage: async (meetingId: string, messageId: string) => {
+    const { data: { session } } = await supabase.auth.getSession();
+    let participantRowId: string | null = null;
+    try { participantRowId = localStorage.getItem(`giin_participant_row_${meetingId}`); } catch (e) { /* storage unavailable */ }
+    if (!session?.access_token && !participantRowId) {
+      throw new Error('Only the host, a co-host or a moderator can delete chat messages.');
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    let res: Response;
+    try {
+      res = await fetch('/api/meetings/chat', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ meetingId, messageId, accessToken: session?.access_token || undefined, participantRowId: participantRowId || undefined }),
+        signal: controller.signal,
+      });
+    } catch (e: any) {
+      if (e?.name === 'AbortError') throw new Error('The room did not answer in time, check your connection and try again.');
+      throw e;
+    } finally {
+      clearTimeout(timer);
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.error) {
+      throw new Error(data.message || data.error || 'Could not delete the message.');
     }
     return data;
   },

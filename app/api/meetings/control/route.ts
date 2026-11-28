@@ -23,6 +23,10 @@ import { checkRateLimit, isUuid, readJsonBody } from '../../_lib/security';
 //     moderator. See the guard in the remove block below.)
 //   - settings-update: host only. Ending the meeting, locking it, and
 //     transferring the host role stay host-only too (their own routes).
+//   - chat-settings (Phase 4, B5): host, co-host, or moderator. The
+//     two chat toggles only (chat off for participants, slow mode),
+//     broadcast as a settings-update so existing receivers handle
+//     them. Every other setting stays on the host-only path above.
 //   - Admit from the waiting room is NOT here: it is the admit route,
 //     host + co-host only. A moderator cannot admit people.
 //   - remove-participant also deletes the participant row server-side,
@@ -69,7 +73,7 @@ async function broadcastToRoom(admin: any, meetingId: string, event: string, pay
   }
 }
 
-const MODERATOR_ACTIONS = ['mute-all', 'mute-participant', 'disable-video-all', 'remove-participant'];
+const MODERATOR_ACTIONS = ['mute-all', 'mute-participant', 'disable-video-all', 'remove-participant', 'chat-settings'];
 const HOST_ONLY_ACTIONS = ['settings-update'];
 
 export async function POST(req: NextRequest) {
@@ -272,8 +276,19 @@ export async function POST(req: NextRequest) {
       void _s; void _tu; void _tr;
       Object.assign(payload, safeSettings);
     }
+    if (action === 'chat-settings') {
+      if (!settings || typeof settings !== 'object') {
+        return NextResponse.json({ error: 'BAD_REQUEST', message: 'Settings are required.' }, { status: 400 });
+      }
+      // A chat-settings call may only carry the two chat toggles,
+      // never the waiting room, the meeting lock or anything else.
+      if (typeof (settings as Record<string, unknown>).isChatLocked === 'boolean') payload.isChatLocked = (settings as Record<string, unknown>).isChatLocked;
+      if (typeof (settings as Record<string, unknown>).isChatSlowMode === 'boolean') payload.isChatSlowMode = (settings as Record<string, unknown>).isChatSlowMode;
+    }
     try {
-      await broadcastToRoom(admin, meetingId, action, payload);
+      // Chat settings go out as a settings-update, so the receivers
+      // that already handle the chat lock pick them up unchanged.
+      await broadcastToRoom(admin, meetingId, action === 'chat-settings' ? 'settings-update' : action, payload);
     } catch (e: any) {
     if (e instanceof Error && e.message === 'PAYLOAD_TOO_LARGE') {
       return NextResponse.json({ error: 'PAYLOAD_TOO_LARGE', message: 'That request is too large.' }, { status: 413 });

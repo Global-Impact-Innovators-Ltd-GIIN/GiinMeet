@@ -7,13 +7,14 @@ import {
   SendHorizontal, Edit2, ShieldCheck, AlertTriangle, Copy, Check, Settings,
   MoreHorizontal, BarChart3, Volume2, VolumeX, Info, Languages, Sparkles, Sliders, Minimize2, Maximize2, Smile,
   LogOut, UserCheck, User, Keyboard, X, Hand, Paperclip, ListChecks, Plus, Trash2, GripVertical, ExternalLink,
-  ChevronUp, HelpCircle
+  ChevronUp, HelpCircle, Download, Search
 } from 'lucide-react';
 import { ScreenAnnotation } from './ScreenAnnotation';
 import { WorkspacePanel } from './WorkspacePanel';
 import { DeviceSettingsModal } from './DeviceSettingsModal';
 import { getParticipantInitials } from '../utils/getParticipantInitials';
 import { sortHandRaiseQueue, nextLayoutMode, layoutModeHint } from '../utils/phaseB';
+import { downloadSavedChat } from '../utils/savedChat';
 import { startBackgroundFx, type BackgroundFxMode } from '../utils/backgroundFx';
 import { getLocalBrandName } from '../utils/brand';
 import { recordRecentMeeting } from '../utils/recent';
@@ -155,6 +156,18 @@ export interface ChatMessage {
   pending?: boolean;
 }
 
+// Phase 4 (B6), one pinned chat message, shared by the whole room.
+// The sender and text are snapshotted at pin time by the server, so
+// the pinned area still reads correctly if the message row changes.
+export interface PinnedChatMessage {
+  id: string;
+  messageId: string;
+  senderName: string;
+  text: string;
+  pinnedByName: string | null;
+  pinnedAt: string;
+}
+
 // Keep a just-sent (optimistic) message visible until the database row
 // for it shows up, then let the real row replace it, so the same
 // message never appears twice. Used by the chat poll, the post-send
@@ -164,6 +177,12 @@ export const mergeChatWithPending = (dbMessages: ChatMessage[], prev: ChatMessag
   const unmatched = pending.filter(t => !dbMessages.some(d => d.sender === t.sender && d.text === t.text));
   return unmatched.length ? [...dbMessages, ...unmatched] : dbMessages;
 };
+
+// Phase 4 (B5 + B10): slow mode allows one chat message per
+// participant every SLOW_MODE_SECONDS seconds. A file message in the
+// meeting chat is the "📎 name, file:path" text, see renderChatText.
+const SLOW_MODE_SECONDS = 30;
+const FILE_MESSAGE_REGEX = /^📎 (.+), (?:file:)?(\S+)$/;
 
 interface Participant {
   id: string;
@@ -527,6 +546,13 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [isAnnotating, setIsAnnotating] = useState(false);
   const [activePanel, setActivePanel] = useState<'none' | 'chat' | 'participants' | 'workspace' | 'host-settings' | 'polls' | 'filters' | 'soundboard' | 'info' | 'transcript' | 'interview' | 'stream' | 'greenroom'>('none');
+  // Phase 4 (B10), chat center tabs: Chat, Q and A, Files, Polls.
+  // The chat panel and the polls panel share one tab bar, so the
+  // side panel is a single chat center instead of separate places.
+  // Chat and Files render inside the chat panel; Q and A and Polls
+  // switch to the polls panel, which already holds both.
+  const [chatCenterTab, setChatCenterTab] = useState<'chat' | 'qa' | 'files' | 'polls'>('chat');
+  const chatCenterTabRef = useRef(chatCenterTab);
   // Phase 3 (A12), live streaming: the panel owns the form, the room
   // only needs to know whether a stream is live, for the control bar
   // badge and the live indicator.
@@ -633,6 +659,21 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   // Host Meeting Settings States
   const [isWaitingRoomEnabled, setIsWaitingRoomEnabled] = useState(true);
   const [isChatLocked, setIsChatLocked] = useState(false);
+  // Phase 4 (B5), slow mode: when on, each participant can send one
+  // chat message every SLOW_MODE_SECONDS seconds. Host, co-hosts and
+  // moderators are exempt. The setting travels with the chat lock on
+  // the server-verified settings broadcast, so it is broadcast-only
+  // state like the lock, no new column needed.
+  const [isChatSlowMode, setIsChatSlowMode] = useState(false);
+  // Seconds left before this client may send its next message while
+  // slow mode is on. Counts down once a second; 0 means free to send.
+  const [slowModeWait, setSlowModeWait] = useState(0);
+  const lastChatSentAtRef = useRef(0);
+  useEffect(() => {
+    if (slowModeWait <= 0) return;
+    const timer = setTimeout(() => setSlowModeWait(w => Math.max(0, w - 1)), 1000);
+    return () => clearTimeout(timer);
+  }, [slowModeWait]);
   // Superadmin portal flag (system_settings.guests_can_chat): when ON,
   // guests without an account may send chat. Phase 1 (item 5): the
   // default is ON, guests can chat out of the box; the superadmin
@@ -1543,6 +1584,10 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   const [summaryNote, setSummaryNote] = useState<string | null>(null);
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  // Phase 4 (B6), pinned chat messages, shared by the whole room.
+  const [pinnedChat, setPinnedChat] = useState<PinnedChatMessage[]>([]);
+  // Phase 4 (B8), chat search: a word or a link, filters the feed.
+  const [chatSearchQuery, setChatSearchQuery] = useState('');
   const [chatInput, setChatInput] = useState('');
   const [participants, setParticipants] = useState<Participant[]>([]);
 
@@ -3276,6 +3321,12 @@ ${interviewCode}`);
     activePanelRef.current = activePanel;
   });
 
+  // Phase 4 (B10): same mirror for the chat center tab, so the
+  // realtime chat handler knows whether the Chat tab is showing.
+  useEffect(() => {
+    chatCenterTabRef.current = chatCenterTab;
+  });
+
   // On unmount (leaving the room for good), remove our participant row so
   // we do not linger as 'Admitted' forever, AND mark our LiveKit
   // allocation row LEFT so the room's capacity slot is freed. Without the
@@ -3343,6 +3394,7 @@ ${interviewCode}`);
           setActivePanel('none');
         } else {
           setActivePanel('chat');
+          setChatCenterTab('chat');
           setUnreadChatCount(0);
         }
       }
@@ -4773,6 +4825,17 @@ ${interviewCode}`);
 
     loadMessages();
 
+    // Phase 4 (B6): pinned messages are shared server-side, poll them
+    // on the same rhythm as chat so every participant sees the same pins.
+    const loadPins = async () => {
+      try {
+        const res: any = await giinApi.getPinnedMessages(meetingId);
+        if (res?.ok && Array.isArray(res.pins)) setPinnedChat(res.pins);
+      } catch (err) { /* pins are best effort, the next poll retries */ }
+    };
+    loadPins();
+    const pinInterval = setInterval(loadPins, 8000);
+
     // Subscribe to realtime inserts
     const channel = supabase
       .channel(`meeting-chat-${meetingId}`)
@@ -4807,10 +4870,21 @@ ${interviewCode}`);
             // Unread badge: a message from someone else while the chat
             // panel is closed counts as unread. (Your own messages can't
             // reach here with the panel closed, you send from the panel.)
-            if (!isSelf && activePanelRef.current !== 'chat') {
+            if (!isSelf && (activePanelRef.current !== 'chat' || chatCenterTabRef.current !== 'chat')) {
               setUnreadChatCount(c => c + 1);
             }
           }
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'DELETE', schema: 'public', table: 'messages' },
+        (payload: any) => {
+          // Phase 4 (B5): a chat message row was deleted, drop it
+          // here too. The 4 s poll would drop it anyway, this is the
+          // instant path for clients that miss the broadcast.
+          const old = payload.old;
+          if (old && old.id) removeChatMessageLocally(old.id);
         }
       )
       .subscribe();
@@ -4819,6 +4893,7 @@ ${interviewCode}`);
     return () => {
       supabase.removeChannel(channel);
       clearInterval(interval);
+      clearInterval(pinInterval);
     };
   }, [meetingId, currentUser]);
 
@@ -5590,6 +5665,9 @@ ${interviewCode}`);
         if (data.isChatLocked !== undefined) {
           setIsChatLocked(data.isChatLocked);
         }
+        if (data.isChatSlowMode !== undefined) {
+          setIsChatSlowMode(data.isChatSlowMode);
+        }
         if (data.isMeetingLocked !== undefined) {
           setIsMeetingLocked(data.isMeetingLocked);
         }
@@ -5605,6 +5683,14 @@ ${interviewCode}`);
             }
           }
         }
+      })
+      .on('broadcast', { event: 'chat-message-deleted' }, (payload: any) => {
+        // Phase 4 (B5): the server deleted a chat message for the
+        // whole room. Only the server may do this, a broadcast
+        // without the server marker is a forgery attempt, ignore it.
+        const data = payload.payload;
+        if (!data || data.server !== true || !data.messageId) return;
+        removeChatMessageLocally(data.messageId);
       })
       .on('broadcast', { event: 'mute-all' }, (payload: any) => {
         // Fix Round 7 (#3): only the server may mute everyone.
@@ -7313,6 +7399,9 @@ ${interviewCode}`);
       // Phase C2b (2), the shared notes pad is saved to the library
       // when the meeting ends, so it lives on next to the other notes.
       void giinApi.saveNotesToLibrary(meetingId).catch(() => { /* empty pad or setup pending: nothing to save */ });
+      // Phase 4 (B3): freeze the chat with the meeting record, so it
+      // stays readable and downloadable after the meeting ends.
+      if (isAdmin) void giinApi.saveMeetingChat(meetingId).catch(() => { /* a missing table never blocks ending the meeting */ });
       // Phase B (9 + 10), transcript save + AI summary (fire-and-forget).
       void saveTranscriptAndSummary();
     } catch (err: any) {
@@ -7376,15 +7465,134 @@ ${interviewCode}`);
     });
   };
 
+  // Phase 4 (B5): drop one chat message from this client's view and
+  // from its local read cache, so a deleted message never comes back
+  // through the getMessages local merge. Called by the delete
+  // broadcast, the realtime DELETE handler, and the deleter's own
+  // optimistic update. A function declaration, so the realtime
+  // effects defined earlier in this component can call it.
+  function removeChatMessageLocally(messageId: string) {
+    setMessages(prev => prev.filter(m => m.id !== messageId));
+    try {
+      const key = `giin_chat_messages_${meetingId}`;
+      const raw = localStorage.getItem(key);
+      if (raw) {
+        const cached = JSON.parse(raw);
+        if (Array.isArray(cached)) {
+          localStorage.setItem(key, JSON.stringify(cached.filter((c: any) => c.id !== messageId)));
+        }
+      }
+    } catch (e) { /* the cache is best-effort, the database row is gone */ }
+  }
+
+  // Phase 4 (B5): chat toggles go through the moderator-safe
+  // 'chat-settings' control action, so the host, a co-host or a
+  // moderator can switch them. The server broadcasts them as a
+  // settings-update with a server marker, the same shape the
+  // receivers already handle for the chat lock. Other settings keep
+  // the host-only path (broadcastSettingsUpdate).
+  const broadcastChatSettingsUpdate = async (settings: {
+    isChatLocked?: boolean;
+    isChatSlowMode?: boolean;
+  }) => {
+    try {
+      await giinApi.controlMeeting(meetingId, 'chat-settings', { settings });
+    } catch (err: any) {
+      triggerToast(err?.message || t('room.could_not_change_chat_settings'));
+    }
+  };
+
   const handleToggleChatLock = (locked: boolean) => {
     setIsChatLocked(locked);
-    broadcastSettingsUpdate({
-      isWaitingRoomEnabled,
-      isChatLocked: locked,
-      isMeetingLocked,
-      isScreenShareBlockedForGuests,
-      isMuteOnEntryEnabled
-    });
+    broadcastChatSettingsUpdate({ isChatLocked: locked });
+  };
+
+  const handleToggleSlowMode = (enabled: boolean) => {
+    setIsChatSlowMode(enabled);
+    broadcastChatSettingsUpdate({ isChatSlowMode: enabled });
+  };
+
+  // Phase 4 (B5): delete any chat message, for everyone in the room.
+  // Only the host, a co-host or a moderator sees the button, and the
+  // server verifies the role again before it deletes the row.
+  const handleDeleteChatMessage = async (messageId: string | undefined) => {
+    if (!canModerate || !messageId) return;
+    if (!window.confirm(t('room.delete_message_confirm'))) return;
+    removeChatMessageLocally(messageId);
+    try {
+      await giinApi.deleteChatMessage(meetingId, messageId);
+      triggerToast(t('room.message_deleted'));
+    } catch (err: any) {
+      // The message may already be gone, or the delete may have
+      // failed. Reload so the list shows the truth either way.
+      triggerToast(err?.message || t('room.could_not_delete_message'));
+      try {
+        const list = await giinApi.getMessages(meetingId);
+        if (list) {
+          setMessages(prev => mergeChatWithPending(list.map((msg: { id?: string; user_id: string; sender_name: string; text: string; created_at: string }) => ({
+            id: msg.id,
+            sender: msg.sender_name,
+            text: msg.text,
+            time: new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            self: currentUser ? (msg.user_id === currentUser.id) : false
+          })), prev));
+        }
+      } catch (e) { /* the list stays as it is, the next poll retries */ }
+    }
+  };
+
+  // Phase 4 (B10), chat center tabs. One tab bar shared by the chat
+  // panel and the polls panel, so Chat, Q and A, Files and Polls live
+  // in a single side panel. Chat and Files render inside the chat
+  // panel; Q and A and Polls switch to the polls panel, which already
+  // holds both, with the right half selected. The Q and A Hub button
+  // on the control bar keeps working unchanged, it opens the polls
+  // panel with Q and A selected.
+  const openChatCenterTab = (tab: 'chat' | 'qa' | 'files' | 'polls') => {
+    setChatCenterTab(tab);
+    if (tab === 'qa') { setActivePanel('polls'); setIsQAActive(true); }
+    else if (tab === 'polls') { setActivePanel('polls'); setIsQAActive(false); }
+    else {
+      setActivePanel('chat');
+      if (tab === 'chat') setUnreadChatCount(0);
+    }
+  };
+  const renderChatCenterTabs = (active: 'chat' | 'qa' | 'files' | 'polls') => {
+    const fileCount = messages.filter(m => FILE_MESSAGE_REGEX.test(m.text)).length;
+    const openQuestions = qaQuestions.filter(q => !q.answered).length;
+    const tabs: { id: 'chat' | 'qa' | 'files' | 'polls'; label: string; badge?: number }[] = [
+      { id: 'chat', label: t('room.chat') },
+      { id: 'qa', label: t('room.tab_qa'), badge: openQuestions || undefined },
+      { id: 'files', label: t('room.tab_files'), badge: fileCount || undefined },
+      { id: 'polls', label: t('room.tab_polls') },
+    ];
+    return (
+      <>
+        {tabs.map(tab => (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            aria-selected={active === tab.id}
+            onClick={() => openChatCenterTab(tab.id)}
+            style={{
+              flex: 1,
+              minWidth: 0,
+              padding: '0.75rem 0.25rem',
+              background: active === tab.id ? 'rgba(255,255,255,0.05)' : 'none',
+              border: 'none',
+              borderBottom: active === tab.id ? '2px solid var(--color-accent)' : '2px solid transparent',
+              color: active === tab.id ? 'var(--color-accent)' : 'white',
+              cursor: 'pointer',
+              fontWeight: 600,
+              fontSize: '0.8rem'
+            }}
+          >
+            {tab.label}{tab.badge ? ` (${tab.badge})` : ''}
+          </button>
+        ))}
+      </>
+    );
   };
 
   const handleToggleMeetingLock = async (locked: boolean) => {
@@ -8559,11 +8767,50 @@ ${interviewCode}`);
     );
   };
 
+  // Phase 4 (B8): the search filters the feed by sender, word, or
+  // link, and the match count is announced to screen readers.
+  const chatSearchLower = chatSearchQuery.trim().toLowerCase();
+  const visibleChatMessages = chatSearchLower
+    ? messages.filter((m) => m.sender.toLowerCase().includes(chatSearchLower) || m.text.toLowerCase().includes(chatSearchLower))
+    : messages;
+
+  // Phase 4 (B6): pin or unpin one chat message. Only the host, a
+  // co-host, or a moderator sees the button (canModerate); the server
+  // checks the same rule, so a forged call still gets a 403. A
+  // just-sent message has no database row yet, so it cannot be pinned.
+  const isChatMessagePinned = (messageId?: string) => !!messageId && pinnedChat.some((p) => p.messageId === messageId);
+  const handlePinChatMessage = async (m: ChatMessage) => {
+    if (!m.id || m.id.startsWith('local-') || isChatMessagePinned(m.id)) return;
+    const res: any = await giinApi.pinChatMessage(meetingId, m.id);
+    if (res?.ok && res.pin) {
+      setPinnedChat((prev) => (prev.some((p) => p.messageId === m.id) ? prev : [...prev, res.pin]));
+    } else {
+      triggerToast(res?.message || t('room.that_message_could_not_be_pinned'));
+    }
+  };
+  const handleUnpinChatMessage = async (messageId: string) => {
+    const previous = pinnedChat;
+    setPinnedChat((prev) => prev.filter((p) => p.messageId !== messageId));
+    const res: any = await giinApi.unpinChatMessage(meetingId, messageId);
+    if (!res?.ok) {
+      setPinnedChat(previous);
+      triggerToast(res?.message || t('room.that_message_could_not_be_unpinned'));
+    }
+  };
+
+  // Phase 4 (B3): download the whole meeting chat as plain text.
+  // Anyone in the meeting can download what they can already read.
+  const handleDownloadChat = () => {
+    downloadSavedChat(meetingTitle, messages.map((m) => ({ sender: m.sender, text: m.text, time: m.time })));
+    triggerToast(t('room.chat_downloaded'));
+  };
+
   const sendChatMessage = async (e: React.FormEvent) => {
     e.preventDefault();
-    // The host can lock chat for everyone except the host. Enforce it here
-    // as well as in the UI, a disabled input alone is not a lock.
-    if (isChatLocked && !isAdmin) return;
+    // The host can lock chat for everyone except the host, co-hosts
+    // and moderators. Enforce it here as well as in the UI, a
+    // disabled input alone is not a lock.
+    if (isChatLocked && !canModerate) return;
     if (!chatInput.trim()) return;
 
     const senderName = currentUser?.name || currentUser?.email?.split('@')[0] || 'Guest';
@@ -8582,6 +8829,19 @@ ${interviewCode}`);
         triggerToast(err?.message || 'The whisper did not go through.');
       }
       return;
+    }
+    // Phase 4 (B5), slow mode: one message per participant every
+    // SLOW_MODE_SECONDS seconds. Host, co-hosts and moderators are
+    // exempt, and whispers are exempt (they are private, not room
+    // chat). The input stays usable while waiting, the send is
+    // refused with the wait time instead.
+    if (isChatSlowMode && !canModerate) {
+      const sinceLast = Date.now() - lastChatSentAtRef.current;
+      const waitMs = SLOW_MODE_SECONDS * 1000 - sinceLast;
+      if (waitMs > 0) {
+        triggerToast(t('room.slow_mode_wait', { v1: Math.ceil(waitMs / 1000) }));
+        return;
+      }
     }
     // Show the message immediately (optimistic render) so the sender sees
     // it in their own history right away. The temporary copy is swapped
@@ -8605,6 +8865,11 @@ ${interviewCode}`);
         text: text,
         user_id: currentUser?.id
       });
+      // Phase 4 (B5): slow mode starts counting from a sent message.
+      if (isChatSlowMode && !canModerate) {
+        lastChatSentAtRef.current = Date.now();
+        setSlowModeWait(SLOW_MODE_SECONDS);
+      }
 
       const list = await giinApi.getMessages(meetingId);
       if (list) {
@@ -8632,6 +8897,10 @@ ${interviewCode}`);
       triggerToast(err instanceof Error ? err.message : 'Could not send the message, please try again.');
     }
   };
+
+  // Phase 4 (B10): every file shared in the meeting chat, for the
+  // Files tab of the chat center.
+  const fileMessages = messages.filter(m => FILE_MESSAGE_REGEX.test(m.text));
 
   const isDirectCall = isP2PCall && participants.length <= 1 && !isScreenSharing && !Object.keys(peerStates).some(k => peerStates[k].isScreenSharing);
 
@@ -11112,6 +11381,16 @@ ${interviewCode}`);
                 <option value="fr" style={{ color: 'black' }}>French</option>
                 <option value="rw" style={{ color: 'black' }}>Kinyarwanda</option>
               </select>
+              <button
+                type="button"
+                onClick={handleDownloadChat}
+                disabled={messages.length === 0}
+                aria-label={t('room.download_chat')}
+                title={t('room.download_chat')}
+                style={{ background: 'none', border: '1px solid #1E293B', borderRadius: '6px', color: 'white', cursor: messages.length === 0 ? 'not-allowed' : 'pointer', opacity: messages.length === 0 ? 0.45 : 1, display: 'flex', alignItems: 'center', justifyContent: 'center', width: '30px', height: '30px', flexShrink: 0, marginLeft: '0.5rem' }}
+              >
+                <Download size={15} aria-hidden="true" />
+              </button>
               <button 
                 onClick={() => setActivePanel('none')}
                 className="panel-close-btn" aria-label={t('room.close_panel')}
@@ -11119,8 +11398,86 @@ ${interviewCode}`);
                 &times;
               </button>
             </div>
-            
-            {/* Messages Feed */}
+
+            {/* Phase 4 (B10), chat center tabs. */}
+            <div role="tablist" aria-label={t('room.meeting_chat')} style={{ display: 'flex', borderBottom: '1px solid #1E293B', flexShrink: 0 }}>
+              {renderChatCenterTabs(chatCenterTab)}
+            </div>
+
+            {/* Phase 4 (B5), host chat controls, here in the chat center
+                so the host never has to leave the chat to manage it. */}
+            {canModerate && (
+              <div style={{ padding: '0.75rem 1rem', borderBottom: '1px solid #1E293B', display: 'flex', flexDirection: 'column', gap: '0.5rem', flexShrink: 0 }}>
+                <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)' }}>{t('room.host_chat_controls')}</span>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.8rem', color: 'white', cursor: 'pointer' }}>
+                  <input type="checkbox" checked={isChatLocked} onChange={(e) => handleToggleChatLock(e.target.checked)} aria-label={t('room.chat_off_for_participants')} />
+                  {t('room.chat_off_for_participants')}
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.8rem', color: 'white', cursor: 'pointer' }}>
+                  <input type="checkbox" checked={isChatSlowMode} onChange={(e) => handleToggleSlowMode(e.target.checked)} aria-label={t('room.slow_mode')} />
+                  {t('room.slow_mode')}
+                </label>
+                {isChatSlowMode && (
+                  <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{t('room.slow_mode_note')}</span>
+                )}
+              </div>
+            )}
+            {/* Slow mode notice for everyone else in the room. */}
+            {!canModerate && isChatSlowMode && (
+              <div style={{ padding: '0.5rem 1rem', borderBottom: '1px solid #1E293B', fontSize: '0.75rem', color: 'var(--text-muted)', flexShrink: 0 }}>
+                {slowModeWait > 0 ? t('room.slow_mode_wait', { v1: slowModeWait }) : t('room.slow_mode_is_on')}
+              </div>
+            )}
+
+            {chatCenterTab === 'chat' && (<>
+            {/* Phase 4 (B8), search the meeting chat by word or link. */}
+            <div style={{ padding: '0.75rem 1rem 0', flexShrink: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', backgroundColor: '#090D16', border: '1px solid #1E293B', borderRadius: '6px', padding: '0.25rem 0.5rem' }}>
+                <Search size={15} color="var(--text-muted)" aria-hidden="true" style={{ flexShrink: 0 }} />
+                <input
+                  type="search"
+                  value={chatSearchQuery}
+                  onChange={(e) => setChatSearchQuery(e.target.value)}
+                  placeholder={t('room.search_messages_or_links')}
+                  aria-label={t('room.search_chat')}
+                  style={{ flex: '1 1 0', minWidth: 0, background: 'none', border: 'none', outline: 'none', color: 'white', fontSize: '0.85rem', padding: '0.35rem 0' }}
+                />
+                {chatSearchQuery && (
+                  <button type="button" onClick={() => setChatSearchQuery('')} aria-label={t('room.clear_search')} style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', display: 'flex', padding: '0.2rem', flexShrink: 0 }}>
+                    <X size={14} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+              {chatSearchQuery.trim() && (
+                <p role="status" style={{ fontSize: '0.75rem', color: 'var(--text-muted)', margin: '0.4rem 0 0' }}>
+                  {t('room.chat_search_matches', { v1: visibleChatMessages.length, v2: messages.length })}
+                </p>
+              )}
+            </div>
+            {/* Phase 4 (B6), pinned messages stay at the top of chat. */}
+            {pinnedChat.length > 0 && (
+              <div role="region" aria-label={t('room.pinned_messages')} style={{ flexShrink: 0, maxHeight: '180px', overflowY: 'auto', margin: '0.75rem 1rem 0', padding: '0.6rem 0.75rem', border: '1px solid rgba(250, 189, 2, 0.45)', borderRadius: '8px', backgroundColor: 'rgba(250, 189, 2, 0.08)', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                <span style={{ fontSize: '0.7rem', fontWeight: 800, color: '#FBBF24', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+                  <Pin size={12} aria-hidden="true" /> {t('room.pinned_messages')} ({pinnedChat.length})
+                </span>
+                {pinnedChat.map((p) => (
+                  <div key={p.id} style={{ display: 'flex', flexDirection: 'column', gap: '0.15rem' }}>
+                    <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                      {p.senderName}{p.pinnedByName ? ` · ${t('room.pinned_by', { v1: p.pinnedByName })}` : ''}
+                    </span>
+                    <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'flex-start', justifyContent: 'space-between' }}>
+                      <span style={{ fontSize: '0.85rem', color: 'white', lineHeight: 1.35, overflowWrap: 'anywhere' }}>{renderChatText(p.text)}</span>
+                      {canModerate && (
+                        <button type="button" onClick={() => void handleUnpinChatMessage(p.messageId)} aria-label={t('room.unpin_this_message')} style={{ background: 'none', border: 'none', color: '#FBBF24', cursor: 'pointer', fontSize: '0.75rem', fontWeight: 700, flexShrink: 0, padding: '0.1rem 0.25rem' }}>
+                          {t('room.unpin')}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+            {/* Messages Feed, the Chat tab of the chat center (B10). */}
             <div className="scroll-refined" style={{ flex: 1, minHeight: 0, padding: '1rem', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
               {chatTranslationUnavailable && chatLang !== 'original' && (
                 <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', paddingBottom: '0.5rem', borderBottom: '1px solid #1E293B' }}>
@@ -11128,16 +11485,32 @@ ${interviewCode}`);
                   {chatTranslationUnavailable === 'OLLAMA_UNREACHABLE' ? ' The GiinMeet translation server could not be reached.' : ''}
                 </div>
               )}
-              {messages.map((m, idx) => (
-                <div key={idx} style={{
+              {visibleChatMessages.map((m, idx) => (
+                <div key={m.id || `chat-${idx}`} style={{
                   alignSelf: m.self ? 'flex-end' : 'flex-start',
                   maxWidth: '85%',
                   display: 'flex',
                   flexDirection: 'column',
                   alignItems: m.self ? 'flex-end' : 'flex-start'
                 }}>
-                  <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginBottom: '0.15rem' }}>
-                    {m.sender} &bull; {m.time}{m.pending ? ' • Sending…' : ''}
+                  <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginBottom: '0.15rem', display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                    <span>{m.sender} &bull; {m.time}{m.pending ? ' • Sending…' : ''}</span>
+                    {isChatMessagePinned(m.id) && (
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '2px', fontWeight: 800, color: '#FBBF24' }}>
+                        <Pin size={10} aria-hidden="true" /> {t('room.pinned')}
+                      </span>
+                    )}
+                    {canModerate && m.id && !m.pending && !m.id.startsWith('local-') && (
+                      <button
+                        type="button"
+                        onClick={() => void (isChatMessagePinned(m.id) ? handleUnpinChatMessage(m.id as string) : handlePinChatMessage(m))}
+                        aria-label={isChatMessagePinned(m.id) ? t('room.unpin_this_message') : t('room.pin_this_message')}
+                        aria-pressed={isChatMessagePinned(m.id)}
+                        style={{ background: 'none', border: 'none', color: '#FBBF24', cursor: 'pointer', fontSize: '0.7rem', fontWeight: 700, padding: '0.1rem 0.25rem', display: 'inline-flex', alignItems: 'center', gap: '2px' }}
+                      >
+                        <Pin size={10} aria-hidden="true" /> {isChatMessagePinned(m.id) ? t('room.unpin') : t('room.pin')}
+                      </button>
+                    )}
                   </span>
                   <div style={{
                     padding: '0.6rem 0.85rem',
@@ -11152,8 +11525,24 @@ ${interviewCode}`);
                     ? <TranslatedChatText messageId={m.id} text={m.text} lang={chatLang} meetingId={meetingId} onUnavailable={(reason) => setChatTranslationUnavailable(reason)} />
                     : renderChatText(m.text)}
                   </div>
+                  {/* Phase 4 (B5): the host, a co-host or a moderator can delete any message, for everyone. */}
+                  {canModerate && m.id && !m.pending && (
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteChatMessage(m.id)}
+                      aria-label={t('room.delete_message')}
+                      style={{ background: 'none', border: 'none', color: '#F87171', fontSize: '0.7rem', fontWeight: 600, cursor: 'pointer', padding: '0.15rem 0', alignSelf: m.self ? 'flex-end' : 'flex-start' }}
+                    >
+                      {t('room.delete_message')}
+                    </button>
+                  )}
                 </div>
               ))}
+              {chatSearchQuery.trim() && visibleChatMessages.length === 0 && (
+                <p role="status" style={{ fontSize: '0.85rem', color: 'var(--text-muted)', textAlign: 'center', margin: '1rem 0' }}>
+                  {t('room.no_messages_match_that_search')}
+                </p>
+              )}
               {/* Phase C2b (10), private whispers: only you and the other person see these. */}
               {whispers.length > 0 && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', borderTop: '1px solid #1E293B', paddingTop: '0.75rem' }}>
@@ -11186,14 +11575,35 @@ ${interviewCode}`);
                 </div>
               )}
             </div>
+            </>)}
+            {/* Files tab of the chat center (B10): every file shared in the meeting chat, in one list. */}
+            {chatCenterTab === 'files' && (
+              <div className="scroll-refined" style={{ flex: 1, minHeight: 0, padding: '1rem', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)' }}>{t('room.shared_files')} ({fileMessages.length})</span>
+                {fileMessages.length === 0 ? (
+                  <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>{t('room.no_files_shared_yet')}</span>
+                ) : fileMessages.map((m, idx) => (
+                  <div key={m.id || idx} style={{ display: 'flex', flexDirection: 'column', gap: '0.15rem', padding: '0.6rem 0.85rem', borderRadius: '8px', backgroundColor: '#1E293B' }}>
+                    <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                      {m.sender} &bull; {m.time}
+                    </span>
+                    <div style={{ fontSize: '0.85rem', color: 'white', lineHeight: 1.3 }}>{renderChatText(m.text)}</div>
+                    {canModerate && m.id && !m.pending && (
+                      <button type="button" onClick={() => handleDeleteChatMessage(m.id)} aria-label={t('room.delete_message')} style={{ alignSelf: 'flex-start', background: 'none', border: 'none', color: '#F87171', fontSize: '0.75rem', fontWeight: 600, cursor: 'pointer', padding: '0.25rem 0' }}>{t('room.delete_message')}</button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
 
-            {/* Chat Input */}
+            {/* Chat Input, Chat tab only (B10). */}
+            {chatCenterTab === 'chat' && (
             <form onSubmit={sendChatMessage} className="meeting-chat-form" style={{ padding: '0.75rem', borderTop: '1px solid #1E293B', display: 'flex', gap: '0.5rem', flexShrink: 0, minHeight: 0, alignItems: 'center' }}>
               {/* Phase C2b (10), whisper to one person instead of everyone. */}
               <select
                 value={whisperRecipient}
                 onChange={(e) => setWhisperRecipient(e.target.value)}
-                disabled={(!canSendChat || (isChatLocked && !isAdmin))}
+                disabled={(!canSendChat || (isChatLocked && !canModerate))}
                 aria-label={t('room.send_to_everyone_or_whisper')}
                 title={t('room.send_to_everyone_or_whisper_2')}
                 style={{ height: '34px', fontSize: '0.75rem', backgroundColor: '#1E293B', color: 'white', border: '1px solid #1E293B', borderRadius: '4px', cursor: 'pointer', maxWidth: '104px', flexShrink: 0 }}
@@ -11224,27 +11634,27 @@ ${interviewCode}`);
               </label>
               <input 
                 type="text" 
-                placeholder={isChatLocked && !isAdmin ? "Chat is disabled by the host." : !canSendChat ? "Sign in to send messages, guests can read chat" : whisperRecipient !== 'everyone' ? t('room.whisper_privately_to', { v1: (participants.find(p => (p.userId || p.id) === whisperRecipient)?.name) || 'that person' }) : "Send message to everyone..."} 
+                placeholder={slowModeWait > 0 && isChatSlowMode && !canModerate ? t('room.slow_mode_wait', { v1: slowModeWait }) : isChatLocked && !canModerate ? "Chat is disabled by the host." : !canSendChat ? "Sign in to send messages, guests can read chat" : whisperRecipient !== 'everyone' ? t('room.whisper_privately_to', { v1: (participants.find(p => (p.userId || p.id) === whisperRecipient)?.name) || 'that person' }) : "Send message to everyone..."} 
                 value={chatInput}
                 onChange={(e) => setChatInput(e.target.value)}
-                disabled={(!canSendChat || (isChatLocked && !isAdmin))}
+                disabled={(!canSendChat || (isChatLocked && !canModerate))}
                 style={{
                   flex: '1 1 0',
                   minWidth: 0,
                   padding: '0.5rem 0.75rem',
                   borderRadius: '4px',
-                  backgroundColor: (!canSendChat || (isChatLocked && !isAdmin)) ? '#1E293B' : '#090D16',
+                  backgroundColor: (!canSendChat || (isChatLocked && !canModerate)) ? '#1E293B' : '#090D16',
                   border: '1px solid #1E293B',
                   color: 'white',
                   fontSize: '0.85rem',
-                  cursor: (!canSendChat || (isChatLocked && !isAdmin)) ? 'not-allowed' : 'text'
+                  cursor: (!canSendChat || (isChatLocked && !canModerate)) ? 'not-allowed' : 'text'
                 }}
               />
               <button 
                 type="submit" 
-                disabled={(!canSendChat || (isChatLocked && !isAdmin))}
+                disabled={(!canSendChat || (isChatLocked && !canModerate))}
                 style={{
-                  background: (!canSendChat || (isChatLocked && !isAdmin)) ? '#475569' : 'var(--color-primary)',
+                  background: (!canSendChat || (isChatLocked && !canModerate)) ? '#475569' : 'var(--color-primary)',
                   border: 'none',
                   borderRadius: '4px',
                   width: '34px',
@@ -11253,16 +11663,17 @@ ${interviewCode}`);
                   alignItems: 'center',
                   justifyContent: 'center',
                   color: 'white',
-                  cursor: (!canSendChat || (isChatLocked && !isAdmin)) ? 'not-allowed' : 'pointer',
-                  opacity: (!canSendChat || (isChatLocked && !isAdmin)) ? 0.6 : 1,
+                  cursor: (!canSendChat || (isChatLocked && !canModerate)) ? 'not-allowed' : 'pointer',
+                  opacity: (!canSendChat || (isChatLocked && !canModerate)) ? 0.6 : 1,
                   flexShrink: 0
                 }}
               >
                 <SendHorizontal size={16} />
               </button>
               {/* Phase C2b (9), hold to record a voice note. */}
-              <VoiceNoteButton meetingId={meetingId} disabled={(!canSendChat || (isChatLocked && !isAdmin))} onSent={(note) => setVoiceNotes(prev => [...prev, note])} />
+              <VoiceNoteButton meetingId={meetingId} disabled={(!canSendChat || (isChatLocked && !canModerate))} onSent={(note) => setVoiceNotes(prev => [...prev, note])} />
             </form>
+            )}
           </div>
         )}
 
@@ -12287,7 +12698,7 @@ ${interviewCode}`);
         )}
         {activePanel === 'polls' && (
           <div className="meeting-side-panel" style={{
-            width: '300px',
+            width: '320px',
             borderLeft: '1px solid #1E293B',
             backgroundColor: 'rgba(11, 15, 25, 0.95)',
             display: 'flex',
@@ -12296,37 +12707,17 @@ ${interviewCode}`);
             animation: 'slide-in 0.2s ease',
             zIndex: 5
           }}>
-            {/* Tab Selector */}
-            <div style={{ display: 'flex', borderBottom: '1px solid #1E293B' }}>
-              <button 
-                onClick={() => setIsQAActive(false)}
-                style={{
-                  flex: 1,
-                  padding: '1rem',
-                  background: !isQAActive ? 'rgba(255,255,255,0.05)' : 'none',
-                  border: 'none',
-                  color: !isQAActive ? 'var(--color-accent)' : 'white',
-                  cursor: 'pointer',
-                  fontWeight: 600,
-                  fontSize: '0.85rem'
-                }}
+            {/* Phase 4 (B10), chat center tabs: the same tab bar as the chat panel, with Q and A or Polls selected. */}
+            <div style={{ display: 'flex', alignItems: 'center', borderBottom: '1px solid #1E293B', flexShrink: 0 }}>
+              <div role="tablist" aria-label={t('room.meeting_chat')} style={{ display: 'flex', flex: 1, minWidth: 0 }}>
+                {renderChatCenterTabs(isQAActive ? 'qa' : 'polls')}
+              </div>
+              <button
+                onClick={() => setActivePanel('none')}
+                className="panel-close-btn" aria-label={t('room.close_panel')}
+                style={{ flexShrink: 0 }}
               >
-                {t('room.polls')}
-              </button>
-              <button 
-                onClick={() => setIsQAActive(true)}
-                style={{
-                  flex: 1,
-                  padding: '1rem',
-                  background: isQAActive ? 'rgba(255,255,255,0.05)' : 'none',
-                  border: 'none',
-                  color: isQAActive ? 'var(--color-accent)' : 'white',
-                  cursor: 'pointer',
-                  fontWeight: 600,
-                  fontSize: '0.85rem'
-                }}
-              >
-                {t('room.q_a_hub')}
+                &times;
               </button>
             </div>
 
@@ -14085,6 +14476,7 @@ ${interviewCode}`);
                 setActivePanel('none');
               } else {
                 setActivePanel('chat');
+                setChatCenterTab('chat');
                 setUnreadChatCount(0);
               }
             }}

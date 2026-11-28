@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { StickyNote, Film, Trash2, Plus } from 'lucide-react';
+import { StickyNote, Film, Trash2, Plus, Download } from 'lucide-react';
 import { giinApi } from '../supabaseClient';
+import { downloadSavedChat } from '../utils/savedChat';
 import { t } from '../i18n';
 
 // Phase C1 (28), notes and files inside one meeting's Record panel.
@@ -22,6 +23,10 @@ export const MeetingRecordExtras: React.FC<Props> = ({ meetingId }) => {
   const [note, setNote] = useState<string | null>(null);
   const [newNote, setNewNote] = useState('');
   const [addingNote, setAddingNote] = useState(false);
+  // Phase 4 (B3), the saved chat for this meeting, viewable after it ends.
+  const [savedChat, setSavedChat] = useState<any | null>(null);
+  const [savedChatNote, setSavedChatNote] = useState<string | null>(null);
+  const [savingChat, setSavingChat] = useState(false);
   const [showFileForm, setShowFileForm] = useState(false);
   const [fileName, setFileName] = useState('');
   const [fileMinutes, setFileMinutes] = useState('');
@@ -33,14 +38,17 @@ export const MeetingRecordExtras: React.FC<Props> = ({ meetingId }) => {
     let cancelled = false;
     (async () => {
       setLoading(true);
-      const [n, f]: any[] = await Promise.all([
+      const [n, f, s]: any[] = await Promise.all([
         giinApi.getMeetingNotes(meetingId),
         giinApi.getMeetingFiles(meetingId),
+        giinApi.getSavedChat(meetingId),
       ]);
       if (cancelled) return;
       setLoading(false);
       if (n?.ok) setNotes(n.notes || []);
       if (f?.ok) setFiles(f.files || []);
+      if (s?.ok) setSavedChat(s);
+      else if (s?.reason === 'NOT_CONFIGURED') setSavedChatNote(t('room.saved_chat_needs_setup'));
       if (!n?.ok && !f?.ok) {
         setNote(
           n?.reason === 'NOT_CONFIGURED' || f?.reason === 'NOT_CONFIGURED'
@@ -71,6 +79,32 @@ export const MeetingRecordExtras: React.FC<Props> = ({ meetingId }) => {
     const result: any = await giinApi.deleteMeetingNote(meetingId, id);
     if (result?.ok) setNotes((prev) => prev.filter((n) => n.id !== id));
     else setNote(t('record.that_note_could_not_be'));
+  };
+
+  // Phase 4 (B3): freeze the chat with the meeting record. Only the
+  // host can save (the server enforces it); everyone who can read the
+  // record can download the chat once it is there.
+  const savedChatMessages: any[] = savedChat
+    ? ((savedChat.saved?.messages?.length ? savedChat.saved.messages : savedChat.messages) || [])
+    : [];
+  const handleSaveChat = async () => {
+    setSavingChat(true);
+    const result: any = await giinApi.saveMeetingChat(meetingId);
+    setSavingChat(false);
+    if (result?.ok) {
+      setSavedChatNote(t('room.chat_saved_with_the_meeting'));
+      const fresh: any = await giinApi.getSavedChat(meetingId);
+      if (fresh?.ok) setSavedChat(fresh);
+    } else {
+      setSavedChatNote(result?.message || t('room.saved_chat_needs_setup'));
+    }
+  };
+  const handleDownloadSavedChat = () => {
+    downloadSavedChat('', savedChatMessages.map((m: any) => ({
+      sender: m.senderName || m.sender_name || 'Participant',
+      text: m.text || '',
+      time: m.createdAt ? new Date(m.createdAt).toLocaleString() : (m.time || ''),
+    })));
   };
 
   const handleAddFile = async () => {
@@ -166,6 +200,55 @@ export const MeetingRecordExtras: React.FC<Props> = ({ meetingId }) => {
               {addingNote ? 'Adding…' : 'Add note'}
             </button>
           </div>
+        </div>
+      </div>
+
+      <div>
+        <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)' }}>{t('record.saved_chat')}</span>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginTop: '0.5rem' }}>
+          {savedChatNote && <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0 }}>{savedChatNote}</p>}
+          {!savedChat && !savedChatNote && (
+            <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0 }}>{t('room.no_saved_chat_messages_yet')}</p>
+          )}
+          {savedChat && (
+            <>
+              <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0 }}>
+                {t('room.message_count', { v1: savedChatMessages.length })}
+                {savedChat.saved?.savedAt ? ` · ${new Date(savedChat.saved.savedAt).toLocaleString()}` : ''}
+              </p>
+              {savedChatMessages.length > 0 && (
+                <div className="scroll-refined" style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', maxHeight: '220px', overflowY: 'auto', border: '1px solid var(--border-color)', borderRadius: '8px', padding: '0.6rem 0.75rem' }}>
+                  {savedChatMessages.map((m: any, i: number) => (
+                    <div key={m.id || `saved-${i}`} style={{ fontSize: '0.8rem', lineHeight: 1.45 }}>
+                      <span style={{ fontWeight: 700 }}>{m.senderName || m.sender_name || 'Participant'}</span>
+                      <span style={{ color: 'var(--text-muted)' }}> · {m.createdAt ? new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}</span>
+                      <span style={{ display: 'block', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{m.text}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="premium-btn premium-btn-secondary"
+                  style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem' }}
+                  disabled={savedChatMessages.length === 0}
+                  onClick={handleDownloadSavedChat}
+                >
+                  <Download size={13} /> {t('room.download_chat')}
+                </button>
+                <button
+                  type="button"
+                  className="premium-btn premium-btn-secondary"
+                  style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem' }}
+                  disabled={savingChat}
+                  onClick={() => void handleSaveChat()}
+                >
+                  {savingChat ? 'Saving…' : t('room.save_chat_now')}
+                </button>
+              </div>
+            </>
+          )}
         </div>
       </div>
 
