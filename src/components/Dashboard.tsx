@@ -7,6 +7,7 @@ import SchedulingAssistant from './SchedulingAssistant';
 import MeetingInsights from './MeetingInsights';
 import ActionItemsPanel from './ActionItemsPanel';
 import { MeetingRecordExtras } from './MeetingRecordExtras';
+import { MeetingRecap } from './MeetingRecap';
 import { ShortLinkBox } from './ShortLinkBox';
 import { CertificatesPanel } from './CertificatesPanel';
 import { NotesExport } from './NotesExport';
@@ -49,7 +50,7 @@ interface DashboardProps {
   onNavigate: (view: string) => void;
   onStartMeeting: (title?: string, dmThreadId?: string, isVideo?: boolean, existingMeetingId?: string, requireWaitingRoom?: boolean, passcode?: string | null) => void;
   meetingHistory: Meeting[];
-  onAddMeeting: (meeting: { title: string; time: string; duration: string; requireWaitingRoom?: boolean; passcode?: string | null; linkExpiry?: { mode: string; expiresAt: string | null }; reminder?: { enabled: boolean; minutesBefore: number }; series?: { id: string; rule: string; count: number }; teamId?: string; teamName?: string; e2eeEnabled?: boolean; organisationId?: string | null }) => Promise<Meeting | null>;
+  onAddMeeting: (meeting: { title: string; time: string; duration: string; requireWaitingRoom?: boolean; passcode?: string | null; linkExpiry?: { mode: string; expiresAt: string | null }; reminder?: { enabled: boolean; minutesBefore: number }; series?: { id: string; rule: string; count: number }; teamId?: string; teamName?: string; e2eeEnabled?: boolean; organisationId?: string | null; welcomeMessage?: string | null }) => Promise<Meeting | null>;
   onCancelMeeting?: (meetingId: string, title: string) => void;
   // Delete from history (soft delete, owner only, completed/expired only).
   onDeleteMeeting?: (meetingId: string, title: string) => void;
@@ -93,6 +94,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
   // and the organisation whose brand the meeting carries.
   const [scheduleE2ee, setScheduleE2ee] = useState(false);
   const [scheduleOrganisationId, setScheduleOrganisationId] = useState('');
+  // Phase 6 (D5), per-meeting welcome message, shown first in the
+  // waiting room. 500 characters, plain text.
+  const [scheduleWelcomeMessage, setScheduleWelcomeMessage] = useState('');
+  // The message as saved, for the edit box in the success modal.
+  const [savedWelcomeMessage, setSavedWelcomeMessage] = useState('');
+  const [welcomeSaveState, setWelcomeSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [myOrganisations, setMyOrganisations] = useState<{ id: string; name: string; slug: string }[]>([]);
   useEffect(() => {
     let cancelled = false;
@@ -412,6 +419,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
   // Phase B (9 + 10), meeting record: saved transcript + AI summary,
   // fetched from the server routes (host or admitted participant only).
   const [recordMeetingId, setRecordMeetingId] = useState<string | null>(null);
+  // Phase 6 (D1 + D8), meeting recap panel for one meeting.
+  const [recapMeetingId, setRecapMeetingId] = useState<string | null>(null);
   const [meetingRecords, setMeetingRecords] = useState<Record<string, { transcript: any; summary: any; loading: boolean; note: string | null }>>({});
   const loadMeetingRecord = async (id: string) => {
     setMeetingRecords(prev => ({ ...prev, [id]: { transcript: prev[id]?.transcript || null, summary: prev[id]?.summary || null, loading: true, note: null } }));
@@ -657,6 +666,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
         passcode,
         e2eeEnabled: scheduleE2ee,
         organisationId: scheduleOrganisationId || null,
+        welcomeMessage: scheduleWelcomeMessage.trim() || null,
         linkExpiry: { mode: scheduleLinkExpiry, expiresAt: computeLinkExpiry(scheduleLinkExpiry, t.toISOString()) },
         reminder: { enabled: scheduleReminderEnabled, minutesBefore: scheduleReminderMinutes },
         series: seriesId ? { id: seriesId, rule: scheduleRecurrence, count: occurrences } : undefined
@@ -678,6 +688,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
       setSchedulePasscode('');
       setScheduleE2ee(false);
       setScheduleOrganisationId('');
+      setSavedWelcomeMessage(scheduleWelcomeMessage.trim());
+      setScheduleWelcomeMessage('');
+      setWelcomeSaveState('idle');
       setScheduleRecurrence('none');
       setScheduleRecurrenceCount(4);
       setShowScheduleModal(false);
@@ -1321,6 +1334,15 @@ export const Dashboard: React.FC<DashboardProps> = ({
                         {t('dash.record')}
                       </button>
                       <button
+                        onClick={() => setRecapMeetingId(recapMeetingId === meeting.id ? null : meeting.id)}
+                        className="premium-btn premium-btn-secondary"
+                        style={{ padding: '0.4rem 0.75rem', fontSize: '0.8rem', borderRadius: '4px' }}
+                        title={t('dash.recap_recording_transcript_attendance')}
+                        aria-expanded={recapMeetingId === meeting.id}
+                      >
+                        {t('dash.recap')}
+                      </button>
+                      <button
                         onClick={() => onDeleteMeeting?.(meeting.id, meeting.title)}
                         className="premium-btn premium-btn-secondary"
                         style={{ padding: '0.4rem 0.75rem', fontSize: '0.8rem', borderRadius: '4px', color: '#EF4444', display: 'flex', alignItems: 'center', gap: '4px' }}
@@ -1465,6 +1487,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       </div>
                     );
                   })()}
+                </div>
+              )}
+              {recapMeetingId === meeting.id && (
+                <div style={{ padding: '1rem', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)', backgroundColor: 'var(--bg-card)' }}>
+                  <h4 style={{ fontSize: '0.9rem', fontWeight: 700, margin: '0 0 0.5rem' }}>Meeting recap, {meeting.title}</h4>
+                  <MeetingRecap meetingId={meeting.id} meetingTitle={meeting.title} />
                 </div>
               )}
               </React.Fragment>
@@ -1862,6 +1890,23 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 {!schedulePasscodeEnabled && (
                   <span style={{ display: 'block', fontSize: '0.75rem', color: '#F59E0B', marginTop: '0.4rem' }}>{t('dash.turn_the_passcode_on_above')}</span>
                 )}
+              </div>
+
+              <div>
+                <label htmlFor="schedule-welcome-message" style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.5rem', color: 'var(--text-main)' }}>{t('dash.welcome_message')}</label>
+                <textarea
+                  id="schedule-welcome-message"
+                  className="premium-input"
+                  value={scheduleWelcomeMessage}
+                  onChange={(e) => setScheduleWelcomeMessage(e.target.value.slice(0, 500))}
+                  maxLength={500}
+                  rows={3}
+                  placeholder={t('dash.welcome_message_placeholder')}
+                  style={{ width: '100%', resize: 'vertical', padding: '0.6rem 0.75rem', lineHeight: 1.5 }}
+                />
+                <span style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.4rem' }}>
+                  {t('dash.welcome_message_hint')} ({scheduleWelcomeMessage.length}/500)
+                </span>
               </div>
 
               {myOrganisations.length > 0 && (
@@ -2263,6 +2308,47 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     {scheduledMeetingDetails.passcode || 'No passcode'}
                   </div>
                 </div>
+              </div>
+            </div>
+
+            {/* Phase 6 (D5), change the welcome message after scheduling.
+                Guests see it first in the waiting room. */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+              <label htmlFor="scheduled-welcome-message" style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-muted)' }}>{t('dash.welcome_message')}</label>
+              <textarea
+                id="scheduled-welcome-message"
+                className="premium-input"
+                value={savedWelcomeMessage}
+                onChange={(e) => { setSavedWelcomeMessage(e.target.value.slice(0, 500)); setWelcomeSaveState('idle'); }}
+                maxLength={500}
+                rows={2}
+                placeholder={t('dash.welcome_message_placeholder')}
+                style={{ width: '100%', resize: 'vertical', padding: '0.6rem 0.75rem', lineHeight: 1.5, fontSize: '0.85rem' }}
+              />
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                <button
+                  type="button"
+                  className="premium-btn premium-btn-secondary"
+                  disabled={welcomeSaveState === 'saving'}
+                  style={{ padding: '0.45rem 0.9rem', fontSize: '0.8rem' }}
+                  onClick={async () => {
+                    setWelcomeSaveState('saving');
+                    try {
+                      await giinApi.setMeetingWelcomeMessage(scheduledMeetingDetails.id, savedWelcomeMessage);
+                      setWelcomeSaveState('saved');
+                    } catch (e: any) {
+                      setWelcomeSaveState('error');
+                    }
+                  }}
+                >
+                  {welcomeSaveState === 'saving' ? 'Saving…' : 'Save welcome message'}
+                </button>
+                {welcomeSaveState === 'saved' && (
+                  <span style={{ fontSize: '0.8rem', color: '#10B981', fontWeight: 600 }}>Saved. Guests will see it in the waiting room.</span>
+                )}
+                {welcomeSaveState === 'error' && (
+                  <span style={{ fontSize: '0.8rem', color: '#EF4444', fontWeight: 600 }}>Could not save. Run giinmeet_phase6_d5_welcome.sql first, then try again.</span>
+                )}
               </div>
             </div>
 

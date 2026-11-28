@@ -102,6 +102,22 @@ export const TIER_CAN_USE_DEVELOPER_API: Record<PlanTier, boolean> = {
 export const canUseDeveloperApi = (tier: PlanTier): boolean =>
   TIER_CAN_USE_DEVELOPER_API[tier];
 
+/** Phase 6 (D4), custom branding per organisation is a PAID feature,
+ *  Pro and up, never Free. Same gate pattern as the Developer API:
+ *  the organisations server route enforces it, the Organisations
+ *  panel lock only hides the forms. A Free host can still see the
+ *  organisations they belong to and their members, they just cannot
+ *  create an organisation or change a brand. */
+export const TIER_CAN_USE_CUSTOM_BRANDING: Record<PlanTier, boolean> = {
+  free: false,
+  pro: true,
+  enterprise: true,
+};
+
+/** Can this tier put its own logo and colours on meeting pages? */
+export const canUseCustomBranding = (tier: PlanTier): boolean =>
+  TIER_CAN_USE_CUSTOM_BRANDING[tier];
+
 /** Participant limit for a host profile row. */
 export const tierLimitForProfile = (profile: { is_premium?: boolean | null; plan_tier?: string | null } | null | undefined): number =>
   TIER_LIMITS[tierForProfile(profile)];

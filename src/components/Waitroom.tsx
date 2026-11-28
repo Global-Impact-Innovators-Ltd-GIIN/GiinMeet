@@ -74,6 +74,7 @@ export const Waitroom: React.FC<WaitroomProps> = ({
   const [preview, setPreview] = useState<{
     title: string; time: string | null; status: string | null;
     agenda: { id: string; text: string; startTime?: string; endTime?: string; durationMinutes?: number }[];
+    welcomeMessage?: string | null;
     e2eeEnabled: boolean; requireWaitingRoom: boolean;
     brand: { name: string; logoUrl: string | null; accent: string | null; slogan: string | null } | null;
     greenRoom?: { enabled: boolean; live: boolean; configured: boolean };
@@ -597,6 +598,11 @@ export const Waitroom: React.FC<WaitroomProps> = ({
             {meetingDetails?.title || preview?.title || 'Active Video Call'}
           </h2>
           <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>ID: {meetingId.slice(0, 8)}...</span>
+          {preview?.welcomeMessage && (
+            <p style={{ fontSize: '0.95rem', lineHeight: 1.55, color: 'var(--text-main)', margin: '0.75rem 0 0', padding: '0.75rem 1rem', borderRadius: '8px', borderLeft: `3px solid ${displayAccent || 'var(--color-accent)'}`, backgroundColor: 'var(--bg-app)', textAlign: 'left' }}>
+              {preview.welcomeMessage}
+            </p>
+          )}
           {isWhiteLabel && (
             <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '0.35rem' }}>{t('wait.powered_by_giinmeet')}</div>
           )}

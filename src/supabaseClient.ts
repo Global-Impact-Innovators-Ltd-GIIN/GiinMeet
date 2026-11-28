@@ -244,6 +244,19 @@ export async function probeOrganisationSupport(): Promise<boolean> {
   return organisationSupportedCache;
 }
 
+// Phase 6 (D5), same probe for the meetings.welcome_message column.
+let welcomeMessageSupportedCache: boolean | null = null;
+export async function probeWelcomeMessageSupport(): Promise<boolean> {
+  if (welcomeMessageSupportedCache !== null) return welcomeMessageSupportedCache;
+  try {
+    const { error } = await supabase.from('meetings').select('welcome_message').limit(1);
+    welcomeMessageSupportedCache = !error;
+  } catch (e) {
+    welcomeMessageSupportedCache = false;
+  }
+  return welcomeMessageSupportedCache;
+}
+
 // ---- System settings (Superadmin portal) ---------------------------
 // Public read of the system_settings table (giinmeet_superadmin.sql).
 // Every field falls back to the built-in default when the table or
@@ -928,7 +941,7 @@ export const giinApi = {
   // best-effort here (it is retried when the meeting is joined); if it
   // fails, a clear warning is logged and the video call will surface the
   // missing room instead of silently dropping to a peer-to-peer call.
-  createMeeting: async (meeting: { user_id: string; title: string; time: string; duration: string; status: string; host: string; require_waiting_room?: boolean; passcode?: string | null; link_expiry_mode?: string; link_expires_at?: string | null; reminder_enabled?: boolean; reminder_minutes_before?: number; series_id?: string; recurrence_rule?: string; recurrence_count?: number; team_id?: string | null; e2ee_enabled?: boolean; organisation_id?: string | null }) => {
+  createMeeting: async (meeting: { user_id: string; title: string; time: string; duration: string; status: string; host: string; require_waiting_room?: boolean; passcode?: string | null; link_expiry_mode?: string; link_expires_at?: string | null; reminder_enabled?: boolean; reminder_minutes_before?: number; series_id?: string; recurrence_rule?: string; recurrence_count?: number; team_id?: string | null; e2ee_enabled?: boolean; organisation_id?: string | null; welcome_message?: string | null }) => {
     // Generate UUID on the client side to avoid race conditions and mismatches
     const meetingId = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
       ? crypto.randomUUID()
@@ -1043,6 +1056,22 @@ export const giinApi = {
         payload.organisation_id = organisationId;
       } else {
         throw new Error(PHASED_NOT_SET_UP_MESSAGE);
+      }
+    }
+
+    // Phase 6 (D5), per-meeting welcome message (same probe pattern):
+    // the message rides in the spread, so strip it and re-add only
+    // when the column exists. Until giinmeet_phase6_d5_welcome.sql
+    // runs, the message is kept in localStorage so the dashboard can
+    // still show what the host typed.
+    delete payload.welcome_message;
+    const welcomeMessage = (meeting as any).welcome_message as string | undefined;
+    if (welcomeMessage) {
+      const trimmed = welcomeMessage.trim().slice(0, 500);
+      if (await probeWelcomeMessageSupport()) {
+        payload.welcome_message = trimmed;
+      } else {
+        try { localStorage.setItem(`giin_welcome_${meetingId}`, trimmed); } catch (e) {}
       }
     }
 
@@ -1857,6 +1886,85 @@ export const giinApi = {
     }
   },
 
+  // Phase 6 (D1 + D8), meeting recap and plain minutes. All calls go
+  // through the server routes, which verify the caller server-side
+  // (host or admitted participant for reads; host only for sends and
+  // generation). Never throws, callers show the honest reason instead.
+  getMeetingRecap: async (meetingId: string) => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
+      const res = await fetch(`/api/meetings/recap?meetingId=${encodeURIComponent(meetingId)}&accessToken=${encodeURIComponent(session.access_token)}`);
+      const data = await res.json().catch(() => ({}));
+      return data || { ok: false, reason: 'BAD_RESPONSE' };
+    } catch (e: any) {
+      return { ok: false, reason: String(e?.message || e) };
+    }
+  },
+
+  sendMeetingRecap: async (meetingId: string, extraEmails?: string[]) => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
+      const res = await fetch('/api/meetings/recap', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ meetingId, accessToken: session.access_token, extraEmails: extraEmails || [] }),
+      });
+      const data = await res.json().catch(() => ({}));
+      return data || { ok: false, reason: 'BAD_RESPONSE' };
+    } catch (e: any) {
+      return { ok: false, reason: String(e?.message || e) };
+    }
+  },
+
+  getMeetingMinutes: async (meetingId: string) => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
+      const res = await fetch(`/api/meetings/minutes?meetingId=${encodeURIComponent(meetingId)}&accessToken=${encodeURIComponent(session.access_token)}`);
+      const data = await res.json().catch(() => ({}));
+      return data || { ok: false, reason: 'BAD_RESPONSE' };
+    } catch (e: any) {
+      return { ok: false, reason: String(e?.message || e) };
+    }
+  },
+
+  generateMeetingMinutes: async (meetingId: string) => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
+      const res = await fetch('/api/meetings/minutes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ meetingId, accessToken: session.access_token }),
+      });
+      const data = await res.json().catch(() => ({}));
+      return data || { ok: false, reason: 'BAD_RESPONSE' };
+    } catch (e: any) {
+      return { ok: false, reason: String(e?.message || e) };
+    }
+  },
+
+  // Phase 6 (D1), save the questions asked in the meeting with the
+  // record, so the recap can list them. Host only, server-verified.
+  // Never throws: the end-of-meeting caller is fire-and-forget.
+  saveQaQuestions: async (meetingId: string, questions: { id: string; text: string; author: string; upvotes: number; answered: boolean; createdAt: number }[]) => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
+      const res = await fetch('/api/meetings/qa', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ meetingId, accessToken: session.access_token, questions }),
+      });
+      const data = await res.json().catch(() => ({}));
+      return data || { ok: false, reason: 'BAD_RESPONSE' };
+    } catch (e: any) {
+      return { ok: false, reason: String(e?.message || e) };
+    }
+  },
+
   // Transfer the host role, server-verified (Fix Round 6 / Phase 6).
   // POST /api/meetings/transfer-host checks the caller is the current
   // host and the new host is a signed-in participant in the meeting.
@@ -2327,10 +2435,27 @@ export const giinApi = {
     return data as {
       ok: boolean; title: string; time: string | null; status: string | null;
       agenda: { id: string; text: string; startTime?: string; endTime?: string; durationMinutes?: number }[];
+      welcomeMessage: string | null;
       e2eeEnabled: boolean; requireWaitingRoom: boolean;
       brand: { name: string; logoUrl: string | null; accent: string | null; slogan: string | null } | null;
       greenRoom?: { enabled: boolean; live: boolean; configured: boolean };
     };
+  },
+  // Phase 6 (D5), per-meeting welcome message: the host sets it
+  // when scheduling, or changes it afterwards; the waiting-room
+  // preview reads it back for guests. The server route enforces
+  // host or co-host only for writes.
+  getMeetingWelcomeMessage: async (meetingId: string) => {
+    const data = await giinApi.phaseDCall('/api/meetings/waiting-room', {
+      action: 'get-welcome', meetingId,
+    });
+    return ((data as any).welcomeMessage || '') as string;
+  },
+  setMeetingWelcomeMessage: async (meetingId: string, message: string) => {
+    const data = await giinApi.phaseDCall('/api/meetings/waiting-room', {
+      action: 'set-welcome', meetingId, message: message.trim().slice(0, 500),
+    });
+    return ((data as any).welcomeMessage || '') as string;
   },
   knockWaitingRoom: async (meetingId: string, participantRowId: string, message: string) => {
     const res = await fetch('/api/meetings/waiting-room', {

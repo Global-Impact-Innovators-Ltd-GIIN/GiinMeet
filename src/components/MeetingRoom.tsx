@@ -1423,6 +1423,16 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   // leaderboard without a separate broadcast.
   const [newPollIsQuiz, setNewPollIsQuiz] = useState(false);
   const [newPollCorrectOption, setNewPollCorrectOption] = useState<number | null>(null);
+  // Phase 6 (D3), quiz timer: the host picks how long each question
+  // stays open (30, 60, 90 or 120 seconds, 60 by default). The limit
+  // travels on the poll itself (launchedAt + closesAt), so every
+  // client counts down the same clock and nobody needs the host's
+  // screen to see the time left.
+  const [newPollTimeLimit, setNewPollTimeLimit] = useState(60);
+  const [quizNowMs, setQuizNowMs] = useState(() => Date.now());
+  // Poll ids the host already auto-closed at time-up, so the
+  // close broadcast goes out exactly once per quiz.
+  const quizAutoClosedRef = useRef<Set<string>>(new Set());
   // Phase C2b state. Each feature owns its server route (see
   // app/api/meetings/*); this room only holds what the UI needs.
   // Organisation badges (11), keyed by user id and participant row id.
@@ -1434,6 +1444,15 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   const [whispers, setWhispers] = useState<any[]>([]);
   const [whisperRecipient, setWhisperRecipient] = useState<string>('everyone');
   const [voiceNotes, setVoiceNotes] = useState<any[]>([]);
+  // Phase 6 (D3), quiz countdown clock: ticks once a second while
+  // any quiz is still open, and stops when none is, so the room does
+  // not re-render every second for the whole meeting.
+  useEffect(() => {
+    if (!polls.some((p: any) => p.isQuiz && !p.isClosed && p.closesAt)) return;
+    const id = window.setInterval(() => setQuizNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [polls]);
+
   // Server-run polls (8): anonymous polls live on the server, named
   // polls keep the Phase 1 broadcast flow.
   const [serverPolls, setServerPolls] = useState<any[]>([]);
@@ -1577,6 +1596,10 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   const [captionsUnavailable, setCaptionsUnavailable] = useState<string | null>(null);
   const transcriptsRef = useRef<{ name: string; text: string; time: string; at?: string }[]>([]);
   useEffect(() => { transcriptsRef.current = transcripts; }, [transcripts]);
+  // Phase 6 (D1): a ref mirror of the Q and A list, so the
+  // end-of-meeting save reads the latest questions.
+  const qaQuestionsRef = useRef<{ id: string; text: string; author: string; upvotes: number; upvotedBy: string[]; createdAt: number; answered: boolean }[]>([]);
+  useEffect(() => { qaQuestionsRef.current = qaQuestions; }, [qaQuestions]);
   // Phase B (10): AI summary state (generation + stored result).
   const [summaryStatus, setSummaryStatus] = useState<'idle' | 'loading' | 'done' | 'unavailable'>('idle');
   const [summaryDecisions, setSummaryDecisions] = useState<string[]>([]);
@@ -7371,6 +7394,15 @@ ${interviewCode}`);
         console.warn('[GiinMeet] Transcript was not saved:', saved.reason || saved.message || 'unknown');
         return;
       }
+      // Phase 6 (D8): plain minutes from the saved transcript, no AI.
+      // Fire-and-forget like the summary above, and independent of it:
+      // minutes are built even when no AI key is configured.
+      try {
+        const minutes: any = await giinApi.generateMeetingMinutes(meetingId);
+        if (minutes && minutes.ok === false) {
+          console.warn('[GiinMeet] Minutes were not generated:', minutes.reason || minutes.message || 'unknown');
+        }
+      } catch (e) { /* best-effort: the meeting is already ended */ }
       const summary: any = await giinApi.generateMeetingSummary(meetingId);
       if (summary && summary.ok === false) {
         console.warn('[GiinMeet] Summary was not generated:', summary.reason || summary.message || 'unknown');
@@ -7412,6 +7444,9 @@ ${interviewCode}`);
       // Phase 4 (B3): freeze the chat with the meeting record, so it
       // stays readable and downloadable after the meeting ends.
       if (isAdmin) void giinApi.saveMeetingChat(meetingId).catch(() => { /* a missing table never blocks ending the meeting */ });
+      // Phase 6 (D1): save the questions asked with the meeting record,
+      // so the recap can list them after the meeting ends.
+      if (isAdmin) void giinApi.saveQaQuestions(meetingId, qaQuestionsRef.current).catch(() => { /* a missing table never blocks ending the meeting */ });
       // Phase B (9 + 10), transcript save + AI summary (fire-and-forget).
       void saveTranscriptAndSummary();
       // Phase 5 (C8): the same lines go to the interview record, so
@@ -8516,6 +8551,9 @@ ${interviewCode}`);
       return;
     }
 
+    // Phase 6 (D3), quiz timer: the clock starts at launch, so the
+    // question stays open for exactly the chosen time on every screen.
+    const launchedAt = Date.now();
     const newPoll = {
       id: 'poll-' + Math.random().toString(36).substring(2, 9),
       question: newPollQuestion,
@@ -8527,7 +8565,10 @@ ${interviewCode}`);
       // the poll is closed.
       isQuiz: newPollIsQuiz,
       correctOption: newPollIsQuiz ? correctIndex : null,
-      isClosed: false
+      isClosed: false,
+      timeLimitSeconds: newPollIsQuiz ? newPollTimeLimit : null,
+      launchedAt: newPollIsQuiz ? launchedAt : null,
+      closesAt: newPollIsQuiz ? launchedAt + newPollTimeLimit * 1000 : null
     };
 
     setPolls(prev => [...prev, newPoll]);
@@ -8535,6 +8576,7 @@ ${interviewCode}`);
     setNewPollOptions(['', '']);
     setNewPollIsQuiz(false);
     setNewPollCorrectOption(null);
+    setNewPollTimeLimit(60);
 
     if (sigChannelRef.current) {
       sigChannelRef.current.send({
@@ -8596,6 +8638,21 @@ ${interviewCode}`);
     }
   };
 
+  // Phase 6 (D3): when a quiz timer runs out, the host closes it
+  // for everyone with one broadcast. Every other client treats the
+  // timed-out quiz as closed for voting and results, so a missed
+  // broadcast never leaves a question open forever.
+  useEffect(() => {
+    for (const p of polls) {
+      if (!p?.isQuiz || p.isClosed || !p.closesAt) continue;
+      if (quizNowMs < p.closesAt) continue;
+      if (isAdmin && !quizAutoClosedRef.current.has(p.id)) {
+        quizAutoClosedRef.current.add(p.id);
+        handleClosePoll(p.id);
+      }
+    }
+  }, [polls, quizNowMs, isAdmin]);
+
   // Phase C2b (8): vote and close for server-run (anonymous) polls.
   // The server returns totals only, never who voted.
   const handleVoteServerPoll = async (pollId: string, optionIndex: number) => {
@@ -8618,19 +8675,52 @@ ${interviewCode}`);
   // Phase 1, quiz leaderboard, derived from the votes: a voter scores 1
   // point while their CURRENT vote is the correct answer (changing a vote
   // away from the right answer loses the point, exactly like the totals).
+  // Phase 6 (D3) replaced the winners-only list with quizAnswerRows
+  // below (every voter, right or wrong) plus running totals.
   const participantNameForKey = (key: string): string => {
     if (key === myKey) return currentUser?.name || 'You';
     const found = participants.find((p: any) => (p.userId || p.id) === key);
     return found?.name || 'Guest';
   };
 
-  const quizScores = (poll: any): { voterId: string; name: string; points: number }[] => {
+  // Phase 6 (D3), quiz timer and live scoreboard.
+  // Seconds left on an open quiz (0 once time is up, null when the
+  // poll has no timer, for example a quiz launched before this build).
+  const quizSecondsLeft = (poll: any, nowMs: number): number | null => {
+    if (!poll?.isQuiz || !poll.closesAt) return null;
+    return Math.max(0, Math.ceil((poll.closesAt - nowMs) / 1000));
+  };
+  const quizIsTimedOut = (poll: any, nowMs: number): boolean => {
+    const left = quizSecondsLeft(poll, nowMs);
+    return left !== null && left <= 0 && !poll.isClosed;
+  };
+  // Every voter on one quiz, right or wrong, in name order. The
+  // scoreboard shows who answered, not just who got it right.
+  const quizAnswerRows = (poll: any): { voterId: string; name: string; correct: boolean }[] => {
     if (!poll?.isQuiz || poll.correctOption === null || poll.correctOption === undefined) return [];
     const votedBy: { [voterId: string]: number } = poll.votedBy || {};
     const rows = Object.entries(votedBy)
-      .filter(([, idx]) => idx === poll.correctOption)
-      .map(([voterId]) => ({ voterId, name: participantNameForKey(voterId), points: 1 }));
+      .map(([voterId, idx]) => ({ voterId, name: participantNameForKey(voterId), correct: idx === poll.correctOption }));
     rows.sort((a, b) => a.name.localeCompare(b.name));
+    return rows;
+  };
+  // Running totals across every closed quiz in this meeting, most
+  // points first. A correct answer is 1 point, so the class can see
+  // who is ahead across the whole lesson, not just one question.
+  const quizRunningTotals = (allPolls: any[]): { voterId: string; name: string; points: number; answered: number }[] => {
+    const byVoter = new Map<string, { points: number; answered: number }>();
+    for (const p of allPolls) {
+      if (!p?.isQuiz || p.correctOption === null || p.correctOption === undefined) continue;
+      const votedBy: { [voterId: string]: number } = p.votedBy || {};
+      for (const [voterId, idx] of Object.entries(votedBy)) {
+        const cur = byVoter.get(voterId) || { points: 0, answered: 0 };
+        cur.answered += 1;
+        if (idx === p.correctOption) cur.points += 1;
+        byVoter.set(voterId, cur);
+      }
+    }
+    const rows = [...byVoter.entries()].map(([voterId, v]) => ({ voterId, name: participantNameForKey(voterId), points: v.points, answered: v.answered }));
+    rows.sort((a, b) => b.points - a.points || b.answered - a.answered || a.name.localeCompare(b.name));
     return rows;
   };
 
@@ -12797,6 +12887,22 @@ ${interviewCode}`);
                     {newPollIsQuiz && newPollCorrectOption === null && (
                       <span style={{ fontSize: '0.75rem', color: '#F59E0B' }}>{t('room.pick_the_correct_answer_above')}</span>
                     )}
+                    {newPollIsQuiz && (
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.8rem', color: 'white' }}>
+                        <span style={{ whiteSpace: 'nowrap' }}>{t('room.quiz_time_limit')}</span>
+                        <select
+                          value={newPollTimeLimit}
+                          onChange={(e) => setNewPollTimeLimit(parseInt(e.target.value, 10) || 60)}
+                          aria-label={t('room.quiz_time_limit')}
+                          className="premium-input"
+                          style={{ height: '32px', fontSize: '0.8rem', flex: 1, minWidth: 0 }}
+                        >
+                          {[30, 60, 90, 120].map((secs) => (
+                            <option key={secs} value={secs}>{secs} seconds</option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
                     {/* Phase C2b (8), anonymous polls run on the server. */}
                     <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.8rem', color: 'white', cursor: 'pointer' }}>
                       <input
@@ -12833,8 +12939,15 @@ ${interviewCode}`);
                       // Phase 1, a closed poll shows its results to everyone,
                       // even those who never voted. The correct answer of a
                       // quiz is only revealed once the poll is closed.
-                      const showResults = hasVoted || p.isClosed;
-                      const scores = p.isQuiz && p.isClosed ? quizScores(p) : [];
+                      // Phase 6 (D3), a quiz whose timer ran out counts as
+                      // closed here too, even before the host's broadcast
+                      // lands, so voting stops on time on every screen.
+                      const quizTimedOut = quizIsTimedOut(p, quizNowMs);
+                      const quizClosed = p.isClosed || quizTimedOut;
+                      const showResults = hasVoted || quizClosed;
+                      const quizSeconds = p.isQuiz ? quizSecondsLeft(p, quizNowMs) : null;
+                      const quizAnswered = p.isQuiz ? Object.keys(p.votedBy || {}) : [];
+                      const quizRoomSize = participants.length > 0 ? participants.length : quizAnswered.length;
 
                       return (
                         <div key={p.id} style={{ padding: '1rem', borderRadius: '8px', border: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
@@ -12843,17 +12956,46 @@ ${interviewCode}`);
                             {p.isQuiz && (
                               <span style={{ fontSize: '0.65rem', fontWeight: 700, color: '#F59E0B', border: '1px solid #F59E0B', borderRadius: '4px', padding: '0.1rem 0.35rem', whiteSpace: 'nowrap' }}>QUIZ</span>
                             )}
+                            {p.isQuiz && quizTimedOut && !p.isClosed && (
+                              <span style={{ fontSize: '0.65rem', fontWeight: 700, color: '#F59E0B', border: '1px solid #F59E0B', borderRadius: '4px', padding: '0.1rem 0.35rem', whiteSpace: 'nowrap' }}>{t('room.quiz_time_up')}</span>
+                            )}
                             {p.isClosed && (
                               <span style={{ fontSize: '0.65rem', fontWeight: 700, color: 'var(--text-muted)', border: '1px solid var(--border-color)', borderRadius: '4px', padding: '0.1rem 0.35rem', whiteSpace: 'nowrap' }}>CLOSED</span>
                             )}
                           </div>
+
+                          {/* Phase 6 (D3), quiz countdown and live answered list. */}
+                          {p.isQuiz && !quizClosed && quizSeconds !== null && (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
+                              <span role="timer" aria-label={t('room.quiz_seconds_left', { v1: quizSeconds })} style={{ fontSize: '0.85rem', fontWeight: 700, color: quizSeconds <= 10 ? '#F59E0B' : 'white' }}>
+                                {t('room.quiz_seconds_left', { v1: quizSeconds })}
+                              </span>
+                              <div style={{ width: '100%', height: '6px', backgroundColor: 'rgba(255,255,255,0.05)', borderRadius: '3px', overflow: 'hidden' }} aria-hidden="true">
+                                <div style={{ width: `${p.timeLimitSeconds ? Math.round((quizSeconds / p.timeLimitSeconds) * 100) : 0}%`, height: '100%', backgroundColor: quizSeconds <= 10 ? '#F59E0B' : 'var(--color-accent)', borderRadius: '3px', transition: 'width 1s linear' }} />
+                              </div>
+                            </div>
+                          )}
+                          {p.isQuiz && !quizClosed && (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                              <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)' }}>
+                                {t('room.quiz_answered_so_far', { v1: quizAnswered.length, v2: quizRoomSize })}
+                              </span>
+                              {quizAnswered.length > 0 ? (
+                                <span style={{ fontSize: '0.8rem', color: 'white' }}>
+                                  {t('room.quiz_who_answered')}: {quizAnswered.map((k: string) => participantNameForKey(k)).join(', ')}
+                                </span>
+                              ) : (
+                                <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{t('room.quiz_no_answers_yet')}</span>
+                              )}
+                            </div>
+                          )}
 
                           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
                             {p.options.map((opt: string, idx: number) => {
                               const voteCount = p.votes[idx] || 0;
                               const percent = totalVotes > 0 ? Math.round((voteCount / totalVotes) * 100) : 0;
                               const isMyVote = userVotes[p.id] === idx;
-                              const isCorrectAnswer = p.isQuiz && p.isClosed && idx === p.correctOption;
+                              const isCorrectAnswer = p.isQuiz && quizClosed && idx === p.correctOption;
 
                               if (showResults) {
                                 return (
@@ -12883,18 +13025,29 @@ ${interviewCode}`);
                               }
                             })}
                           </div>
-                          {p.isQuiz && p.isClosed && (
+                          {p.isQuiz && quizClosed && (
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', borderTop: '1px solid var(--border-color)', paddingTop: '0.6rem' }}>
-                              <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)' }}>LEADERBOARD</span>
-                              {scores.length === 0 ? (
+                              <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)' }}>{t('room.quiz_scoreboard')}</span>
+                              {quizAnswerRows(p).length === 0 ? (
                                 <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{t('room.no_one_got_it_right')}</span>
                               ) : (
-                                scores.map((s) => (
-                                  <div key={s.voterId} className="flex-between" style={{ fontSize: '0.8rem' }}>
-                                    <span style={{ color: 'white' }}>🏆 {s.name}</span>
-                                    <span style={{ color: '#10B981', fontWeight: 700 }}>{s.points} pt{s.points === 1 ? '' : 's'}</span>
+                                quizAnswerRows(p).map((row) => (
+                                  <div key={row.voterId} className="flex-between" style={{ fontSize: '0.8rem' }}>
+                                    <span style={{ color: 'white' }}>{row.correct ? '🏆 ' : ''}{row.name}</span>
+                                    <span style={{ color: row.correct ? '#10B981' : 'var(--text-muted)', fontWeight: 700 }}>{row.correct ? t('room.quiz_correct') : t('room.quiz_wrong')}</span>
                                   </div>
                                 ))
+                              )}
+                              {quizRunningTotals(polls.filter((q: any) => q.isQuiz && (q.isClosed || quizIsTimedOut(q, quizNowMs)))).length > 0 && (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', borderTop: '1px solid var(--border-color)', paddingTop: '0.5rem', marginTop: '0.25rem' }}>
+                                  <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)' }}>{t('room.quiz_total_points')}</span>
+                                  {quizRunningTotals(polls.filter((q: any) => q.isQuiz && (q.isClosed || quizIsTimedOut(q, quizNowMs)))).map((row, i) => (
+                                    <div key={row.voterId} className="flex-between" style={{ fontSize: '0.8rem' }}>
+                                      <span style={{ color: 'white' }}>{i + 1}. {row.name} <span style={{ color: 'var(--text-muted)' }}>({row.answered} answered)</span></span>
+                                      <span style={{ color: '#10B981', fontWeight: 700 }}>{row.points} pt{row.points === 1 ? '' : 's'}</span>
+                                    </div>
+                                  ))}
+                                </div>
                               )}
                             </div>
                           )}

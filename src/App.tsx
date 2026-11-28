@@ -2005,7 +2005,7 @@ function App() {
     }));
   };
 
-  const handleAddMeeting = async (meet: { title: string; time: string; duration: string; requireWaitingRoom?: boolean; passcode?: string | null; linkExpiry?: { mode: string; expiresAt: string | null }; reminder?: { enabled: boolean; minutesBefore: number }; series?: { id: string; rule: string; count: number }; teamId?: string; teamName?: string; e2eeEnabled?: boolean; organisationId?: string | null }) => {
+  const handleAddMeeting = async (meet: { title: string; time: string; duration: string; requireWaitingRoom?: boolean; passcode?: string | null; linkExpiry?: { mode: string; expiresAt: string | null }; reminder?: { enabled: boolean; minutesBefore: number }; series?: { id: string; rule: string; count: number }; teamId?: string; teamName?: string; e2eeEnabled?: boolean; organisationId?: string | null; welcomeMessage?: string | null }) => {
     if (!user || !user.id) {
       window.alert(t('app.sign_in_to_schedule_a'));
       return null;
@@ -2062,6 +2062,11 @@ function App() {
       }
       if (meet.organisationId) {
         newDbMeet.organisation_id = meet.organisationId;
+      }
+      // Phase 6 (D5), the per-meeting welcome message travels the
+      // same way; createMeeting probe-gates the column.
+      if (meet.welcomeMessage) {
+        newDbMeet.welcome_message = meet.welcomeMessage;
       }
       // Phase 1, the recurring-series link travels the same way.
       if (meet.series) {

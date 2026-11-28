@@ -29,7 +29,8 @@ import {
   isUuid,
   jsonWithSecurity,
   readJsonBody,
-} from '../_lib/security';
+ } from '../_lib/security';
+import { canUseCustomBranding, tierForProfile } from '../../../src/utils/tiers';
 
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/;
 const HEX_RE = /^#[0-9a-fA-F]{6}$/;
@@ -44,6 +45,29 @@ function brandFields(row: any) {
     accentHover: row.accent_hover || null,
     slogan: row.slogan || null,
   };
+}
+
+// Phase 6 (D4), custom branding is a PAID feature, Pro and up,
+// never Free. The tier is read from the profile that pays: the
+// caller for create, the organisation owner for update-brand. The
+// panel lock is display only; this check is the real enforcement.
+const BRANDING_PAID_MESSAGE =
+  'Custom branding is a Pro feature. Upgrade to Pro to put your own logo and colours on meeting pages.';
+
+async function tierForUserId(admin: any, userId: string) {
+  try {
+    const { data } = await admin
+      .from('profiles')
+      .select('is_premium, plan_tier')
+      .eq('id', userId)
+      .maybeSingle();
+    return tierForProfile({
+      is_premium: (data as any)?.is_premium,
+      plan_tier: (data as any)?.plan_tier ?? null,
+    });
+  } catch {
+    return 'free' as const;
+  }
 }
 
 async function callerRole(
@@ -102,6 +126,9 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === 'create') {
+      if (!canUseCustomBranding(await tierForUserId(admin, user.id))) {
+        return errorWithSecurity('FORBIDDEN', BRANDING_PAID_MESSAGE, 403);
+      }
       const name = cleanText(body.name, 120);
       const slug = typeof body.slug === 'string' ? body.slug.trim().toLowerCase() : '';
       if (!name) {
@@ -177,6 +204,16 @@ export async function POST(req: NextRequest) {
     if (action === 'update-brand') {
       if (role !== 'owner' && role !== 'admin') {
         return errorWithSecurity('FORBIDDEN', 'Only the organisation admin can change its brand.', 403);
+      }
+      // The organisation owner pays: a Free owner cannot brand,
+      // even when an admin on a paid plan does the editing.
+      const { data: ownerRow } = await admin
+        .from('organisations')
+        .select('owner_id')
+        .eq('id', orgId)
+        .maybeSingle();
+      if (!canUseCustomBranding(await tierForUserId(admin, (ownerRow as any)?.owner_id || user.id))) {
+        return errorWithSecurity('FORBIDDEN', BRANDING_PAID_MESSAGE, 403);
       }
       const patch: Record<string, unknown> = {};
       const name = cleanText(body.name, 120);

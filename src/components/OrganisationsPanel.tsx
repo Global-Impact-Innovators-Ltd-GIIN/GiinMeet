@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Building2, Plus, AlertCircle } from 'lucide-react';
 import { giinApi, PHASED_NOT_SET_UP_MESSAGE } from '../supabaseClient';
+import { canUseCustomBranding, type PlanTier } from '../utils/tiers';
 import { t } from '../i18n';
 
 // Phase D (47), Organisations panel: create an organisation and set
@@ -19,7 +20,12 @@ type Org = {
   role: string;
 };
 
-export const OrganisationsPanel: React.FC = () => {
+export const OrganisationsPanel: React.FC<{ planTier?: PlanTier; onUpgrade?: () => void }> = ({ planTier = 'free', onUpgrade }) => {
+  // Phase 6 (D4), custom branding is a paid feature, Pro and up,
+  // never Free. Same lock pattern as the Developer panel: Free can
+  // look at their organisations and members, but cannot create one
+  // or change a brand. The server route enforces this too.
+  const canBrand = canUseCustomBranding(planTier);
   const [orgs, setOrgs] = useState<Org[]>([]);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<{ kind: 'error' | 'ok'; text: string } | null>(null);
@@ -51,6 +57,10 @@ export const OrganisationsPanel: React.FC = () => {
   useEffect(() => { void load(); }, [load]);
 
   const createOrg = async () => {
+    if (!canBrand) {
+      setNotice({ kind: 'error', text: t('org.custom_branding_is_a_pro_feature') });
+      return;
+    }
     if (!newName.trim() || !newSlug.trim()) {
       setNotice({ kind: 'error', text: t('org.give_the_organisation_a_name') });
       return;
@@ -115,6 +125,10 @@ export const OrganisationsPanel: React.FC = () => {
   };
 
   const saveBrand = async (org: Org) => {
+    if (!canBrand) {
+      setNotice({ kind: 'error', text: t('org.custom_branding_is_a_pro_feature') });
+      return;
+    }
     setBusy(true);
     setNotice(null);
     try {
@@ -142,6 +156,12 @@ export const OrganisationsPanel: React.FC = () => {
       <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', margin: '0 0 1rem' }}>
         {t('org.your_clients_see_their_own')}
       </p>
+      {!canBrand && (
+        <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'flex-start', flexWrap: 'wrap', fontSize: '0.85rem', padding: '0.75rem 1rem', borderRadius: '8px', backgroundColor: 'rgba(245,158,11,0.08)', border: '1px solid rgba(245,158,11,0.4)', color: 'var(--text-main)', margin: '0 0 1rem' }}>
+          <span style={{ flex: '1 1 220px' }}>{t('org.branding_locked_on_free')}</span>
+          <button type="button" className="premium-btn premium-btn-primary" style={{ padding: '0.45rem 0.9rem', fontSize: '0.8rem' }} onClick={() => onUpgrade?.()}>{t('dev.see_plans')}</button>
+        </div>
+      )}
       {notice && (
         <p style={{ fontSize: '0.85rem', margin: '0 0 0.75rem', color: notice.kind === 'error' ? '#FCA5A5' : '#6EE7B7', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
           {notice.kind === 'error' && <AlertCircle size={15} />} {notice.text}
@@ -175,7 +195,7 @@ export const OrganisationsPanel: React.FC = () => {
                         </div>
                       </div>
                       {canEdit && !editing && (
-                        <button type="button" className="premium-btn premium-btn-secondary" style={{ padding: '0.4rem 0.9rem', fontSize: '0.8rem' }} disabled={busy} onClick={() => startEditing(org)}>
+                        <button type="button" className="premium-btn premium-btn-secondary" style={{ padding: '0.4rem 0.9rem', fontSize: '0.8rem' }} disabled={busy || !canBrand} title={canBrand ? undefined : t('org.custom_branding_is_a_pro_feature')} onClick={() => startEditing(org)}>
                           {t('org.edit_brand')}
                         </button>
                       )}
@@ -280,7 +300,7 @@ export const OrganisationsPanel: React.FC = () => {
                 placeholder={t('org.short_name_e_g_kigali')}
                 style={{ height: '44px', flex: '1 1 160px' }}
               />
-              <button type="button" className="premium-btn premium-btn-primary" disabled={busy} onClick={() => void createOrg()} style={{ padding: '0.5rem 1rem', fontSize: '0.85rem' }}>
+              <button type="button" className="premium-btn premium-btn-primary" disabled={busy || !canBrand} title={canBrand ? undefined : t('org.custom_branding_is_a_pro_feature')} onClick={() => void createOrg()} style={{ padding: '0.5rem 1rem', fontSize: '0.85rem' }}>
                 {busy ? 'Creating…' : 'Create'}
               </button>
             </div>

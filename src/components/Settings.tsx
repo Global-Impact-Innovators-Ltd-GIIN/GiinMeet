@@ -1720,7 +1720,7 @@ export const Settings: React.FC<SettingsProps> = ({
         {activeCategory === 'organisations' && (
           <div>
             <PanelHeader icon={Building2} title={t('set.organisations')} subtitle="White-label brands and members." />
-            <OrganisationsPanel />
+            <OrganisationsPanel planTier={planTier} onUpgrade={() => onNavigate?.('billing')} />
           </div>
         )}
         {activeCategory === 'developer' && (

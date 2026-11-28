@@ -152,6 +152,19 @@ export async function POST(req: NextRequest) {
           }
         } catch { /* no workspace brand */ }
       }
+      // Phase 6 (D5), per-meeting welcome message. A separate
+      // best-effort read: selecting the column in the main query
+      // would fail the whole preview when the SQL file has not been
+      // run yet, and a missing setup means "no welcome message".
+      let welcomeMessage: string | null = null;
+      try {
+        const { data: wm, error: wmError } = await admin
+          .from('meetings')
+          .select('welcome_message')
+          .eq('id', meetingId)
+          .maybeSingle();
+        if (!wmError && wm) welcomeMessage = (wm as any).welcome_message || null;
+      } catch { /* no welcome message */ }
       // Phase 3 (A13), green room flags for the lobby view. A
       // separate best-effort read: selecting the columns in the main
       // query would fail the whole preview when the SQL file has not
@@ -177,6 +190,7 @@ export async function POST(req: NextRequest) {
         time: (meeting as any).time || null,
         status: (meeting as any).status || null,
         agenda: Array.isArray((meeting as any).agenda_items) ? (meeting as any).agenda_items : [],
+        welcomeMessage,
         e2eeEnabled: !!(meeting as any).e2ee_enabled,
         requireWaitingRoom: (meeting as any).require_waiting_room !== false,
         brand,
@@ -248,6 +262,44 @@ export async function POST(req: NextRequest) {
 
     if (!(await isHostOrCoHost(admin, meeting as any, user.id))) {
       return errorWithSecurity('FORBIDDEN', 'Only the host or a co-host can manage the waiting room.', 403);
+    }
+
+    // ---- get-welcome / set-welcome: the host reads or changes the
+    // per-meeting welcome message (Phase 6, D5). Plain text, capped
+    // at 500 characters. A missing column answers NOT_CONFIGURED
+    // until Suku runs giinmeet_phase6_d5_welcome.sql once.
+    if (action === 'get-welcome') {
+      try {
+        const { data: wm, error: wmError } = await admin
+          .from('meetings')
+          .select('welcome_message')
+          .eq('id', meetingId)
+          .maybeSingle();
+        if (wmError) throw wmError;
+        return jsonWithSecurity({ ok: true, welcomeMessage: (wm as any)?.welcome_message || null });
+      } catch {
+        return jsonWithSecurity({
+          ok: false,
+          reason: 'NOT_CONFIGURED',
+          message: 'Welcome messages need the Phase 6 database setup first (run giinmeet_phase6_d5_welcome.sql).',
+        });
+      }
+    }
+
+    if (action === 'set-welcome') {
+      const message = cleanText(body.message, 500);
+      const { error } = await admin
+        .from('meetings')
+        .update({ welcome_message: message || null })
+        .eq('id', meetingId);
+      if (error) {
+        return jsonWithSecurity({
+          ok: false,
+          reason: 'NOT_CONFIGURED',
+          message: 'Welcome messages need the Phase 6 database setup first (run giinmeet_phase6_d5_welcome.sql).',
+        });
+      }
+      return jsonWithSecurity({ ok: true, welcomeMessage: message || null });
     }
 
     // ---- message: host writes one line to a waiting guest. ----
