@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, type ReactNode } from 'react';
 import { 
   Home, MessageSquare, Users, Settings as SettingsIcon, HelpCircle, 
   CreditCard, Bell, LogOut, Sun, Moon, CheckCircle2, ChevronDown, User, Shield, Wallet, Banknote,
@@ -44,6 +44,7 @@ import { completeCallLocal, completeLatestDialing, loadCallHistory, markCallAnsw
 import { loadAndApplySharedBrand } from './utils/brand';
 import { encryptMessage, decryptMessage } from './services/e2ee';
 import { tierForProfile, type PlanTier } from './utils/tiers';
+import { shouldNotifyForThread } from './utils/chatSettings';
 
 
 interface Meeting {
@@ -232,6 +233,114 @@ function App() {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
     return localStorage.getItem('giin_sidebar_collapsed') === 'true';
   });
+
+  // Side panel nesting: related entries sit under a collapsible group
+  // header (Messages, Learn, Work, Money, Manage). Dashboard stays a
+  // top-level entry, one tap away. A group opens when its header is
+  // tapped, and the group holding the current view opens itself, so the
+  // active entry is never hidden inside a closed group. Open and closed
+  // state lives in sessionStorage, so it lasts for the session and
+  // starts fresh on the next sign-in. When the sidebar is collapsed to
+  // icons, the groups stay out of the way and every entry shows as an
+  // icon, one tap away.
+  const NAV_GROUP_VIEWS: Record<string, string[]> = {
+    messages: ['chats', 'calls', 'channels', 'communities', 'status', 'voicerooms', 'contacts'],
+    learn: ['library', 'lessons', 'highlights', 'tests'],
+    work: ['teams', 'interviews', 'schedule'],
+    money: ['wallet', 'payouts'],
+    manage: ['settings', 'help'],
+  };
+  const NAV_GROUP_IDS = ['messages', 'learn', 'work', 'money', 'manage'];
+  const [openNavGroups, setOpenNavGroups] = useState<Record<string, boolean>>(() => {
+    try {
+      const raw = sessionStorage.getItem('giin_nav_groups_open');
+      if (raw) {
+        const parsed = JSON.parse(raw) as Record<string, boolean>;
+        return { messages: true, learn: true, work: true, money: true, manage: true, ...parsed };
+      }
+    } catch (e) {
+      // A bad stored value falls back to all groups open.
+    }
+    return { messages: true, learn: true, work: true, money: true, manage: true };
+  });
+  const toggleNavGroup = (groupId: string) => {
+    setOpenNavGroups((prev) => {
+      const next = { ...prev, [groupId]: !(prev[groupId] ?? true) };
+      try {
+        sessionStorage.setItem('giin_nav_groups_open', JSON.stringify(next));
+      } catch (e) {
+        // Storage is best effort, the in-memory choice still applies.
+      }
+      return next;
+    });
+  };
+  useEffect(() => {
+    // The group holding the current view opens itself, so the active
+    // entry is always visible, even after a manual collapse.
+    const groupId = NAV_GROUP_IDS.find((id) => (NAV_GROUP_VIEWS[id] || []).includes(currentView));
+    if (!groupId) return;
+    setOpenNavGroups((prev) => {
+      if (prev[groupId] !== false) return prev;
+      const next = { ...prev, [groupId]: true };
+      try {
+        sessionStorage.setItem('giin_nav_groups_open', JSON.stringify(next));
+      } catch (e) {
+        // Storage is best effort, the in-memory choice still applies.
+      }
+      return next;
+    });
+  }, [currentView]);
+
+  // One group header row: label, icon and a chevron that points down
+  // when the group is open and right when it is closed. Tapping it
+  // only toggles the group; the stopPropagation keeps the mobile
+  // drawer open, because the nav closes the drawer on any tap.
+  const renderNavGroupHeader = (groupId: string, labelKey: string, icon: ReactNode) => {
+    const isOpen = openNavGroups[groupId] !== false;
+    const hasActiveChild = (NAV_GROUP_VIEWS[groupId] || []).includes(currentView);
+    return (
+      <button
+        type="button"
+        aria-expanded={isOpen}
+        onClick={(e) => {
+          e.stopPropagation();
+          toggleNavGroup(groupId);
+        }}
+        className="sidebar-btn"
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '0.75rem',
+          padding: '0.75rem 1rem',
+          borderRadius: 'var(--radius-md)',
+          border: 'none',
+          cursor: 'pointer',
+          textAlign: 'left',
+          fontWeight: hasActiveChild ? 700 : 600,
+          fontSize: '0.8rem',
+          letterSpacing: '0.04em',
+          textTransform: 'uppercase',
+          width: '100%',
+          transition: 'all var(--transition-fast)',
+        }}
+        title={t(labelKey)}
+      >
+        <span style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+          {icon}
+          <span>{t(labelKey)}</span>
+        </span>
+        <ChevronDown
+          size={14}
+          style={{
+            flexShrink: 0,
+            transition: 'transform var(--transition-fast)',
+            transform: isOpen ? 'rotate(0deg)' : 'rotate(-90deg)',
+          }}
+        />
+      </button>
+    );
+  };
 
   // Mobile navigation drawer: on a phone the left sidebar is hidden, so
   // a hamburger button in the header opens it as a slide-over drawer.
@@ -759,10 +868,10 @@ function App() {
                       avatarBg,
                       isGroup: false,
                       status: 'Online',
-                      unreadCount: activeThreadIdRef.current !== newMsg.thread_id || currentViewRef.current !== 'chats' ? 1 : 0,
+                      unreadCount: (activeThreadIdRef.current !== newMsg.thread_id || currentViewRef.current !== 'chats') && shouldNotifyForThread(newMsg.thread_id, false) ? 1 : 0,
                       messages: [mappedMsg]
                     };
-                    if (newMsg.user_id !== user.id) {
+                    if (newMsg.user_id !== user.id && shouldNotifyForThread(newMsg.thread_id, false)) {
                       triggerInAppNotification(profile.name || 'New Contact', text);
                     }
                     setThreads(current => {
@@ -782,10 +891,10 @@ function App() {
                       avatarBg: '#10B981',
                       isGroup: true,
                       status: 'Online',
-                      unreadCount: activeThreadIdRef.current !== newMsg.thread_id || currentViewRef.current !== 'chats' ? 1 : 0,
+                      unreadCount: (activeThreadIdRef.current !== newMsg.thread_id || currentViewRef.current !== 'chats') && shouldNotifyForThread(newMsg.thread_id, hasMention) ? 1 : 0,
                       messages: [mappedMsg]
                     };
-                    if (newMsg.user_id !== user.id) {
+                    if (newMsg.user_id !== user.id && shouldNotifyForThread(newMsg.thread_id, hasMention)) {
                       if (hasMention) {
                         triggerInAppNotification(t('app.mentioned_you', { v1: newMsg.sender_name }), text);
                       }
@@ -806,9 +915,13 @@ function App() {
                 if (thread.messages.some((m: any) => m.id === mappedMsg.id)) return thread;
 
                 const isCurrent = thread.id === activeThreadIdRef.current && currentViewRef.current === 'chats';
-                const unreadCount = !isCurrent && newMsg.user_id !== user.id ? (thread.unreadCount || 0) + 1 : 0;
+                // Parity Wave I: a muted thread raises no banner, no
+                // chime and no unread badge; mentions-only raises one
+                // only when the message mentions the user by name.
+                const notifyThisThread = shouldNotifyForThread(thread.id, hasMention);
+                const unreadCount = !isCurrent && newMsg.user_id !== user.id && notifyThisThread ? (thread.unreadCount || 0) + 1 : 0;
 
-                if (!isCurrent && newMsg.user_id !== user.id) {
+                if (!isCurrent && newMsg.user_id !== user.id && notifyThisThread) {
                   if (isGroup) {
                     if (hasMention) {
                       triggerInAppNotification(t('app.mentioned_you', { v1: newMsg.sender_name }), text);
@@ -2935,32 +3048,16 @@ function App() {
               <Home size={18} />
               {!isSidebarCollapsed && <span>{t('nav.dashboard')}</span>}
             </button>
-
-            {/* Teams Link */}
-            <button
-              onClick={() => setCurrentView('teams')}
-              className={`sidebar-btn ${currentView === 'teams' ? 'active' : ''}`}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: isSidebarCollapsed ? 'center' : 'flex-start',
-                gap: isSidebarCollapsed ? '0' : '0.75rem',
-                padding: isSidebarCollapsed ? '0.75rem 0' : '0.75rem 1rem',
-                borderRadius: 'var(--radius-md)',
-                border: 'none',
-                cursor: 'pointer',
-                textAlign: 'left',
-                fontWeight: currentView === 'teams' ? 600 : 400,
-                fontSize: '0.95rem',
-                width: '100%',
-                transition: 'all var(--transition-fast)'
-              }}
-              title={t('app.team_workspaces')}
-            >
-              <Users size={18} />
-              {!isSidebarCollapsed && <span>{t('nav.teams')}</span>}
-            </button>
-
+            {/* Messages group: every way to reach a person, under one header. */}
+            {!isSidebarCollapsed && renderNavGroupHeader('messages', 'nav.group.messages', <MessageSquare size={16} />)}
+            <div style={{
+              display: (isSidebarCollapsed || openNavGroups.messages !== false) ? 'flex' : 'none',
+              flexDirection: 'column',
+              gap: '0.5rem',
+              paddingLeft: isSidebarCollapsed ? '0' : '0.75rem',
+              marginLeft: isSidebarCollapsed ? '0' : '0.5rem',
+              borderLeft: isSidebarCollapsed ? 'none' : '1px solid rgba(255,255,255,0.10)',
+            }}>
             {/* Chats Link */}
             <button 
               onClick={() => setCurrentView('chats')}
@@ -3017,7 +3114,6 @@ function App() {
                 </span>
               )}
             </button>
-
             {/* Calls Link */}
             <button 
               onClick={() => setCurrentView('calls')}
@@ -3043,7 +3139,6 @@ function App() {
                 {!isSidebarCollapsed && <span>{t('nav.calls')}</span>}
               </div>
             </button>
-
             {/* Wave C: Channels, Communities, Status, Voice rooms. */}
             <button
               onClick={() => setCurrentView('channels')}
@@ -3068,7 +3163,6 @@ function App() {
               <Megaphone size={18} />
               {!isSidebarCollapsed && <span>{t('nav.channels')}</span>}
             </button>
-
             <button
               onClick={() => setCurrentView('communities')}
               className={`sidebar-btn ${currentView === 'communities' ? 'active' : ''}`}
@@ -3092,7 +3186,6 @@ function App() {
               <Users size={18} />
               {!isSidebarCollapsed && <span>{t('nav.communities')}</span>}
             </button>
-
             <button
               onClick={() => setCurrentView('status')}
               className={`sidebar-btn ${currentView === 'status' ? 'active' : ''}`}
@@ -3116,7 +3209,6 @@ function App() {
               <CircleDot size={18} />
               {!isSidebarCollapsed && <span>{t('nav.status')}</span>}
             </button>
-
             <button
               onClick={() => setCurrentView('voicerooms')}
               className={`sidebar-btn ${currentView === 'voicerooms' ? 'active' : ''}`}
@@ -3140,7 +3232,6 @@ function App() {
               <Volume2 size={18} />
               {!isSidebarCollapsed && <span>{t('nav.voicerooms')}</span>}
             </button>
-
             {/* Contacts Link */}
             <button 
               onClick={() => setCurrentView('contacts')}
@@ -3165,7 +3256,17 @@ function App() {
               <Users size={18} />
               {!isSidebarCollapsed && <span>{t('nav.contacts')}</span>}
             </button>
-
+            </div>
+            {/* Learn group: everything a meeting or lesson produces, to revisit and study. */}
+            {!isSidebarCollapsed && renderNavGroupHeader('learn', 'nav.group.learn', <BookOpen size={16} />)}
+            <div style={{
+              display: (isSidebarCollapsed || openNavGroups.learn !== false) ? 'flex' : 'none',
+              flexDirection: 'column',
+              gap: '0.5rem',
+              paddingLeft: isSidebarCollapsed ? '0' : '0.75rem',
+              marginLeft: isSidebarCollapsed ? '0' : '0.5rem',
+              borderLeft: isSidebarCollapsed ? 'none' : '1px solid rgba(255,255,255,0.10)',
+            }}>
             {/* Phase C2a (9): Library, the side-panel home for everything a meeting produces. */}
             <button
               onClick={() => setCurrentView('library')}
@@ -3190,7 +3291,6 @@ function App() {
               <Library size={18} />
               {!isSidebarCollapsed && <span>{t('nav.library')}</span>}
             </button>
-
             {/* Parity Wave D (New 32): Lesson library, next to Library. */}
             <button
               onClick={() => setCurrentView('lessons')}
@@ -3215,7 +3315,6 @@ function App() {
               <BookOpen size={18} />
               {!isSidebarCollapsed && <span>{t('nav.lessons')}</span>}
             </button>
-
             {/* Parity Wave G (New 9): Highlights, best moments marked in a meeting. */}
             <button
               onClick={() => setCurrentView('highlights')}
@@ -3240,11 +3339,11 @@ function App() {
               <Sparkles size={18} />
               {!isSidebarCollapsed && <span>{t('nav.highlights')}</span>}
             </button>
-
-            {/* Phase C2a (10): Schedule, all meetings past and coming in one view. */}
+            {/* Online Tests: side-panel entry, next to Interviews,
+                the same pattern as Library, Schedule and Interviews. */}
             <button
-              onClick={() => setCurrentView('schedule')}
-              className={`sidebar-btn ${currentView === 'schedule' ? 'active' : ''}`}
+              onClick={() => setCurrentView('tests')}
+              className={`sidebar-btn ${currentView === 'tests' ? 'active' : ''}`}
               style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -3255,17 +3354,51 @@ function App() {
                 border: 'none',
                 cursor: 'pointer',
                 textAlign: 'left',
-                fontWeight: currentView === 'schedule' ? 600 : 400,
+                fontWeight: currentView === 'tests' ? 600 : 400,
                 fontSize: '0.95rem',
                 width: '100%',
                 transition: 'all var(--transition-fast)'
               }}
-              title={t('nav.schedule')}
+              title={t('nav.tests')}
             >
-              <CalendarDays size={18} />
-              {!isSidebarCollapsed && <span>{t('nav.schedule')}</span>}
+              <GraduationCap size={18} />
+              {!isSidebarCollapsed && <span>{t('nav.tests')}</span>}
             </button>
-
+            </div>
+            {/* Work group: the teams, interviews and diary that organise the working week. */}
+            {!isSidebarCollapsed && renderNavGroupHeader('work', 'nav.group.work', <Briefcase size={16} />)}
+            <div style={{
+              display: (isSidebarCollapsed || openNavGroups.work !== false) ? 'flex' : 'none',
+              flexDirection: 'column',
+              gap: '0.5rem',
+              paddingLeft: isSidebarCollapsed ? '0' : '0.75rem',
+              marginLeft: isSidebarCollapsed ? '0' : '0.5rem',
+              borderLeft: isSidebarCollapsed ? 'none' : '1px solid rgba(255,255,255,0.10)',
+            }}>
+            {/* Teams Link */}
+            <button
+              onClick={() => setCurrentView('teams')}
+              className={`sidebar-btn ${currentView === 'teams' ? 'active' : ''}`}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: isSidebarCollapsed ? 'center' : 'flex-start',
+                gap: isSidebarCollapsed ? '0' : '0.75rem',
+                padding: isSidebarCollapsed ? '0.75rem 0' : '0.75rem 1rem',
+                borderRadius: 'var(--radius-md)',
+                border: 'none',
+                cursor: 'pointer',
+                textAlign: 'left',
+                fontWeight: currentView === 'teams' ? 600 : 400,
+                fontSize: '0.95rem',
+                width: '100%',
+                transition: 'all var(--transition-fast)'
+              }}
+              title={t('app.team_workspaces')}
+            >
+              <Users size={18} />
+              {!isSidebarCollapsed && <span>{t('nav.teams')}</span>}
+            </button>
             {/* Live Interview Mode: Interviews, beside Schedule, so a
                 signed-in host can reach the interviews list from the
                 side panel instead of only from the dashboard card. */}
@@ -3292,12 +3425,10 @@ function App() {
               <Briefcase size={18} />
               {!isSidebarCollapsed && <span>{t('interview.interviews')}</span>}
             </button>
-
-            {/* Online Tests: side-panel entry, next to Interviews,
-                the same pattern as Library, Schedule and Interviews. */}
+            {/* Phase C2a (10): Schedule, all meetings past and coming in one view. */}
             <button
-              onClick={() => setCurrentView('tests')}
-              className={`sidebar-btn ${currentView === 'tests' ? 'active' : ''}`}
+              onClick={() => setCurrentView('schedule')}
+              className={`sidebar-btn ${currentView === 'schedule' ? 'active' : ''}`}
               style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -3308,17 +3439,27 @@ function App() {
                 border: 'none',
                 cursor: 'pointer',
                 textAlign: 'left',
-                fontWeight: currentView === 'tests' ? 600 : 400,
+                fontWeight: currentView === 'schedule' ? 600 : 400,
                 fontSize: '0.95rem',
                 width: '100%',
                 transition: 'all var(--transition-fast)'
               }}
-              title={t('nav.tests')}
+              title={t('nav.schedule')}
             >
-              <GraduationCap size={18} />
-              {!isSidebarCollapsed && <span>{t('nav.tests')}</span>}
+              <CalendarDays size={18} />
+              {!isSidebarCollapsed && <span>{t('nav.schedule')}</span>}
             </button>
-
+            </div>
+            {/* Money group: the wallet and payouts, in one place. */}
+            {!isSidebarCollapsed && renderNavGroupHeader('money', 'nav.group.money', <Wallet size={16} />)}
+            <div style={{
+              display: (isSidebarCollapsed || openNavGroups.money !== false) ? 'flex' : 'none',
+              flexDirection: 'column',
+              gap: '0.5rem',
+              paddingLeft: isSidebarCollapsed ? '0' : '0.75rem',
+              marginLeft: isSidebarCollapsed ? '0' : '0.5rem',
+              borderLeft: isSidebarCollapsed ? 'none' : '1px solid rgba(255,255,255,0.10)',
+            }}>
             {/* Parity Wave E (New 36, 37): Wallet and Payouts, beside
                 Interviews, so a signed-in host can reach them from the
                 side panel instead of only from the dashboard. */}
@@ -3345,7 +3486,6 @@ function App() {
               <Wallet size={18} />
               {!isSidebarCollapsed && <span>{t('nav.wallet')}</span>}
             </button>
-
             <button
               onClick={() => setCurrentView('payouts')}
               className={`sidebar-btn ${currentView === 'payouts' ? 'active' : ''}`}
@@ -3369,7 +3509,41 @@ function App() {
               <Banknote size={18} />
               {!isSidebarCollapsed && <span>{t('nav.payouts')}</span>}
             </button>
-
+            </div>
+            {/* Manage group: settings, help and the superadmin portal. */}
+            {!isSidebarCollapsed && renderNavGroupHeader('manage', 'nav.group.manage', <SettingsIcon size={16} />)}
+            <div style={{
+              display: (isSidebarCollapsed || openNavGroups.manage !== false) ? 'flex' : 'none',
+              flexDirection: 'column',
+              gap: '0.5rem',
+              paddingLeft: isSidebarCollapsed ? '0' : '0.75rem',
+              marginLeft: isSidebarCollapsed ? '0' : '0.5rem',
+              borderLeft: isSidebarCollapsed ? 'none' : '1px solid rgba(255,255,255,0.10)',
+            }}>
+            {/* Settings Link */}
+            <button 
+              onClick={() => setCurrentView('settings')}
+              className={`sidebar-btn ${currentView === 'settings' ? 'active' : ''}`}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: isSidebarCollapsed ? 'center' : 'flex-start',
+                gap: isSidebarCollapsed ? '0' : '0.75rem',
+                padding: isSidebarCollapsed ? '0.75rem 0' : '0.75rem 1rem',
+                borderRadius: 'var(--radius-md)',
+                border: 'none',
+                cursor: 'pointer',
+                textAlign: 'left',
+                fontWeight: currentView === 'settings' ? 600 : 400,
+                fontSize: '0.95rem',
+                width: '100%',
+                transition: 'all var(--transition-fast)'
+              }}
+              title={t('nav.settings')}
+            >
+              <SettingsIcon size={18} />
+              {!isSidebarCollapsed && <span>{t('nav.settings')}</span>}
+            </button>
             {/* Help Center Link */}
             <button 
               onClick={() => setCurrentView('help')}
@@ -3394,7 +3568,6 @@ function App() {
               <HelpCircle size={18} />
               {!isSidebarCollapsed && <span>{t('nav.help')}</span>}
             </button>
-
             {/* Superadmin Portal Link */}
             {user?.is_superadmin && (
               <button 
@@ -3422,31 +3595,7 @@ function App() {
                 {!isSidebarCollapsed && <span>{t('app.superadmin_portal')}</span>}
               </button>
             )}
-
-            {/* Settings Link */}
-            <button 
-              onClick={() => setCurrentView('settings')}
-              className={`sidebar-btn ${currentView === 'settings' ? 'active' : ''}`}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: isSidebarCollapsed ? 'center' : 'flex-start',
-                gap: isSidebarCollapsed ? '0' : '0.75rem',
-                padding: isSidebarCollapsed ? '0.75rem 0' : '0.75rem 1rem',
-                borderRadius: 'var(--radius-md)',
-                border: 'none',
-                cursor: 'pointer',
-                textAlign: 'left',
-                fontWeight: currentView === 'settings' ? 600 : 400,
-                fontSize: '0.95rem',
-                width: '100%',
-                transition: 'all var(--transition-fast)'
-              }}
-              title={t('nav.settings')}
-            >
-              <SettingsIcon size={18} />
-              {!isSidebarCollapsed && <span>{t('nav.settings')}</span>}
-            </button>
+            </div>
           </nav>
         </div>
 
