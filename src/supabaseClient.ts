@@ -2871,6 +2871,104 @@ export const giinApi = {
     return data;
   },
 
+  // Parity Wave B (Calls): server calls for history, favourites, call
+  // links and voicemail. Unlike phaseDCall these never throw for a
+  // missing table: a route that answers ok:false with reason
+  // NOT_CONFIGURED means giinmeet_parity_calls.sql has not run yet,
+  // and the caller falls back to the on-device record instead.
+  // A 401 (no session) also returns ok:false, never a throw.
+  callsPost: async (path: string, body: Record<string, unknown>) => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const res = await fetch(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...body, accessToken: session?.access_token || undefined }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return { ok: false, reason: res.status === 401 ? 'UNAUTHORIZED' : 'FAILED', message: data.message || data.error || 'That did not work. Please try again.' };
+      }
+      return data;
+    } catch (e: any) {
+      return { ok: false, reason: 'FAILED', message: e?.message || 'That did not work. Please try again.' };
+    }
+  },
+
+  // Call history: record a call starting, finish it with its real
+  // status and duration, or list the caller's own rows. Returns null
+  // when the server cannot serve it, so the device record stands.
+  recordCallHistory: async (entry: { meetingId: string; otherUserId?: string; otherName: string; kind: string; direction: string; status?: string }) => {
+    const data = await giinApi.callsPost('/api/calls/history', { action: 'record', ...entry });
+    return data?.ok ? (data.entry || null) : null;
+  },
+  completeCallHistory: async (meetingId: string, status: string, durationSeconds: number) => {
+    const data = await giinApi.callsPost('/api/calls/history', { action: 'complete', meetingId, status, durationSeconds });
+    return data?.ok ? (data.entry || null) : null;
+  },
+  listCallHistory: async () => {
+    const data = await giinApi.callsPost('/api/calls/history', { action: 'list' });
+    if (!data?.ok) return null;
+    return (data.entries || []) as any[];
+  },
+
+  // Call favourites: list, add one, remove one. Returns null when the
+  // server cannot serve it, so the device record stands.
+  listCallFavourites: async () => {
+    const data = await giinApi.callsPost('/api/calls/favourites', { action: 'list' });
+    if (!data?.ok) return null;
+    return (data.favourites || []) as any[];
+  },
+  addCallFavourite: async (contact: { contactUserId?: string; contactName: string; contactPhone?: string }) => {
+    const data = await giinApi.callsPost('/api/calls/favourites', { action: 'add', ...contact });
+    return data?.ok ? (data.favourite || null) : null;
+  },
+  removeCallFavourite: async (contact: { contactUserId?: string; contactName?: string }) => {
+    const data = await giinApi.callsPost('/api/calls/favourites', { action: 'remove', ...contact });
+    return !!data?.ok;
+  },
+
+  // Call links: create one for a meeting the caller hosts, list the
+  // caller's own, resolve a code (public, no passcodes), or verify a
+  // passcode (public, rate limited). The raw route answer is returned
+  // so the caller can tell NOT_CONFIGURED from EXPIRED and
+  // WRONG_PASSCODE honestly.
+  createCallLink: async (input: { meetingId: string; title: string; passcode?: string; expiryHours: number; waitingRoom: boolean }) => {
+    return giinApi.callsPost('/api/calls/links', { action: 'create', ...input });
+  },
+  listCallLinks: async () => {
+    const data = await giinApi.callsPost('/api/calls/links', { action: 'list' });
+    if (!data?.ok) return null;
+    return (data.links || []) as any[];
+  },
+  resolveCallLink: async (code: string) => {
+    return giinApi.callsPost('/api/calls/links', { action: 'resolve', code });
+  },
+  verifyCallLink: async (code: string, passcode: string) => {
+    return giinApi.callsPost('/api/calls/links', { action: 'verify', code, passcode });
+  },
+
+  // Voicemail: mint a signed upload URL, confirm the upload landed,
+  // list the caller's received voicemails, mark one played. Returns
+  // null when the server cannot serve it.
+  requestVoicemailUpload: async (receiverId: string, fileSize: number, durationSeconds: number) => {
+    const data = await giinApi.callsPost('/api/calls/voicemail', { action: 'request-upload', receiverId, fileSize, durationSeconds });
+    return data?.ok ? { uploadUrl: data.uploadUrl as string, storagePath: data.storagePath as string } : null;
+  },
+  confirmVoicemail: async (input: { storagePath: string; receiverId: string; durationSeconds: number; callId?: string }) => {
+    const data = await giinApi.callsPost('/api/calls/voicemail', { action: 'confirm', ...input });
+    return data?.ok ? (data.voicemail || null) : null;
+  },
+  listVoicemails: async () => {
+    const data = await giinApi.callsPost('/api/calls/voicemail', { action: 'list' });
+    if (!data?.ok) return null;
+    return (data.voicemails || []) as any[];
+  },
+  markVoicemailPlayed: async (voicemailId: string) => {
+    const data = await giinApi.callsPost('/api/calls/voicemail', { action: 'played', voicemailId });
+    return !!data?.ok;
+  },
+
   // Phase D (37), meeting encryption: read the flag, or set it (host
   // only). participantRowId lets an admitted guest read it too.
   getE2eeStatus: async (meetingId: string) => {

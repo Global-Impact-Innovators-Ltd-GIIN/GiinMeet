@@ -3,8 +3,9 @@ import {
   Send, Smile, Paperclip, Search, PlusCircle, MoreVertical, 
   Video, CheckCheck, ArrowLeft, MessageSquare, Globe, Languages, Copy, Check, Sparkles,
   Volume2, VolumeX, BarChart2, FolderOpen, Info, FileText, Image, File,
-  ExternalLink, Minimize2, Paintbrush, Calendar, Phone, Users, Lock, Plus
+  ExternalLink, Minimize2, Paintbrush, Calendar, Phone, Users, Lock, Plus, ChevronDown
 } from 'lucide-react';
+import { CallPeoplePicker } from './CallPeoplePicker';
 import { giinApi, supabase } from '../supabaseClient';
 import { useClickOutside, useClickOutsideMany } from '../hooks/useClickOutside';
 import { getLocalBrandName } from '../utils/brand';
@@ -429,6 +430,13 @@ interface ChatsProps {
   onClearTargetContact?: () => void;
   onStartMeeting: (title: string, dmThreadId?: string, isVideo?: boolean) => void;
   onJoinCall?: (meetingId: string, passcode: string) => void;
+  // Parity Wave B (Calls): group calls and the call menu. All optional
+  // so older call sites keep working; the menu falls back to the
+  // direct voice / video buttons when a handler is absent.
+  onStartGroupCall?: (title: string, userIds: string[], names: string[], isVideo: boolean, threadId?: string) => void;
+  onOpenCallLink?: (thread: ChatThread) => void;
+  onScheduleCall?: (thread: ChatThread) => void;
+  onJoinCallLink?: (code: string) => void;
   user: { id: string; email: string; name: string; workspaceName: string; domain: string } | null;
   threads: ChatThread[];
   setThreads: React.Dispatch<React.SetStateAction<ChatThread[]>>;
@@ -447,7 +455,7 @@ const getSmartReplies = (text: string): string[] => {
   if (txt.includes("[file:")) {
     return ["Thanks for sending the file!", "I'll review this now.", "Looks good!"];
   }
-  if (txt.includes("call_invite:")) {
+    if (txt.includes("call_invite:") || txt.includes("call_link:")) {
     return ["I'll join the video call now.", "Give me a minute.", "Can we do audio only?"];
   }
   return ["Got it, thanks!", "Perfect, I agree.", "Let me check and get back to you."];
@@ -458,6 +466,10 @@ export const Chats: React.FC<ChatsProps> = ({
   onClearTargetContact,
   onStartMeeting,
   onJoinCall,
+  onStartGroupCall,
+  onOpenCallLink,
+  onScheduleCall,
+  onJoinCallLink,
   user,
   threads,
   setThreads,
@@ -467,6 +479,9 @@ export const Chats: React.FC<ChatsProps> = ({
   onSendTypingStatus
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
+  // Parity Wave B (Calls): the call menu in a conversation header.
+  const [callMenuOpen, setCallMenuOpen] = useState(false);
+  const [callPickerOpen, setCallPickerOpen] = useState(false);
   const [chatInput, setChatInput] = useState('');
   // Shown when a message could not be sent (for example no signed-in session
   // or the database is unreachable) so a failed message is never shown as sent.
@@ -1356,6 +1371,10 @@ export const Chats: React.FC<ChatsProps> = ({
     // Check for call invite card log
     const callInviteRegex = /^📞 CALL_INVITE:([^:]+):([^:]+):(.+)$/;
     const inviteMatch = text.match(callInviteRegex);
+    // Parity Wave B (Calls): a call link card, Join opens the link
+    // gate (passcode and expiry enforced there), never the raw join.
+    const callLinkRegex = /^📞 CALL_LINK:([^:]+):(.+)$/;
+    const linkMatch = text.match(callLinkRegex);
     
     // Check for inline calendar meeting invite card
     const meetInviteRegex = /^\[MEET_INVITE:([^|]*)\|([^|]*)\|([^|]*)\|([^|]*)\|([^|]*)\]$/;
@@ -1564,6 +1583,58 @@ export const Chats: React.FC<ChatsProps> = ({
                 onJoinCall(meetingId, passcode);
               }
             }}
+            className="premium-btn premium-btn-accent"
+            style={{
+              padding: '0.4rem 1rem',
+              fontSize: '0.8rem',
+              width: '100%',
+              justifyContent: 'center',
+              fontWeight: 700,
+              gap: '0.4rem'
+            }}
+          >
+            <Video size={14} />
+            <span>{t('chat.join_video_call')}</span>
+          </button>
+        </div>
+      );
+    }
+
+    if (linkMatch) {
+      const [, code, linkTitle] = linkMatch;
+      return (
+        <div style={{
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '0.75rem',
+          padding: '0.5rem 0.25rem',
+          minWidth: '240px'
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+            <div style={{
+              width: '38px',
+              height: '38px',
+              borderRadius: '50%',
+              backgroundColor: self ? 'rgba(250, 189, 2, 0.2)' : 'rgba(16, 185, 129, 0.15)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              color: self ? '#FABD02' : '#10B981',
+              fontSize: '1.25rem'
+            }}>
+              📞
+            </div>
+            <div>
+              <h4 style={{ fontSize: '0.85rem', fontWeight: 700, margin: 0, color: self ? 'white' : 'var(--text-main)' }}>
+                {linkTitle}
+              </h4>
+              <span style={{ fontSize: '0.7rem', color: self ? 'rgba(255,255,255,0.7)' : 'var(--text-muted)' }}>
+                {t('chat.call_link_card')}
+              </span>
+            </div>
+          </div>
+          <button
+            onClick={() => { if (onJoinCallLink) onJoinCallLink(code); }}
             className="premium-btn premium-btn-accent"
             style={{
               padding: '0.4rem 1rem',
@@ -1956,22 +2027,60 @@ export const Chats: React.FC<ChatsProps> = ({
               </div>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                <button 
-                  onClick={() => onStartMeeting(t('chat.video_meet', { v1: activeThread.name }), activeThread.id, true)}
-                  className="premium-btn premium-btn-secondary" 
-                  style={{ padding: '0.45rem 1rem', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '4px' }}
-                >
-                  <Video size={16} />
-                  <span className="room-header-btn-text">{t('chat.call_video')}</span>
-                </button>
-                <button 
-                  onClick={() => onStartMeeting(t('chat.voice_call', { v1: activeThread.name }), activeThread.id, false)}
-                  className="premium-btn premium-btn-primary" 
-                  style={{ padding: '0.45rem 1rem', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '4px' }}
-                >
-                  <Phone size={16} />
-                  <span className="room-header-btn-text">{t('chat.call_voice')}</span>
-                </button>
+                <div style={{ position: 'relative' }}>
+                  <button
+                    onClick={() => setCallMenuOpen((open) => !open)}
+                    aria-haspopup="true"
+                    aria-expanded={callMenuOpen}
+                    className="premium-btn premium-btn-primary"
+                    style={{ padding: '0.45rem 1rem', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '4px' }}
+                  >
+                    <Video size={16} />
+                    <span className="room-header-btn-text">{t('chat.call_menu')}</span>
+                    <ChevronDown size={14} />
+                  </button>
+                  {callMenuOpen && (
+                    <>
+                      <div onClick={() => setCallMenuOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 40 }} />
+                      <div style={{
+                        position: 'absolute', right: 0, top: 'calc(100% + 6px)', zIndex: 50, minWidth: '230px',
+                        backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '12px',
+                        boxShadow: 'var(--shadow-premium)', padding: '0.35rem', display: 'flex', flexDirection: 'column'
+                      }}>
+                        <button onClick={() => { setCallMenuOpen(false); onStartMeeting(t('chat.voice_call', { v1: activeThread.name }), activeThread.id, false); }} style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', width: '100%', textAlign: 'left', background: 'none', border: 'none', borderRadius: '8px', padding: '0.6rem 0.75rem', cursor: 'pointer', color: 'var(--text-main)', fontSize: '0.9rem' }}>
+                          <Phone size={16} /> {t('chat.call_menu_voice_call')}
+                        </button>
+                        <button onClick={() => { setCallMenuOpen(false); onStartMeeting(t('chat.video_meet', { v1: activeThread.name }), activeThread.id, true); }} style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', width: '100%', textAlign: 'left', background: 'none', border: 'none', borderRadius: '8px', padding: '0.6rem 0.75rem', cursor: 'pointer', color: 'var(--text-main)', fontSize: '0.9rem' }}>
+                          <Video size={16} /> {t('chat.call_menu_video_call')}
+                        </button>
+                        <button onClick={() => { setCallMenuOpen(false); setCallPickerOpen(true); }} style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', width: '100%', textAlign: 'left', background: 'none', border: 'none', borderRadius: '8px', padding: '0.6rem 0.75rem', cursor: 'pointer', color: 'var(--text-main)', fontSize: '0.9rem' }}>
+                          <Users size={16} /> {t('chat.call_menu_select_people')}
+                        </button>
+                        <button onClick={() => { setCallMenuOpen(false); if (onOpenCallLink) onOpenCallLink(activeThread); }} style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', width: '100%', textAlign: 'left', background: 'none', border: 'none', borderRadius: '8px', padding: '0.6rem 0.75rem', cursor: 'pointer', color: 'var(--text-main)', fontSize: '0.9rem' }}>
+                          <ExternalLink size={16} /> {t('chat.call_menu_send_link')}
+                        </button>
+                        <button onClick={() => { setCallMenuOpen(false); if (onScheduleCall) onScheduleCall(activeThread); }} style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', width: '100%', textAlign: 'left', background: 'none', border: 'none', borderRadius: '8px', padding: '0.6rem 0.75rem', cursor: 'pointer', color: 'var(--text-main)', fontSize: '0.9rem' }}>
+                          <Calendar size={16} /> {t('chat.call_menu_schedule')}
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+                {callPickerOpen && user && (
+                  <CallPeoplePicker
+                    userId={user.id}
+                    domain={user.domain}
+                    title={t('calls.select_people_to_call')}
+                    onClose={() => setCallPickerOpen(false)}
+                    onConfirm={(people, isVideo) => {
+                      setCallPickerOpen(false);
+                      const names = people.map((p) => p.name);
+                      const title = names.length === 1 ? t('chat.video_meet', { v1: names[0] }) : t('calls.group_call_with', { v1: names.join(', ') });
+                      if (onStartGroupCall) onStartGroupCall(title, people.map((p) => p.id), names, isVideo, activeThread.id);
+                      else onStartMeeting(title, activeThread.id, isVideo);
+                    }}
+                  />
+                )}
                 <button 
                   onClick={() => setIsPoppedOut(!isPoppedOut)}
                   title={isPoppedOut ? "Dock Conversation" : "Pop Out Floating HUD"}

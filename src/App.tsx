@@ -9,6 +9,7 @@ import { Teams } from './components/Teams';
 import { MeetingRoom, startRingSound, stopRingSound } from './components/MeetingRoom';
 import { Contacts } from './components/Contacts';
 import { Chats } from './components/Chats';
+import { Calls, CallLinkGate, type VoicemailOffer } from './components/Calls';
 import type { ChatThread, Message } from './components/Chats';
 import { Settings } from './components/Settings';
 import { Billing } from './components/Billing';
@@ -30,6 +31,7 @@ import { TestsPanel } from './components/TestsPanel';
 import { InterviewPracticeRoom } from './components/InterviewPracticeRoom';
 import { giinApi, supabase, getTransparentLogo, getSystemSettings, isMeetingHost, isMeetingHostForUser } from './supabaseClient';
 import { applyAccentColor, applyBorderRadius, applyFont, applyUiStyle } from './utils/theme';
+import { completeCallLocal, completeLatestDialing, loadCallHistory, markCallAnswered, markLatestDialingAnswered, recordCallStart } from './utils/callHistory';
 import { loadAndApplySharedBrand } from './utils/brand';
 import { encryptMessage, decryptMessage } from './services/e2ee';
 import { tierForProfile, type PlanTier } from './utils/tiers';
@@ -182,7 +184,7 @@ function App() {
     }
     if (hash.startsWith('#/')) {
       const view = hash.substring(2).split('?')[0];
-      if (['dashboard', 'chats', 'contacts', 'library', 'schedule', 'help', 'settings', 'billing', 'teams', 'interviews', 'tests'].includes(view)) {
+      if (['dashboard', 'chats', 'calls', 'contacts', 'library', 'schedule', 'help', 'settings', 'billing', 'teams', 'interviews', 'tests'].includes(view)) {
         return view;
       }
     }
@@ -192,7 +194,7 @@ function App() {
     const storedView = localStorage.getItem('giin_view');
     // 'superadmin' is no longer a dashboard view, the portal lives
     // at /superadmin, so a stale stored view falls back to dashboard.
-    const knownViews = ['dashboard', 'chats', 'contacts', 'library', 'schedule', 'help', 'settings', 'billing', 'teams', 'interviews', 'tests'];
+    const knownViews = ['dashboard', 'chats', 'calls', 'contacts', 'library', 'schedule', 'help', 'settings', 'billing', 'teams', 'interviews', 'tests'];
     return storedView && knownViews.includes(storedView) ? storedView : 'dashboard';
   });
   const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
@@ -420,6 +422,12 @@ function App() {
   // Real-time call / signaling states
   const [incomingCall, setIncomingCall] = useState<{ meetingId: string; passcode: string; callerName: string; callerId: string } | null>(null);
   const [dialingState, setDialingState] = useState<{ targetUserId: string; targetUserName: string; meetingId: string; passcode: string } | null>(null);
+  // Parity Wave B (Calls): a missed outgoing call offers voicemail,
+  // and the Calls hub opens on the screen a chat action asked for.
+  const [voicemailOffer, setVoicemailOffer] = useState<VoicemailOffer | null>(null);
+  const [callsScreen, setCallsScreen] = useState<'hub' | 'links' | 'schedule'>('hub');
+  const [callsThreadId, setCallsThreadId] = useState<string | null>(null);
+  const [callLinkCode, setCallLinkCode] = useState<string | null>(null);
 
   // Audio chime helper
   const triggerInAppNotification = (sender: string, text: string) => {
@@ -878,6 +886,15 @@ function App() {
       // comes from the server. The practice room never joins the
       // real meeting; starting it sends the candidate back to the
       // normal #/join flow (see the interview-practice render gate).
+      // Parity Wave B (Calls): call link (#/call/<code>). The gate
+      // resolves the code and enforces passcode and expiry.
+      if (hash.startsWith('#/call/')) {
+        const code = hash.substring(7).split('?')[0].split('/')[0].trim().toLowerCase();
+        if (!code) return;
+        setCallLinkCode(code);
+        setCurrentView('call-link');
+        return;
+      }
       if (hash.startsWith('#/interview-practice')) {
         const urlParams = new URLSearchParams(hash.split('?')[1]);
         const iid = urlParams.get('interview') || '';
@@ -1476,6 +1493,9 @@ function App() {
     if (currentView === 'join' && hash.startsWith('#/join')) {
       return;
     }
+    if (currentView === 'call-link' && hash.startsWith('#/call/')) {
+      return;
+    }
     if (currentView === 'meeting' && activeMeetingId) {
       // The address bar shows the meeting view, never a join link. Writing
       // #/join?id=... here made the hash listener route the host straight
@@ -1668,6 +1688,13 @@ function App() {
                 passcode: saved.passcode
               });
 
+              recordCallStart(user.id, {
+                meetingId: saved.id,
+                otherUserId: targetUserId,
+                otherName: targetName,
+                kind: isVideo ? 'video' : 'voice',
+                direction: 'outgoing',
+              });
               startRingSound();
 
               const targetChannel = supabase.channel(`user-signals-${targetUserId}`);
@@ -1714,6 +1741,93 @@ function App() {
     }
 
     setCurrentView('meeting');
+  };
+
+  // Parity Wave B (Calls): drop a call card (invite or link) into a
+  // chat thread. DM threads are encrypted like the 1 to 1 invite in
+  // handleStartCall; group threads are plain.
+  const handleSendCallCard = async (threadId: string, text: string) => {
+    if (!user || !user.id) return;
+    let dbText = text;
+    if (threadId.startsWith('dm_')) {
+      dbText = await encryptMessage(text, threadId);
+    }
+    await giinApi.sendMessage({ thread_id: threadId, sender_name: user.name || 'You', text: dbText, user_id: user.id });
+  };
+
+  // Parity Wave B (Calls): start a group call from the Calls hub or
+  // from a chat. Creates the meeting, rings each picked person with a
+  // call invite in their DM thread plus the same realtime ring the
+  // 1 to 1 calls use, and drops a Join card in the chat it came from.
+  const handleStartGroupCall = async (title: string, userIds: string[], _names: string[], isVideo: boolean, threadId?: string) => {
+    if (!user || !user.id) {
+      window.alert(t('app.sign_in_to_start_a'));
+      return;
+    }
+    if (userIds.length === 0) return;
+    try {
+      const saved = await giinApi.createMeeting({
+        user_id: user.id,
+        title,
+        time: new Date().toISOString(),
+        duration: 'Active now',
+        status: 'In Progress',
+        host: user.name || 'You',
+        require_waiting_room: true,
+        link_expiry_mode: 'on-end',
+        link_expires_at: null,
+      });
+      if (!saved?.id) {
+        window.alert(t('app.could_not_start_the_meeting'));
+        return;
+      }
+      setActiveCallTitle(title);
+      setActiveCallVideoState(isVideo);
+      setIsP2PCall(false);
+      setActiveMeetingId(saved.id);
+      setCreatedMeetings((prev) => {
+        const next = [...prev.filter((id) => id !== saved.id), saved.id];
+        try { localStorage.setItem('giin_created_meetings', JSON.stringify(next)); } catch (e) {}
+        return next;
+      });
+      const hostRow: any = await giinApi.joinMeetingRoom(saved.id, user.name, user.id, 'Admin', 'Admitted');
+      if (hostRow?.id) {
+        try { localStorage.setItem(`giin_participant_row_${saved.id}`, hostRow.id); } catch (e) {}
+      }
+      try {
+        localStorage.setItem(`admitted_meeting_${saved.id}`, 'true');
+        localStorage.setItem(`admitted_meeting_title_${saved.id}`, title);
+        localStorage.setItem(`admitted_meeting_name_${saved.id}`, user.name || 'You');
+      } catch (e) {}
+      setMeetingHistory((prev) => [{ id: saved.id, title, time: saved.time, duration: 'Active now', status: 'In Progress', host: saved.host || 'You', passcode: saved.passcode }, ...prev.filter((m) => m.id !== saved.id)]);
+      recordCallStart(user.id, { meetingId: saved.id, otherName: title, kind: 'group', direction: 'outgoing' });
+      const inviteMsg = `📞 CALL_INVITE:${saved.id}:${saved.passcode}:${user.name}`;
+      if (threadId) {
+        try { await handleSendCallCard(threadId, inviteMsg); } catch (e) { console.warn('[GiinMeet] Could not send the group call invite to the chat:', (e as any)?.message); }
+      }
+      for (const targetUserId of userIds) {
+        const dmId = `dm_${[user.id, targetUserId].sort().join('_')}`;
+        try {
+          await handleSendCallCard(dmId, inviteMsg);
+        } catch (e) {
+          console.warn('[GiinMeet] Could not send the group call invite:', (e as any)?.message);
+        }
+        const targetChannel = supabase.channel(`user-signals-${targetUserId}`);
+        targetChannel.subscribe((status) => {
+          if (status === 'SUBSCRIBED') {
+            targetChannel.send({
+              type: 'broadcast',
+              event: 'incoming-call',
+              payload: { meetingId: saved.id, passcode: saved.passcode, callerName: user.name || 'You', callerId: user.id },
+            });
+          }
+        });
+      }
+      setCurrentView('meeting');
+    } catch (err: any) {
+      console.error('Failed to start group call:', err);
+      window.alert(t('app.could_not_start_the_meeting', { v1: err?.message || 'the meeting could not be saved.' }));
+    }
   };
 
   const handleEndMeeting = async (skipServerEnd = false) => {
@@ -1781,6 +1895,12 @@ function App() {
     }
     // Only the meeting that just ended becomes Completed - the old code
     // marked EVERY In Progress meeting Completed, including live ones.
+    if (user && endedId) {
+      const entry = loadCallHistory(user.id).find((r) => r.meetingId === endedId);
+      if (entry && (entry.status === 'dialing' || entry.status === 'answered')) {
+        completeCallLocal(user.id, endedId, 'answered');
+      }
+    }
     setMeetingHistory(prev =>
       prev.map(m => m.id === endedId ? { ...m, status: 'Completed', duration: 'Ended call' } : m)
     );
@@ -1859,6 +1979,10 @@ function App() {
 
       setActiveCallTitle(t('app.call_with', { v1: incomingCall.callerName }));
       setActiveMeetingId(incomingCall.meetingId);
+      if (user) {
+        recordCallStart(user.id, { meetingId: incomingCall.meetingId, otherUserId: incomingCall.callerId, otherName: incomingCall.callerName, kind: 'video', direction: 'incoming' });
+        markCallAnswered(user.id, incomingCall.meetingId);
+      }
       setCurrentView('meeting');
       setIncomingCall(null);
     }
@@ -1880,6 +2004,10 @@ function App() {
         }
       });
       stopRingSound();
+      if (user) {
+        recordCallStart(user.id, { meetingId: incomingCall.meetingId, otherUserId: incomingCall.callerId, otherName: incomingCall.callerName, kind: 'video', direction: 'incoming' });
+        completeCallLocal(user.id, incomingCall.meetingId, 'missed');
+      }
       setIncomingCall(null);
     }
   };
@@ -1900,6 +2028,7 @@ function App() {
         }
       });
       stopRingSound();
+      if (user) completeCallLocal(user.id, dialingState.meetingId, 'cancelled');
       setDialingState(null);
       handleEndMeeting();
     }
@@ -1929,11 +2058,21 @@ function App() {
       .on('broadcast', { event: 'call-declined' }, () => {
         stopRingSound();
         setDialingState(null);
+        const me = userRef.current;
+        const missedEntry = me ? completeLatestDialing(me.id, 'missed') : null;
         handleEndMeeting();
+        if (missedEntry && missedEntry.otherUserId && me) {
+          setVoicemailOffer({ targetUserId: missedEntry.otherUserId, targetUserName: missedEntry.otherName, meetingId: missedEntry.meetingId, threadId: `dm_${[me.id, missedEntry.otherUserId].sort().join('_')}` });
+          setCallsScreen('hub');
+          setCallsThreadId(null);
+          setCurrentView('calls');
+        }
       })
       .on('broadcast', { event: 'call-accepted' }, () => {
         stopRingSound();
         setDialingState(null);
+        const me = userRef.current;
+        if (me) markLatestDialingAnswered(me.id);
       })
       .subscribe((status) => {
         console.log(`[Realtime] Signaling channel ${channelId} status: ${status}`);
@@ -2834,6 +2973,32 @@ function App() {
               )}
             </button>
 
+            {/* Calls Link */}
+            <button 
+              onClick={() => setCurrentView('calls')}
+              className={`sidebar-btn ${currentView === 'calls' ? 'active' : ''}`}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: isSidebarCollapsed ? 'center' : 'space-between',
+                padding: isSidebarCollapsed ? '0.75rem 0' : '0.75rem 1rem',
+                borderRadius: 'var(--radius-md)',
+                border: 'none',
+                cursor: 'pointer',
+                textAlign: 'left',
+                fontWeight: currentView === 'calls' ? 600 : 400,
+                fontSize: '0.95rem',
+                width: '100%',
+                transition: 'all var(--transition-fast)'
+              }}
+              title={t('nav.calls')}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: isSidebarCollapsed ? '0' : '0.75rem', position: 'relative' }}>
+                <Phone size={18} />
+                {!isSidebarCollapsed && <span>{t('nav.calls')}</span>}
+              </div>
+            </button>
+
             {/* Contacts Link */}
             <button 
               onClick={() => setCurrentView('contacts')}
@@ -3132,6 +3297,9 @@ function App() {
               <button onClick={() => setCurrentView('chats')} className={`top-navbar-btn ${currentView === 'chats' ? 'active' : ''}`}>
                 <MessageSquare size={16} /> {t('nav.chats')}
               </button>
+              <button onClick={() => setCurrentView('calls')} className={`top-navbar-btn ${currentView === 'calls' ? 'active' : ''}`}>
+                <Phone size={16} /> {t('nav.calls')}
+              </button>
               <button onClick={() => setCurrentView('contacts')} className={`top-navbar-btn ${currentView === 'contacts' ? 'active' : ''}`}>
                 <Users size={16} /> {t('nav.contacts')}
               </button>
@@ -3241,7 +3409,7 @@ function App() {
               </div>
 
               <h2 className="header-title" style={{ fontWeight: 700, textTransform: 'capitalize', fontFamily: 'var(--font-heading)' }}>
-                {currentView === 'help' ? 'Help Center & Support' : currentView === 'chats' ? 'Chat Center' : currentView === 'meeting' ? 'Active Call Room' : currentView === 'library' ? t('nav.library') : currentView === 'schedule' ? t('nav.schedule') : currentView}
+                {currentView === 'help' ? 'Help Center & Support' : currentView === 'chats' ? 'Chat Center' : currentView === 'calls' ? t('nav.calls') : currentView === 'call-link' ? t('nav.calls') : currentView === 'meeting' ? 'Active Call Room' : currentView === 'library' ? t('nav.library') : currentView === 'schedule' ? t('nav.schedule') : currentView}
               </h2>
             </div>
 
@@ -3666,6 +3834,10 @@ function App() {
                 setJoinMeetingData({ meetingId, passcode });
                 setCurrentView('join');
               }}
+              onStartGroupCall={handleStartGroupCall}
+              onOpenCallLink={(thread) => { setCallsThreadId(thread.id); setCallsScreen('links'); setCurrentView('calls'); }}
+              onScheduleCall={(thread) => { setCallsThreadId(thread.id); setCallsScreen('schedule'); setCurrentView('calls'); }}
+              onJoinCallLink={(code) => { setCallLinkCode(code); setCurrentView('call-link'); }}
               user={user}
               threads={threads}
               setThreads={setThreads}
@@ -3673,6 +3845,36 @@ function App() {
               setActiveThreadId={setActiveThreadId}
               typingStatuses={typingStatuses}
               onSendTypingStatus={handleSendTypingStatus}
+            />
+          )}
+
+          {currentView === 'calls' && (
+            <Calls
+              user={user}
+              threads={threads}
+              onStartMeeting={handleStartCall}
+              onStartGroupCall={handleStartGroupCall}
+              onJoinCall={(meetingId, passcode) => {
+                setJoinMeetingData({ meetingId, passcode });
+                setCurrentView('join');
+              }}
+              onSendCallCard={handleSendCallCard}
+              onNavigateToChat={(threadId) => { setActiveThreadId(threadId); setCurrentView('chats'); }}
+              initialScreen={callsScreen}
+              initialThreadId={callsThreadId}
+              voicemailOffer={voicemailOffer}
+              onClearVoicemailOffer={() => setVoicemailOffer(null)}
+            />
+          )}
+
+          {currentView === 'call-link' && callLinkCode && (
+            <CallLinkGate
+              code={callLinkCode}
+              onJoin={(meetingId, passcode) => {
+                setJoinMeetingData({ meetingId, passcode });
+                setCurrentView('join');
+              }}
+              onCancel={() => { setCallLinkCode(null); setCurrentView('dashboard'); }}
             />
           )}
 
@@ -3823,6 +4025,30 @@ function App() {
             fontFamily: 'var(--font-heading)'
           }}>{t('nav.chats')}</span>
         </button>
+        <button 
+          onClick={() => setCurrentView('calls')}
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            background: 'none',
+            border: 'none',
+            gap: '4px',
+            cursor: 'pointer',
+            padding: '0.25rem',
+            flex: 1
+          }}
+        >
+          <Phone size={20} color={currentView === 'calls' ? 'var(--color-active-nav)' : 'var(--text-muted)'} style={{ color: currentView === 'calls' ? 'var(--color-active-nav)' : 'var(--text-muted)' }} />
+          <span style={{
+            fontSize: '0.65rem',
+            fontWeight: currentView === 'calls' ? 700 : 500,
+            color: currentView === 'calls' ? 'var(--color-active-nav)' : 'var(--text-muted)',
+            fontFamily: 'var(--font-heading)'
+          }}>{t('nav.calls')}</span>
+        </button>
+
 
         <button 
           onClick={() => setCurrentView('contacts')}

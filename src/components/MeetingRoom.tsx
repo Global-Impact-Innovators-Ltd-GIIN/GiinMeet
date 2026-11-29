@@ -492,6 +492,15 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   // It does not record remote participants (that needs cloud recording).
   const [isRecording, setIsRecording] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
+  // Parity Wave B (Calls, New 25): recording a 1 to 1 call needs the
+  // other person's consent first. Nothing records until they accept.
+  // The request and the answer travel on the meeting events channel,
+  // which every person in the room is subscribed to.
+  const [recConsent, setRecConsent] = useState<'idle' | 'waiting' | 'incoming' | 'declined'>('idle');
+  const [recConsentFrom, setRecConsentFrom] = useState<{ id: string; name: string } | null>(null);
+  const [consentRecording, setConsentRecording] = useState(false);
+  const [pendingConsentRecord, setPendingConsentRecord] = useState(false);
+  const recConsentRef = useRef<'idle' | 'waiting' | 'incoming' | 'declined'>('idle');
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
   const recordingTimerRef = useRef<any>(null);
@@ -534,6 +543,33 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
       triggerToast(t('room.recording_could_not_start_in'));
     }
   };
+  const requestRecordingConsent = () => {
+    if (!eventsChannelRef.current) {
+      triggerToast(t('room.recording_consent_unavailable'));
+      return;
+    }
+    recConsentRef.current = 'waiting';
+    setRecConsent('waiting');
+    eventsChannelRef.current.send({ type: 'broadcast', event: 'recording-consent-request', payload: { fromId: currentUser?.id || '', fromName: currentUser?.name || 'Someone' } });
+  };
+  const respondRecordingConsent = (accepted: boolean) => {
+    if (recConsentFrom) {
+      eventsChannelRef.current?.send({ type: 'broadcast', event: 'recording-consent-response', payload: { accepted, byId: currentUser?.id || '', byName: currentUser?.name || 'Someone' } });
+    }
+    setRecConsent('idle');
+    setRecConsentFrom(null);
+    if (!accepted) triggerToast(t('room.recording_consent_declined_note'));
+  };
+  // The consent answer arrives on a channel subscribed once, so its
+  // handler closes over the first render and cannot call
+  // startRecording (it would see no camera stream yet). It sets a
+  // flag instead, and this effect starts the recording with a fresh
+  // closure, only after the other person accepted.
+  useEffect(() => {
+    if (!pendingConsentRecord) return;
+    setPendingConsentRecord(false);
+    startRecording();
+  }, [pendingConsentRecord]);
   const stopRecording = () => {
     try {
       if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') mediaRecorderRef.current.stop();
@@ -4645,6 +4681,30 @@ ${interviewCode}`);
     eventsChannelRef.current = ch;
     ch
       .on('broadcast', { event: 'end-meeting' }, () => { enterEndedState('host-ended'); })
+      // Parity Wave B (Calls, New 25): recording consent on a 1 to 1
+      // call. A request shows the other person an Accept / Decline
+      // card; only an accept starts any recording.
+      .on('broadcast', { event: 'recording-consent-request' }, (payload: any) => {
+        const fromId = payload?.payload?.fromId;
+        const fromName = payload?.payload?.fromName || 'Someone';
+        if (!fromId || fromId === currentUser?.id) return;
+        setRecConsentFrom({ id: fromId, name: fromName });
+        setRecConsent('incoming');
+      })
+      .on('broadcast', { event: 'recording-consent-response' }, (payload: any) => {
+        if (recConsentRef.current !== 'waiting') return;
+        const accepted = payload?.payload?.accepted === true;
+        if (accepted) {
+          recConsentRef.current = 'idle';
+          setRecConsent('idle');
+          setConsentRecording(true);
+          setPendingConsentRecord(true);
+        } else {
+          recConsentRef.current = 'declined';
+          setRecConsent('declined');
+          triggerToast(t('room.recording_consent_declined'));
+        }
+      })
       .on('broadcast', { event: 'designate-admin' }, (payload: any) => {
         const newAdminId = payload?.payload?.newAdminId;
         if (!newAdminId) return;
@@ -9938,6 +9998,48 @@ ${interviewCode}`);
         </div>
       </div>
 
+      {/* Parity Wave B (Calls, New 25): recording consent. The card
+          asks the other person; the banner shows while a consented
+          recording runs, with its timer and a Stop button. */}
+      {isRecording && consentRecording && (
+        <div role="status" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.5rem 1rem', backgroundColor: '#991B1B', color: 'white', fontSize: '0.85rem', fontWeight: 600, zIndex: 60 }}>
+          <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#EF4444', flexShrink: 0 }} />
+          <span style={{ flex: 1 }}>{t('room.recording_consent_banner')}</span>
+          <span style={{ fontVariantNumeric: 'tabular-nums' }}>{formatElapsedTime(recordingSeconds)}</span>
+          <button onClick={() => { stopRecording(); setConsentRecording(false); }} style={{ background: 'none', border: 'none', color: '#FCA5A5', cursor: 'pointer', fontWeight: 700, padding: '0.25rem 0.5rem' }}>{t('room.stop_recording')}</button>
+        </div>
+      )}
+      {recConsent === 'waiting' && (
+        <div role="dialog" aria-label={t('room.recording_consent_title')} style={{ position: 'fixed', inset: 0, zIndex: 300, backgroundColor: 'rgba(2, 6, 23, 0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
+          <div style={{ width: '100%', maxWidth: '420px', backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '1.25rem' }}>
+            <h4 style={{ margin: '0 0 0.5rem', fontSize: '1.05rem', fontFamily: 'var(--font-heading)' }}>{t('room.recording_consent_title')}</h4>
+            <p style={{ margin: '0 0 1rem', fontSize: '0.9rem', color: 'var(--text-muted)' }}>{t('room.recording_consent_waiting')}</p>
+            <button onClick={() => { recConsentRef.current = 'idle'; setRecConsent('idle'); }} className="premium-btn premium-btn-secondary" style={{ width: '100%', justifyContent: 'center' }}>{t('common.cancel')}</button>
+          </div>
+        </div>
+      )}
+      {recConsent === 'incoming' && recConsentFrom && (
+        <div role="dialog" aria-label={t('room.recording_consent_title')} style={{ position: 'fixed', inset: 0, zIndex: 300, backgroundColor: 'rgba(2, 6, 23, 0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
+          <div style={{ width: '100%', maxWidth: '420px', backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '1.25rem' }}>
+            <h4 style={{ margin: '0 0 0.5rem', fontSize: '1.05rem', fontFamily: 'var(--font-heading)' }}>{t('room.recording_consent_title')}</h4>
+            <p style={{ margin: '0 0 1rem', fontSize: '0.9rem', color: 'var(--text-muted)' }}>{t('room.recording_consent_ask', { v1: recConsentFrom.name })}</p>
+            <div style={{ display: 'flex', gap: '0.5rem' }}>
+              <button onClick={() => respondRecordingConsent(true)} className="premium-btn premium-btn-primary" style={{ flex: 1, justifyContent: 'center' }}>{t('room.recording_consent_accept')}</button>
+              <button onClick={() => respondRecordingConsent(false)} className="premium-btn premium-btn-secondary" style={{ flex: 1, justifyContent: 'center' }}>{t('room.recording_consent_decline')}</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {recConsent === 'declined' && (
+        <div role="dialog" aria-label={t('room.recording_consent_title')} style={{ position: 'fixed', inset: 0, zIndex: 300, backgroundColor: 'rgba(2, 6, 23, 0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
+          <div style={{ width: '100%', maxWidth: '420px', backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '1.25rem' }}>
+            <h4 style={{ margin: '0 0 0.5rem', fontSize: '1.05rem', fontFamily: 'var(--font-heading)' }}>{t('room.recording_consent_title')}</h4>
+            <p style={{ margin: '0 0 1rem', fontSize: '0.9rem', color: 'var(--text-muted)' }}>{t('room.recording_consent_declined')}</p>
+            <button onClick={() => { recConsentRef.current = 'idle'; setRecConsent('idle'); }} className="premium-btn premium-btn-secondary" style={{ width: '100%', justifyContent: 'center' }}>{t('common.close')}</button>
+          </div>
+        </div>
+      )}
+
       {/* Floating Invite Info Card Overlay */}
       {showMeetingInfo && (
         <div ref={infoCardRef} style={{
@@ -14629,7 +14731,7 @@ ${interviewCode}`);
           {/* Record (local, on this device) */}
           <button
             className="mobile-hidden"
-            onClick={() => { if (isRecording) stopRecording(); else startRecording(); }}
+            onClick={() => { if (isRecording) { stopRecording(); setConsentRecording(false); } else if (isP2PCall) { requestRecordingConsent(); } else { startRecording(); } }}
             style={{
               width: '56px',
               height: '56px',
@@ -14993,6 +15095,67 @@ ${interviewCode}`);
             <span style={{ fontSize: '0.55rem', fontWeight: 600 }}>{t('room.sign_interpreter_large')}</span>
           </button>
 
+          {/* Parity Wave B (Calls, New 27): live call quality meter.
+              One tap switches low-data mode on or off, reusing the
+              existing low-bandwidth mode. */}
+          {(() => {
+            const word = connectionQuality === 'excellent' ? t('room.quality_excellent') : connectionQuality === 'good' ? t('room.quality_good') : connectionQuality === 'poor' ? t('room.quality_weak') : connectionQuality === 'lost' ? t('room.quality_poor') : t('room.quality_unknown');
+            const color = word === t('room.quality_excellent') || word === t('room.quality_good') ? '#10B981' : word === t('room.quality_weak') ? '#F59E0B' : word === t('room.quality_poor') ? '#EF4444' : '#64748B';
+            return (
+              <button
+                onClick={() => void setLowBandwidthMode(!lowBandwidthRef.current)}
+                title={lowBandwidth ? t('room.low_data_on_tap_off') : t('room.quality_tap_low_data')}
+                style={{
+                  width: '56px',
+                  height: '56px',
+                  borderRadius: '14px',
+                  backgroundColor: lowBandwidth ? 'rgba(250, 189, 2, 0.15)' : 'rgba(255, 255, 255, 0.1)',
+                  border: lowBandwidth ? '1px solid #FABD02' : 'none',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '2px',
+                  color: 'white',
+                  cursor: 'pointer',
+                  transition: 'all 0.2s ease',
+                  backdropFilter: 'blur(4px)'
+                }}
+              >
+                <span style={{ width: '10px', height: '10px', borderRadius: '50%', backgroundColor: color }} />
+                <span style={{ fontSize: '0.55rem', fontWeight: 600 }}>{lowBandwidth ? t('room.low_data') : word}</span>
+              </button>
+            );
+          })()}
+
+          {/* Parity Wave B (Calls, New 26): minimise the 1 to 1 call to
+              the floating window, so the call keeps running while the
+              user works elsewhere in the app. The floating window has
+              its own way back to full screen. */}
+          <button
+            onClick={() => onMinimizeToggle?.(true)}
+            title={t('room.minimize_to_floating_window')}
+            style={{
+              width: '56px',
+              height: '56px',
+              borderRadius: '14px',
+              backgroundColor: 'rgba(255, 255, 255, 0.1)',
+              border: 'none',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '2px',
+              color: 'white',
+              cursor: 'pointer',
+              transition: 'all 0.2s ease',
+              backdropFilter: 'blur(4px)'
+            }}
+          >
+            <Minimize2 size={18} />
+            <span style={{ fontSize: '0.55rem', fontWeight: 600 }}>{t('room.minimize')}</span>
+          </button>
+
           {/* End Call / Hang Up */}
           <button 
             onClick={handleLeaveOrEnd}
@@ -15035,14 +15198,15 @@ ${interviewCode}`);
               if (!word) return null;
               const color = word === 'Excellent' || word === 'Good' ? '#10B981' : word === 'Weak' ? '#F59E0B' : '#EF4444';
               return (
-                <span
-                  title={avg !== null ? t('room.connection_with_ms', { v1: word.toLowerCase(), v2: avg }) : t('room.connection_status', { v1: word.toLowerCase() })}
+                <button
+                  onClick={() => void setLowBandwidthMode(!lowBandwidthRef.current)}
+                  title={lowBandwidth ? t('room.low_data_on_tap_off') : t('room.quality_tap_low_data')}
                   aria-label={t('room.connection_status', { v1: word.toLowerCase() })}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', marginLeft: '0.5rem', color, fontSize: '0.8rem', fontWeight: 600 }}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', marginLeft: '0.5rem', color, fontSize: '0.8rem', fontWeight: 600, background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
                 >
                   <span style={{ width: '10px', height: '10px', borderRadius: '50%', backgroundColor: color }} />
-                  {word} connection{isLowVideoQuality ? ' · lower video quality' : ''}
-                </span>
+                  {word} connection{isLowVideoQuality ? ' · lower video quality' : ''}{lowBandwidth ? ' · low data' : ''}
+                </button>
               );
             })()}
             {/* Phase D (37): media encryption state, in plain words. */}
