@@ -634,6 +634,38 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
     }
   };
 
+  // Sign in with Apple, through real Supabase OAuth, same pattern as
+  // Google and Microsoft. Apple must be enabled in the Supabase
+  // dashboard (Authentication > Providers > Apple); when it is not,
+  // this fails with a clear message instead of inventing a signed-in
+  // session. Apple sign-in needs a Service ID and key that only Suku
+  // can create in his own Apple Developer account, see
+  // docs/APPLE_SIGNIN_SETUP.md.
+  const handleAppleSSO = async () => {
+    setIsLoading(true);
+    setValidationError('');
+    try {
+      const { data, error } = await supabase.auth.signInWithOAuth({
+        provider: 'apple',
+        options: {
+          redirectTo: window.location.origin
+        }
+      });
+      if (error) throw error;
+      if (data?.url) {
+        window.location.href = data.url;
+      } else {
+        throw new Error(t('auth.no_redirect_url_returned_from'));
+      }
+    } catch (err: any) {
+      console.error('[Auth] Apple sign-in failed:', err);
+      setValidationError(
+        err?.message || 'Apple sign-in may not be enabled for this project yet, use Google, Microsoft or email sign-in instead.'
+      );
+      setIsLoading(false);
+    }
+  };
+
   // Password reset: request the email, then set a new password from the link.
   const handleRequestReset = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1533,6 +1565,41 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
             </svg>
             <span style={{ fontWeight: 600, fontSize: '0.85rem' }}>
               {isLogin ? 'Sign in with Microsoft' : 'Sign up with Microsoft'}
+            </span>
+          </button>
+        )}
+
+        {/* Sign in with Apple, same pattern as Google and Microsoft. */}
+        {!otpSent && !emailCodeMode && resetView === 'none' && (
+          <button
+            onClick={handleAppleSSO}
+            disabled={isLoading}
+            className="premium-btn premium-btn-secondary"
+            style={{
+              width: '100%',
+              borderColor: '#1E293B',
+              color: 'white',
+              justifyContent: 'center',
+              textTransform: 'none',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.6rem',
+              backgroundColor: 'rgba(255, 255, 255, 0.03)',
+              borderRadius: '8px',
+              padding: '0.65rem 1rem',
+              transition: 'background-color 0.2s'
+            }}
+            onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.08)'; }}
+            onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.03)'; }}
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.03 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2.088-.196-3.837 1.115-4.61 1.115zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.702"
+                fill="#FFFFFF"
+              />
+            </svg>
+            <span style={{ fontWeight: 600, fontSize: '0.85rem' }}>
+              {isLogin ? t('auth.sign_in_with_apple') : t('auth.sign_up_with_apple')}
             </span>
           </button>
         )}
