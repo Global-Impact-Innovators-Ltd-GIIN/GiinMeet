@@ -3,10 +3,24 @@ import {
   Send, Smile, Paperclip, Search, PlusCircle, MoreVertical, 
   Video, CheckCheck, ArrowLeft, MessageSquare, Globe, Languages, Copy, Check, Sparkles,
   Volume2, VolumeX, BarChart2, FolderOpen, Info, FileText, Image, File,
-  ExternalLink, Minimize2, Paintbrush, Calendar, Phone, Users, Lock, Plus, ChevronDown, ClipboardList
+  ExternalLink, Minimize2, Paintbrush, Calendar, Phone, Users, Lock, Plus, ChevronDown, ClipboardList,
+  Reply, Forward, Pin, Star, EyeOff, Pencil, Clock, MapPin, CalendarPlus, Link2, Eye, X
 } from 'lucide-react';
 import { CallPeoplePicker } from './CallPeoplePicker';
-import { giinApi, supabase } from '../supabaseClient';
+import { giinApi, supabase, buildGoogleCalendarUrl, downloadICS } from '../supabaseClient';
+import {
+  ForwardModal, ThreadViewModal, StarredModal, PinnedModal, EditHistoryModal,
+  ScheduleMessageModal, ScheduledListModal, StickerPicker, TaskCreateModal, TasksListModal,
+  AiHelperPanel, LocationModal, ContactModal, EventModal, MeetingLinkModal, ChatVoiceNoteButton,
+} from './ChatRichnessPanels';
+import type { EventFields, MeetingLinkFields } from './ChatRichnessPanels';
+import {
+  loadRichStore, saveRichStore, richKey, newRichId, STICKER_PACKS,
+  buildReplyPayload, parseReply, replyCount, threadReplies, buildForwardPayload, parseForward,
+  buildStickerPayload, parseSticker, buildLocationPayload, parseLocation, buildContactPayload,
+  parseContact, buildEventPayload, parseEvent, buildViewOncePayload, parseViewOnce, plainMessageText,
+} from '../utils/chatRichness';
+import type { RichStore, RichTask, RichFlag, RichScheduled } from '../utils/chatRichness';
 import { useClickOutside, useClickOutsideMany } from '../hooks/useClickOutside';
 import { getLocalBrandName } from '../utils/brand';
 import { AssignmentsPanel } from './AssignmentsPanel';
@@ -534,6 +548,33 @@ export const Chats: React.FC<ChatsProps> = ({
   
   const [showRightPanel, setShowRightPanel] = useState(false);
   const [showCreatePollModal, setShowCreatePollModal] = useState(false);
+
+  // Parity Wave H, chat richness state. The on-device store loads first
+  // and every change saves there immediately, then syncs best-effort to
+  // /api/chat-richness when the SQL has run.
+  const [richStore, setRichStore] = useState<RichStore>(() => loadRichStore());
+  const [richNotConfigured, setRichNotConfigured] = useState(false);
+  const [replyTo, setReplyTo] = useState<Message | null>(null);
+  const [menuMessageId, setMenuMessageId] = useState<string | null>(null);
+  const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState('');
+  const [forwardMessage, setForwardMessage] = useState<Message | null>(null);
+  const [threadMessage, setThreadMessage] = useState<Message | null>(null);
+  const [showStarred, setShowStarred] = useState(false);
+  const [showPinned, setShowPinned] = useState(false);
+  const [showScheduledList, setShowScheduledList] = useState(false);
+  const [showScheduleComposer, setShowScheduleComposer] = useState(false);
+  const [showStickers, setShowStickers] = useState(false);
+  const [taskMessage, setTaskMessage] = useState<Message | null>(null);
+  const [showTasksList, setShowTasksList] = useState(false);
+  const [showAiHelper, setShowAiHelper] = useState(false);
+  const [showLocation, setShowLocation] = useState(false);
+  const [showContact, setShowContact] = useState(false);
+  const [showEvent, setShowEvent] = useState(false);
+  const [showMeetingLink, setShowMeetingLink] = useState(false);
+  const [editHistoryMessage, setEditHistoryMessage] = useState<Message | null>(null);
+  const [viewOnceOpenId, setViewOnceOpenId] = useState<string | null>(null);
+  const viewOnceInputRef = useRef<HTMLInputElement | null>(null);
   const [speakingMessageId, setSpeakingMessageId] = useState<string | null>(null);
 
   const [isPoppedOut, setIsPoppedOut] = useState(false);
@@ -929,6 +970,230 @@ export const Chats: React.FC<ChatsProps> = ({
 
 
 
+
+  // Parity Wave H helpers: store update, server sync, flags, edits,
+  // plain-text send to any thread, view-once files, voice notes.
+  const updateRichStore = (fn: (prev: RichStore) => RichStore) => {
+    setRichStore((prev) => {
+      const next = fn(prev);
+      saveRichStore(next);
+      return next;
+    });
+  };
+
+  const syncRich = (payload: any) => {
+    void giinApi.chatRichnessPost(payload).then((res: any) => {
+      if (res?.error === 'NOT_CONFIGURED') setRichNotConfigured(true);
+      else if (res?.ok) setRichNotConfigured(false);
+    }).catch(() => { /* the on-device copy already saved */ });
+  };
+
+  const setFlagValue = (threadId: string, messageId: string, kind: 'pin' | 'star' | 'hide', value: boolean, snapshotText: string, snapshotSender: string, threadName: string, time: string) => {
+    const key = richKey(threadId, messageId);
+    updateRichStore((prev) => {
+      const flags = { ...prev.flags };
+      const base: RichFlag = flags[key] || { pinned: false, starred: false, hidden: false, snapshotText, snapshotSender, threadName, time };
+      const updated: RichFlag = { ...base, snapshotText, snapshotSender, threadName, time };
+      if (kind === 'pin') updated.pinned = value;
+      if (kind === 'star') updated.starred = value;
+      if (kind === 'hide') updated.hidden = value;
+      if (!updated.pinned && !updated.starred && !updated.hidden) delete flags[key];
+      else flags[key] = updated;
+      return { ...prev, flags };
+    });
+    syncRich({ action: 'flag', threadId, messageId, kind, value, snapshotText, snapshotSender, threadName });
+  };
+
+  const toggleFlag = (m: Message, kind: 'pin' | 'star' | 'hide') => {
+    const key = richKey(activeThreadId, m.id);
+    const current = richStore.flags[key];
+    const nextValue = kind === 'pin' ? !current?.pinned : kind === 'star' ? !current?.starred : !current?.hidden;
+    setFlagValue(activeThreadId, m.id, kind, nextValue, plainMessageText(m.text), m.sender, activeThread?.name || '', m.time);
+  };
+
+  const postMessageToThread = async (threadId: string, payloadText: string): Promise<boolean> => {
+    if (!user) {
+      setSendError('Sign in to send messages. Guests can read, but messaging requires an account.');
+      return false;
+    }
+    const localId = Math.random().toString(36).substr(2, 9);
+    const newMsg: Message = {
+      id: localId,
+      sender: 'You',
+      text: payloadText,
+      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      self: true
+    };
+    setThreads(prev =>
+      prev.map(t => {
+        if (t.id === threadId) {
+          return { ...t, messages: [...t.messages, newMsg] };
+        }
+        return t;
+      })
+    );
+    try {
+      let dbText = payloadText;
+      if (threadId.startsWith('dm_')) {
+        dbText = await encryptMessage(payloadText, threadId);
+      }
+      await giinApi.sendMessage({
+        thread_id: threadId,
+        sender_name: user?.name || 'You',
+        text: dbText,
+        user_id: user?.id
+      });
+      return true;
+    } catch (err: any) {
+      setThreads(prev =>
+        prev.map(t => {
+          if (t.id === threadId) {
+            return { ...t, messages: t.messages.filter(m => m.id !== localId) };
+          }
+          return t;
+        })
+      );
+      setSendError(err?.message || 'Could not send the message. Please check your connection and try again.');
+      return false;
+    }
+  };
+
+  const saveEdit = (m: Message) => {
+    const nextText = editDraft.trim();
+    if (!nextText) {
+      setEditingMessageId(null);
+      return;
+    }
+    const previousText = plainMessageText(m.text);
+    const reply = parseReply(m.text);
+    const fwd = parseForward(m.text);
+    let storedText = nextText;
+    if (reply) storedText = buildReplyPayload(reply.parentId, reply.parentSender, reply.parentText, nextText);
+    else if (fwd) storedText = buildForwardPayload(fwd.fromSender, nextText);
+    if (storedText === m.text) {
+      setEditingMessageId(null);
+      return;
+    }
+    const key = richKey(activeThreadId, m.id);
+    updateRichStore((prev) => {
+      const edits = { ...prev.edits };
+      edits[key] = [...(edits[key] || []), { text: previousText, at: new Date().toLocaleString() }];
+      return { ...prev, edits, editedText: { ...prev.editedText, [key]: storedText } };
+    });
+    syncRich({ action: 'edit', threadId: activeThreadId, messageId: m.id, previousText, newText: nextText });
+    setThreads(prev =>
+      prev.map(t => {
+        if (t.id === activeThreadId) {
+          return { ...t, messages: t.messages.map(x => x.id === m.id ? { ...x, text: storedText } : x) };
+        }
+        return t;
+      })
+    );
+    if (/^[0-9a-f-]{36}$/i.test(m.id)) {
+      void supabase.from('messages').update({ text: storedText }).eq('id', m.id).then(() => undefined);
+    }
+    setEditingMessageId(null);
+    setEditDraft('');
+  };
+
+  const handleViewOnceFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (e.target) e.target.value = '';
+    if (!file || !user || !activeThreadId) return;
+    if (!file.type.startsWith('image/') && !file.type.startsWith('video/')) {
+      setSendError(t('chat.view_once_photo_only'));
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      alert(t('chat.file_is_too_large_please'));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const base64Data = reader.result as string;
+      const filePayload = `[FILE:${file.name}|${file.type}|${base64Data}]`;
+      await postMessageToThread(activeThreadId, buildViewOncePayload(filePayload));
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleVoiceNoteAudio = (dataUrl: string, durationSeconds: number) => {
+    if (!activeThreadId) return;
+    const payload = `[FILE:voice-note-${durationSeconds}s.webm|audio/webm|${dataUrl}]`;
+    void postMessageToThread(activeThreadId, payload);
+  };
+
+  // Load the server copy of flags, edits, tasks and scheduled messages
+  // once, and merge it into the on-device store. A NOT_CONFIGURED
+  // answer only raises the honest setup banner, it never breaks chat.
+  useEffect(() => {
+    let alive = true;
+    void giinApi.chatRichnessList().then((res: any) => {
+      if (!alive) return;
+      if (res?.ok) {
+        setRichNotConfigured(false);
+        updateRichStore((prev) => {
+          const next: RichStore = { ...prev, flags: { ...prev.flags }, edits: { ...prev.edits }, editedText: { ...prev.editedText }, tasks: [...prev.tasks], scheduled: [...prev.scheduled] };
+          (res.flags || []).forEach((f: any) => {
+            const key = richKey(f.threadId || '', f.messageId || '');
+            const existing = next.flags[key] || { pinned: false, starred: false, hidden: false, snapshotText: f.snapshotText || '', snapshotSender: f.snapshotSender || '', threadName: f.threadName || '', time: '' };
+            const updated: RichFlag = { ...existing };
+            if (f.kind === 'pin') updated.pinned = true;
+            if (f.kind === 'star') updated.starred = true;
+            if (f.kind === 'hide') updated.hidden = true;
+            updated.snapshotText = f.snapshotText || existing.snapshotText;
+            updated.snapshotSender = f.snapshotSender || existing.snapshotSender;
+            updated.threadName = f.threadName || existing.threadName;
+            next.flags[key] = updated;
+          });
+          (res.edits || []).forEach((e: any) => {
+            const key = richKey(e.threadId || '', e.messageId || '');
+            const list = [...(next.edits[key] || [])];
+            if (e.previousText && !list.some((x) => x.text === e.previousText)) list.push({ text: e.previousText, at: e.createdAt || '' });
+            next.edits[key] = list;
+            if (e.newText) next.editedText[key] = e.newText;
+          });
+          (res.tasks || []).forEach((tk: any) => {
+            const mapped: RichTask = { id: tk.id, title: tk.title, assigneeId: tk.assigneeId, assigneeName: tk.assigneeName, threadId: tk.threadId, threadName: tk.threadName, sourceMessageId: tk.sourceMessageId, sourceText: tk.sourceText, sourceSender: tk.sourceSender, dueAt: tk.dueAt || '', status: tk.status === 'done' ? 'done' : 'open', createdAt: tk.createdAt || '', serverSaved: true };
+            const idx = next.tasks.findIndex((x) => x.id === mapped.id);
+            if (idx >= 0) next.tasks[idx] = mapped;
+            else next.tasks.push(mapped);
+          });
+          (res.scheduled || []).forEach((sc: any) => {
+            const mapped: RichScheduled = { id: sc.id, threadId: sc.threadId, threadName: sc.threadName, text: sc.text, sendAt: sc.sendAt, status: sc.status === 'sent' ? 'sent' : sc.status === 'cancelled' ? 'cancelled' : 'pending', createdAt: sc.createdAt || '', serverSaved: true };
+            const idx = next.scheduled.findIndex((x) => x.id === mapped.id);
+            if (idx >= 0) next.scheduled[idx] = mapped;
+            else next.scheduled.push(mapped);
+          });
+          return next;
+        });
+      } else if (res?.error === 'NOT_CONFIGURED') {
+        setRichNotConfigured(true);
+      }
+    }).catch(() => { /* the on-device copy already works */ });
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Scheduled messages: every 20 seconds, send any that are due. The
+  // send only happens while this device is open, the modal says so.
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const now = Date.now();
+      const due = richStore.scheduled.filter((item) => item.status === 'pending' && Date.parse(item.sendAt) <= now);
+      if (due.length === 0) return;
+      due.forEach((item) => {
+        void postMessageToThread(item.threadId, item.text).then((sent) => {
+          if (!sent) return;
+          updateRichStore((prev) => ({ ...prev, scheduled: prev.scheduled.map((x) => x.id === item.id ? { ...x, status: 'sent' } : x) }));
+          syncRich({ action: 'schedule-sent', scheduledId: item.id });
+        });
+      });
+    }, 20000);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [richStore.scheduled]);
+
   // Search profiles database for new contact
   const handleSearchContact = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1248,8 +1513,9 @@ export const Chats: React.FC<ChatsProps> = ({
 
     const currentText = chatInput;
     setChatInput('');
+    const replyPayload = replyTo ? buildReplyPayload(replyTo.id, replyTo.sender, plainMessageText(replyTo.text), currentText) : currentText;
 
-    let textToSend = currentText;
+    let textToSend = replyPayload;
     let whisperToId: string | null = null;
     if (activeThreadId.startsWith('group_') && whisperTargetUserId) {
       const whisperSeed = [activeThreadId, user?.id, whisperTargetUserId].sort().join('_');
@@ -1263,7 +1529,7 @@ export const Chats: React.FC<ChatsProps> = ({
     const newMsg: Message = {
       id: localId,
       sender: 'You',
-      text: currentText,
+      text: textToSend,
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       self: true,
       whisperToId
@@ -1291,6 +1557,7 @@ export const Chats: React.FC<ChatsProps> = ({
         user_id: user?.id || undefined
       });
       setWhisperTargetUserId('');
+      setReplyTo(null);
     } catch (err: any) {
       console.error('Failed to send user message to database:', err);
       // The message was never saved: remove the optimistic copy so it is not
@@ -1370,6 +1637,140 @@ export const Chats: React.FC<ChatsProps> = ({
   };
 
   const renderMessageContent = (text: string, self: boolean, mId: string) => {
+    // Parity Wave H, card payloads (reply, forward, sticker, location,
+    // contact, event, view-once). Each renders a real card, never a toast.
+    const reply = parseReply(text);
+    if (reply) {
+      return (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', minWidth: '200px' }}>
+          <button
+            type="button"
+            onClick={() => {
+              const parent = activeThread?.messages.find((x) => x.id === reply.parentId);
+              if (parent) setThreadMessage(parent);
+            }}
+            style={{ display: 'block', textAlign: 'left', padding: '0.4rem 0.6rem', borderRadius: '6px', border: 'none', borderLeft: `3px solid ${self ? 'rgba(255,255,255,0.6)' : 'var(--color-primary)'}`, backgroundColor: self ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.04)', color: 'inherit', cursor: 'pointer', fontSize: '0.75rem' }}
+          >
+            <span style={{ fontWeight: 700, display: 'block' }}>{reply.parentSender}</span>
+            <span style={{ opacity: 0.85 }}>{reply.parentText}</span>
+          </button>
+          {parseMarkdownText(reply.body)}
+        </div>
+      );
+    }
+    const fwd = parseForward(text);
+    if (fwd) {
+      return (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem', minWidth: '200px' }}>
+          <span style={{ fontSize: '0.7rem', fontWeight: 700, opacity: 0.75 }}>{t('chat.forwarded_from', { v1: fwd.fromSender })}</span>
+          {renderMessageContent(fwd.body, self, mId)}
+        </div>
+      );
+    }
+    const sticker = parseSticker(text);
+    if (sticker) {
+      const pack = STICKER_PACKS.find((p) => p.id === sticker.packId);
+      return (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem', alignItems: 'flex-start' }}>
+          <span style={{ padding: '0.75rem 1.1rem', borderRadius: '18px', border: '2px solid var(--color-accent)', backgroundColor: 'rgba(250, 189, 2, 0.12)', color: self ? 'white' : 'var(--text-main)', fontSize: '1.05rem', fontWeight: 800 }}>{sticker.label}</span>
+          <span style={{ fontSize: '0.65rem', opacity: 0.7 }}>{pack ? pack.title : sticker.packId}</span>
+        </div>
+      );
+    }
+    const loc = parseLocation(text);
+    if (loc) {
+      const stopped = !!richStore.locationStopped[mId];
+      const hasCoords = !Number.isNaN(loc.lat) && !Number.isNaN(loc.lng);
+      return (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', minWidth: '220px' }}>
+          <span style={{ fontSize: '0.85rem', fontWeight: 700 }}>{loc.label}</span>
+          {hasCoords && <span style={{ fontSize: '0.75rem', opacity: 0.8 }}>{loc.lat.toFixed(5)}, {loc.lng.toFixed(5)}</span>}
+          <span style={{ fontSize: '0.75rem', opacity: 0.8 }}>{loc.duration === 'pin-once' ? t('chat.location_pin_once') : `${t('chat.share_location')} · ${loc.duration}`}</span>
+          {hasCoords && (
+            <a href={`https://www.google.com/maps?q=${loc.lat},${loc.lng}`} target="_blank" rel="noopener noreferrer" style={{ fontSize: '0.8rem', fontWeight: 700, color: self ? '#FABD02' : 'var(--color-primary)' }}>{t('chat.open_in_maps')}</a>
+          )}
+          {loc.duration !== 'pin-once' && !stopped && (
+            <button type="button" onClick={() => updateRichStore((prev) => ({ ...prev, locationStopped: { ...prev.locationStopped, [mId]: true } }))} style={{ alignSelf: 'flex-start', background: 'none', border: '1px solid var(--border-color)', borderRadius: '9999px', padding: '0.25rem 0.75rem', fontSize: '0.75rem', cursor: 'pointer', color: 'inherit' }}>{t('chat.stop_sharing')}</button>
+          )}
+          {stopped && <span style={{ fontSize: '0.75rem', fontWeight: 700 }}>{t('chat.sharing_stopped')}</span>}
+        </div>
+      );
+    }
+    const contact = parseContact(text);
+    if (contact) {
+      return (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', minWidth: '220px' }}>
+          <span style={{ fontSize: '0.9rem', fontWeight: 700 }}>{contact.name}</span>
+          <span style={{ fontSize: '0.8rem', opacity: 0.85 }}>{contact.email}</span>
+          <div style={{ display: 'flex', gap: '0.5rem' }}>
+            <button type="button" onClick={() => handleStartChatWithContact({ id: contact.id, name: contact.name })} style={{ background: self ? 'white' : 'var(--color-primary)', color: self ? 'var(--color-primary)' : 'white', border: 'none', borderRadius: '9999px', padding: '0.35rem 0.9rem', fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer' }}>{t('chat.message_contact')}</button>
+            <button type="button" onClick={() => { if (navigator.clipboard) void navigator.clipboard.writeText(contact.email); }} style={{ background: 'none', border: '1px solid var(--border-color)', borderRadius: '9999px', padding: '0.35rem 0.9rem', fontSize: '0.8rem', fontWeight: 600, cursor: 'pointer', color: 'inherit' }}>{t('chat.copy_email')}</button>
+          </div>
+        </div>
+      );
+    }
+    const ev = parseEvent(text);
+    if (ev) {
+      const startIso = `${ev.date}T${ev.start}:00`;
+      const mins = Math.max(15, Math.round((new Date(`${ev.date}T${ev.end}:00`).getTime() - new Date(startIso).getTime()) / 60000));
+      const meetingLike = { id: ev.meetingId || 'event', title: ev.title, time: startIso, duration: `${mins} minutes`, passcode: ev.passcode || null };
+      return (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', minWidth: '240px' }}>
+          <span style={{ fontSize: '0.85rem', fontWeight: 700 }}>{ev.title}</span>
+          <span style={{ fontSize: '0.8rem' }}>{ev.date} · {ev.start} - {ev.end}</span>
+          {ev.where && <span style={{ fontSize: '0.8rem', opacity: 0.85 }}>{ev.where}</span>}
+          {ev.details && <span style={{ fontSize: '0.8rem', opacity: 0.85 }}>{ev.details}</span>}
+          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+            {ev.meetingId && (
+              <button type="button" onClick={() => onJoinCall?.(ev.meetingId, ev.passcode)} style={{ background: self ? 'white' : 'var(--color-primary)', color: self ? 'var(--color-primary)' : 'white', border: 'none', borderRadius: '9999px', padding: '0.35rem 0.9rem', fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer' }}>{t('chat.join_meeting')}</button>
+            )}
+            <button type="button" onClick={() => window.open(buildGoogleCalendarUrl(meetingLike), '_blank')} style={{ background: 'none', border: '1px solid var(--border-color)', borderRadius: '9999px', padding: '0.35rem 0.9rem', fontSize: '0.8rem', fontWeight: 600, cursor: 'pointer', color: 'inherit' }}>{t('chat.add_to_calendar')}</button>
+            <button type="button" onClick={() => downloadICS(meetingLike)} style={{ background: 'none', border: '1px solid var(--border-color)', borderRadius: '9999px', padding: '0.35rem 0.9rem', fontSize: '0.8rem', fontWeight: 600, cursor: 'pointer', color: 'inherit' }}>ICS</button>
+          </div>
+        </div>
+      );
+    }
+    const vo = parseViewOnce(text);
+    if (vo) {
+      const viewed = !!richStore.viewedOnce[mId];
+      const open = viewOnceOpenId === mId;
+      if (self) {
+        return (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+            {renderMessageContent(vo.filePayload, self, mId)}
+            <span style={{ fontSize: '0.7rem', fontWeight: 700, opacity: 0.75 }}>{t('chat.view_once_sent')}</span>
+          </div>
+        );
+      }
+      if (viewed && !open) {
+        return <span style={{ fontSize: '0.85rem', fontStyle: 'italic', opacity: 0.8 }}>{t('chat.view_once_viewed')}</span>;
+      }
+      if (!open) {
+        return (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', minWidth: '200px' }}>
+            <span style={{ fontSize: '0.85rem', fontWeight: 700 }}>{t('chat.view_once_photo')}</span>
+            <button
+              type="button"
+              onClick={() => {
+                setViewOnceOpenId(mId);
+                updateRichStore((prev) => ({ ...prev, viewedOnce: { ...prev.viewedOnce, [mId]: true } }));
+                syncRich({ action: 'view-once', threadId: activeThreadId, messageId: mId });
+              }}
+              style={{ background: self ? 'white' : 'var(--color-primary)', color: self ? 'var(--color-primary)' : 'white', border: 'none', borderRadius: '9999px', padding: '0.45rem 1rem', fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer' }}
+            >
+              {t('chat.view_once_open')}
+            </button>
+            <span style={{ fontSize: '0.7rem', opacity: 0.75 }}>{t('chat.view_once_note')}</span>
+          </div>
+        );
+      }
+      return (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+          {renderMessageContent(vo.filePayload, self, mId)}
+          <button type="button" onClick={() => setViewOnceOpenId(null)} style={{ alignSelf: 'flex-start', background: 'none', border: '1px solid var(--border-color)', borderRadius: '9999px', padding: '0.25rem 0.75rem', fontSize: '0.75rem', cursor: 'pointer', color: 'inherit' }}>{t('chat.view_once_viewed')}</button>
+        </div>
+      );
+    }
     // Check for call invite card log
     const callInviteRegex = /^📞 CALL_INVITE:([^:]+):([^:]+):(.+)$/;
     const inviteMatch = text.match(callInviteRegex);
@@ -1807,6 +2208,8 @@ export const Chats: React.FC<ChatsProps> = ({
     setShowEmojiPicker(false);
   };
 
+  const pinnedInThread = Object.entries(richStore.flags).filter(([key, f]) => f.pinned && key.startsWith(`${activeThreadId}::`));
+
   const filteredThreads = threads.filter(t => 
     t.name.toLowerCase().includes(searchQuery.toLowerCase())
   );
@@ -1843,6 +2246,27 @@ export const Chats: React.FC<ChatsProps> = ({
               style={{ background: 'none', border: 'none', color: 'var(--color-secondary)', cursor: 'pointer', display: 'flex', alignItems: 'center' }}
             >
               <PlusCircle size={20} />
+            </button>
+            <button
+              onClick={() => setShowStarred(true)}
+              title={t('chat.starred_messages')}
+              style={{ background: 'none', border: 'none', color: '#FABD02', cursor: 'pointer', display: 'flex', alignItems: 'center' }}
+            >
+              <Star size={20} />
+            </button>
+            <button
+              onClick={() => setShowTasksList(true)}
+              title={t('chat.tasks_from_messages')}
+              style={{ background: 'none', border: 'none', color: 'var(--color-primary)', cursor: 'pointer', display: 'flex', alignItems: 'center' }}
+            >
+              <ClipboardList size={20} />
+            </button>
+            <button
+              onClick={() => setShowScheduledList(true)}
+              title={t('chat.scheduled_messages')}
+              style={{ background: 'none', border: 'none', color: 'var(--color-secondary)', cursor: 'pointer', display: 'flex', alignItems: 'center' }}
+            >
+              <Clock size={20} />
             </button>
           </div>
         </div>
@@ -2083,6 +2507,20 @@ export const Chats: React.FC<ChatsProps> = ({
                     }}
                   />
                 )}
+                <button
+                  onClick={() => setShowAiHelper(true)}
+                  title={t('chat.ai_helper')}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    color: 'var(--color-accent)',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center'
+                  }}
+                >
+                  <Sparkles size={18} />
+                </button>
                 <button 
                   onClick={() => setIsPoppedOut(!isPoppedOut)}
                   title={isPoppedOut ? "Dock Conversation" : "Pop Out Floating HUD"}
@@ -2132,8 +2570,35 @@ export const Chats: React.FC<ChatsProps> = ({
                 </span>
               </div>
 
-              {activeThread.messages.map((m) => (
-                <div 
+              {richNotConfigured && (
+                <div style={{ textAlign: 'center', margin: '0.25rem 0' }}>
+                  <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', backgroundColor: 'rgba(250, 189, 2, 0.08)', padding: '0.25rem 0.75rem', borderRadius: '9999px', border: '1px solid rgba(250, 189, 2, 0.35)' }}>
+                    {t('chat.richness_setup_note')}
+                  </span>
+                </div>
+              )}
+
+              {pinnedInThread.length > 0 && (
+                <div style={{ textAlign: 'center', margin: '0.25rem 0' }}>
+                  <button
+                    type="button"
+                    onClick={() => setShowPinned(true)}
+                    style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--color-primary)', backgroundColor: 'rgba(var(--color-primary-rgb), 0.08)', padding: '0.35rem 0.9rem', borderRadius: '9999px', border: '1px solid var(--border-color)', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                  >
+                    <Pin size={12} />
+                    <span>{t('chat.pinned_messages')} · {pinnedInThread.length}</span>
+                  </button>
+                </div>
+              )}
+
+              {activeThread.messages.map((m) => {
+                const flagKey = richKey(activeThreadId, m.id);
+                const meta = richStore.flags[flagKey];
+                const msgEdits = richStore.edits[flagKey] || [];
+                const shownText = richStore.editedText[flagKey] || m.text;
+                const replyTotal = replyCount(activeThread.messages, m.id);
+                return (
+                <div
                   key={m.id}
                   onMouseEnter={() => setHoveredMessageId(m.id)}
                   onMouseLeave={() => setHoveredMessageId(null)}
@@ -2147,6 +2612,46 @@ export const Chats: React.FC<ChatsProps> = ({
                     padding: '0.25rem 0'
                   }}
                 >
+                  {meta?.hidden ? (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', padding: '0.75rem 1rem', borderRadius: '16px', border: '1px dashed var(--border-color)', backgroundColor: 'var(--bg-app)', fontSize: '0.85rem', color: 'var(--text-muted)', fontStyle: 'italic' }}>
+                      <span>{t('chat.message_hidden')}</span>
+                      <span style={{ fontSize: '0.75rem', fontStyle: 'normal' }}>{t('chat.message_hidden_note')}</span>
+                      <button type="button" onClick={() => toggleFlag(m, 'hide')} style={{ alignSelf: 'flex-start', background: 'none', border: '1px solid var(--border-color)', borderRadius: '9999px', padding: '0.25rem 0.75rem', fontSize: '0.75rem', cursor: 'pointer', color: 'var(--text-main)', fontStyle: 'normal' }}>{t('chat.unhide_message')}</button>
+                    </div>
+                  ) : (
+                  <>
+                  {menuMessageId === m.id && (
+                    <div style={{
+                      position: 'absolute',
+                      top: '18px',
+                      left: m.self ? 'auto' : '10px',
+                      right: m.self ? '10px' : 'auto',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '0.15rem',
+                      backgroundColor: 'var(--bg-card)',
+                      border: '1px solid var(--border-color)',
+                      borderRadius: '10px',
+                      padding: '0.4rem',
+                      boxShadow: 'var(--shadow-lg)',
+                      zIndex: 30,
+                      minWidth: '170px'
+                    }}>
+                      <button type="button" onClick={() => { setReplyTo(m); setMenuMessageId(null); }} className="plus-menu-item"><Reply size={14} /><span>{t('chat.reply')}</span></button>
+                      <button type="button" onClick={() => { setForwardMessage(m); setMenuMessageId(null); }} className="plus-menu-item"><Forward size={14} /><span>{t('chat.forward')}</span></button>
+                      <button type="button" onClick={() => { setThreadMessage(m); setMenuMessageId(null); }} className="plus-menu-item"><MessageSquare size={14} /><span>{t('chat.view_thread')}</span></button>
+                      <button type="button" onClick={() => { toggleFlag(m, 'pin'); setMenuMessageId(null); }} className="plus-menu-item"><Pin size={14} /><span>{meta?.pinned ? t('chat.unpin_message') : t('chat.pin_message')}</span></button>
+                      <button type="button" onClick={() => { toggleFlag(m, 'star'); setMenuMessageId(null); }} className="plus-menu-item"><Star size={14} /><span>{meta?.starred ? t('chat.unstar_message') : t('chat.star_message')}</span></button>
+                      <button type="button" onClick={() => { toggleFlag(m, 'hide'); setMenuMessageId(null); }} className="plus-menu-item"><EyeOff size={14} /><span>{t('chat.hide_message')}</span></button>
+                      {m.self && (
+                        <button type="button" onClick={() => { setEditingMessageId(m.id); setEditDraft(plainMessageText(m.text)); setMenuMessageId(null); }} className="plus-menu-item"><Pencil size={14} /><span>{t('chat.edit_message')}</span></button>
+                      )}
+                      <button type="button" onClick={() => { setTaskMessage(m); setMenuMessageId(null); }} className="plus-menu-item"><ClipboardList size={14} /><span>{t('chat.make_a_task')}</span></button>
+                      {msgEdits.length > 0 && (
+                        <button type="button" onClick={() => { setEditHistoryMessage(m); setMenuMessageId(null); }} className="plus-menu-item"><Clock size={14} /><span>{t('chat.edit_history')}</span></button>
+                      )}
+                    </div>
+                  )}
                   {/* Floating Action Popover on Hover */}
                   {hoveredMessageId === m.id && (
                     <div style={{
@@ -2189,7 +2694,7 @@ export const Chats: React.FC<ChatsProps> = ({
 
                       <button
                         type="button"
-                        onClick={() => handleTranslateMessage(m.id, m.text)}
+                        onClick={() => handleTranslateMessage(m.id, shownText)}
                         title={t('chat.translate_message')}
                         style={{
                           background: 'none',
@@ -2209,7 +2714,7 @@ export const Chats: React.FC<ChatsProps> = ({
 
                       <button
                         type="button"
-                        onClick={() => handleSpeechMessage(m.id, m.text)}
+                        onClick={() => handleSpeechMessage(m.id, shownText)}
                         title={speakingMessageId === m.id ? "Stop Reading" : "Read Aloud"}
                         style={{
                           background: 'none',
@@ -2226,6 +2731,28 @@ export const Chats: React.FC<ChatsProps> = ({
                       >
                         {speakingMessageId === m.id ? <VolumeX size={11} /> : <Volume2 size={11} />}
                       </button>
+
+                      <div style={{ width: '1px', height: '14px', backgroundColor: 'var(--border-color)', margin: '0 0.15rem' }} />
+
+                      <button
+                        type="button"
+                        onClick={() => setMenuMessageId(menuMessageId === m.id ? null : m.id)}
+                        title={t('chat.more_options')}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          color: menuMessageId === m.id ? 'var(--color-primary)' : 'var(--text-muted)',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          padding: '0.15rem',
+                          transition: 'transform 0.1s ease'
+                        }}
+                        onMouseEnter={(e) => e.currentTarget.style.transform = 'scale(1.2)'}
+                        onMouseLeave={(e) => e.currentTarget.style.transform = 'scale(1)'}
+                      >
+                        <MoreVertical size={11} />
+                      </button>
                     </div>
                   )}
 
@@ -2233,6 +2760,8 @@ export const Chats: React.FC<ChatsProps> = ({
                     <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-main)' }}>
                       {m.sender}
                     </span>
+                    {meta?.pinned && <Pin size={11} style={{ color: 'var(--color-primary)' }} />}
+                    {meta?.starred && <Star size={11} style={{ color: '#FABD02' }} />}
                     <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>
                       {m.time}
                     </span>
@@ -2243,7 +2772,7 @@ export const Chats: React.FC<ChatsProps> = ({
                     borderRadius: m.self ? '16px 16px 2px 16px' : '16px 16px 16px 2px',
                     background: !!m.whisperToId 
                       ? (m.self ? 'linear-gradient(135deg, var(--color-primary) 0%, #4F46E5 100%)' : 'rgba(99, 102, 241, 0.12)')
-                      : (user && m.text.toLowerCase().includes(`@${user.name.toLowerCase()}`) && !m.self
+                      : (user && shownText.toLowerCase().includes(`@${user.name.toLowerCase()}`) && !m.self
                         ? 'rgba(250, 189, 2, 0.12)' 
                         : (m.self ? 'var(--color-primary)' : 'var(--bg-app)')),
                     color: m.self ? 'white' : 'var(--text-main)',
@@ -2251,7 +2780,7 @@ export const Chats: React.FC<ChatsProps> = ({
                     lineHeight: 1.45,
                     border: !!m.whisperToId
                       ? (m.self ? '1px dashed rgba(255,255,255,0.4)' : '1.5px dashed #6366F1')
-                      : (user && m.text.toLowerCase().includes(`@${user.name.toLowerCase()}`) && !m.self
+                      : (user && shownText.toLowerCase().includes(`@${user.name.toLowerCase()}`) && !m.self
                         ? '1.5px solid #FABD02'
                         : (m.self ? 'none' : '1px solid var(--border-color)')),
                     boxShadow: 'var(--shadow-sm)'
@@ -2264,7 +2793,22 @@ export const Chats: React.FC<ChatsProps> = ({
                         </span>
                       </div>
                     )}
-                    {renderMessageContent(m.text, m.self, m.id)}
+                    {editingMessageId === m.id ? (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', minWidth: '220px' }}>
+                        <textarea
+                          value={editDraft}
+                          onChange={(e) => setEditDraft(e.target.value)}
+                          rows={3}
+                          style={{ width: '100%', padding: '0.5rem 0.75rem', borderRadius: '8px', border: '1px solid var(--border-color)', backgroundColor: 'var(--bg-app)', color: 'var(--text-main)', fontSize: '0.85rem', resize: 'vertical' }}
+                        />
+                        <div style={{ display: 'flex', gap: '0.5rem' }}>
+                          <button type="button" onClick={() => saveEdit(m)} style={{ padding: '0.35rem 0.9rem', borderRadius: '9999px', border: 'none', backgroundColor: 'var(--color-primary)', color: 'white', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer' }}>{t('chat.save')}</button>
+                          <button type="button" onClick={() => { setEditingMessageId(null); setEditDraft(''); }} style={{ padding: '0.35rem 0.9rem', borderRadius: '9999px', border: '1px solid var(--border-color)', background: 'none', color: 'inherit', fontWeight: 600, fontSize: '0.8rem', cursor: 'pointer' }}>{t('chat.cancel')}</button>
+                        </div>
+                      </div>
+                    ) : (
+                      renderMessageContent(shownText, m.self, m.id)
+                    )}
 
                     {/* Translating loader status */}
                     {translatingMessageId === m.id && (
@@ -2347,14 +2891,37 @@ export const Chats: React.FC<ChatsProps> = ({
                     </div>
                   )}
 
+                  {replyTotal > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setThreadMessage(m)}
+                      style={{ display: 'flex', alignItems: 'center', gap: '3px', background: 'none', border: 'none', color: 'var(--color-primary)', fontSize: '0.7rem', fontWeight: 700, cursor: 'pointer', marginTop: '0.25rem', padding: 0 }}
+                    >
+                      <Reply size={11} />
+                      <span>{t('chat.view_thread')} · {t('chat.replies_count', { v1: replyTotal })}</span>
+                    </button>
+                  )}
+
+                  {msgEdits.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setEditHistoryMessage(m)}
+                      style={{ background: 'none', border: 'none', color: 'var(--text-muted)', fontSize: '0.65rem', fontStyle: 'italic', cursor: 'pointer', marginTop: '0.15rem', padding: 0, alignSelf: m.self ? 'flex-end' : 'flex-start' }}
+                    >
+                      {t('chat.edited_label')}
+                    </button>
+                  )}
+
                   {m.self && (
                     <span style={{ display: 'flex', alignItems: 'center', gap: '2px', color: 'var(--color-secondary)', fontSize: '0.65rem', marginTop: '0.15rem' }}>
                       <CheckCheck size={12} />
                       <span>{t('chat.delivered')}</span>
                     </span>
                   )}
+                  </>)}
                 </div>
-              ))}
+              );
+            })}
 
               {/* Animated Typing Indicator */}
               {(() => {
@@ -2648,12 +3215,31 @@ export const Chats: React.FC<ChatsProps> = ({
                 </div>
               )}
 
+              {replyTo && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.75rem', padding: '0.5rem 0.75rem', borderRadius: '8px', backgroundColor: 'rgba(var(--color-primary-rgb), 0.06)', border: '1px solid var(--border-color)', fontSize: '0.8rem' }}>
+                  <Reply size={14} style={{ color: 'var(--color-primary)', flexShrink: 0 }} />
+                  <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <strong>{replyTo.sender}:</strong> {plainMessageText(replyTo.text).slice(0, 120)}
+                  </span>
+                  <button type="button" onClick={() => setReplyTo(null)} aria-label="Cancel reply" style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', display: 'flex' }}>
+                    <X size={16} />
+                  </button>
+                </div>
+              )}
+
               <form onSubmit={handleSendMessage} style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
                 <input 
                   type="file" 
                   ref={fileInputRef} 
                   onChange={handleFileChange} 
                   style={{ display: 'none' }} 
+                />
+                <input
+                  type="file"
+                  ref={viewOnceInputRef}
+                  accept="image/*,video/*"
+                  onChange={handleViewOnceFileChange}
+                  style={{ display: 'none' }}
                 />
                 
                 {/* Plus Menu Button & Popover */}
@@ -2743,6 +3329,72 @@ export const Chats: React.FC<ChatsProps> = ({
                       >
                         <Paintbrush size={16} />
                         <span>{t('chat.doodle_board')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowPlusMenu(false);
+                          setShowLocation(true);
+                        }}
+                        className="plus-menu-item"
+                      >
+                        <MapPin size={16} />
+                        <span>{t('chat.share_location')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowPlusMenu(false);
+                          setShowContact(true);
+                        }}
+                        className="plus-menu-item"
+                      >
+                        <Users size={16} />
+                        <span>{t('chat.share_contact')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowPlusMenu(false);
+                          setShowEvent(true);
+                        }}
+                        className="plus-menu-item"
+                      >
+                        <CalendarPlus size={16} />
+                        <span>{t('chat.create_event')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowPlusMenu(false);
+                          setShowMeetingLink(true);
+                        }}
+                        className="plus-menu-item"
+                      >
+                        <Link2 size={16} />
+                        <span>{t('chat.create_meeting_link')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowPlusMenu(false);
+                          viewOnceInputRef.current?.click();
+                        }}
+                        className="plus-menu-item"
+                      >
+                        <Eye size={16} />
+                        <span>{t('chat.view_once_photo')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowPlusMenu(false);
+                          setShowStickers(true);
+                        }}
+                        className="plus-menu-item"
+                      >
+                        <Image size={16} />
+                        <span>{t('chat.stickers')}</span>
                       </button>
                     </div>
                   )}
@@ -2905,6 +3557,17 @@ export const Chats: React.FC<ChatsProps> = ({
                   className="premium-input"
                   style={{ flex: 1, borderRadius: '9999px', padding: '0.75rem 1.5rem', border: whisperTargetUserId ? '1.5px dashed #6366F1' : '1px solid var(--border-color)' }}
                 />
+
+                <button
+                  type="button"
+                  onClick={() => setShowScheduleComposer(true)}
+                  title={t('chat.schedule_message')}
+                  style={{ background: 'none', border: 'none', color: chatInput.trim() ? 'var(--color-primary)' : 'var(--text-muted)', cursor: 'pointer', display: 'flex', alignItems: 'center', padding: '0.25rem' }}
+                >
+                  <Clock size={20} />
+                </button>
+
+                <ChatVoiceNoteButton onAudio={handleVoiceNoteAudio} />
 
                 <button 
                   type="submit" 
@@ -3992,6 +4655,18 @@ export const Chats: React.FC<ChatsProps> = ({
                     </div>
                   )}
 
+                  {replyTo && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '0.5rem', padding: '0.4rem 0.6rem', borderRadius: '8px', backgroundColor: 'rgba(var(--color-primary-rgb), 0.06)', border: '1px solid var(--border-color)', fontSize: '0.75rem' }}>
+                      <Reply size={12} style={{ color: 'var(--color-primary)', flexShrink: 0 }} />
+                      <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        <strong>{replyTo.sender}:</strong> {plainMessageText(replyTo.text).slice(0, 80)}
+                      </span>
+                      <button type="button" onClick={() => setReplyTo(null)} aria-label="Cancel reply" style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', display: 'flex' }}>
+                        <X size={14} />
+                      </button>
+                    </div>
+                  )}
+
                   <form onSubmit={handleSendMessage} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', position: 'relative' }}>
                     {/* Plus Menu Button & Popover */}
                     <div ref={plusMobileRef} style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
@@ -4080,6 +4755,72 @@ export const Chats: React.FC<ChatsProps> = ({
                           >
                             <Paintbrush size={14} />
                             <span>{t('chat.doodle_board')}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowPlusMenu(false);
+                              setShowLocation(true);
+                            }}
+                            className="plus-menu-item"
+                          >
+                            <MapPin size={14} />
+                            <span>{t('chat.share_location')}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowPlusMenu(false);
+                              setShowContact(true);
+                            }}
+                            className="plus-menu-item"
+                          >
+                            <Users size={14} />
+                            <span>{t('chat.share_contact')}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowPlusMenu(false);
+                              setShowEvent(true);
+                            }}
+                            className="plus-menu-item"
+                          >
+                            <CalendarPlus size={14} />
+                            <span>{t('chat.create_event')}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowPlusMenu(false);
+                              setShowMeetingLink(true);
+                            }}
+                            className="plus-menu-item"
+                          >
+                            <Link2 size={14} />
+                            <span>{t('chat.create_meeting_link')}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowPlusMenu(false);
+                              viewOnceInputRef.current?.click();
+                            }}
+                            className="plus-menu-item"
+                          >
+                            <Eye size={14} />
+                            <span>{t('chat.view_once_photo')}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowPlusMenu(false);
+                              setShowStickers(true);
+                            }}
+                            className="plus-menu-item"
+                          >
+                            <Image size={14} />
+                            <span>{t('chat.stickers')}</span>
                           </button>
                         </div>
                       )}
@@ -4231,6 +4972,17 @@ export const Chats: React.FC<ChatsProps> = ({
                       style={{ flex: 1, padding: '0.5rem 1rem', fontSize: '0.8rem', borderRadius: '9999px', border: whisperTargetUserId ? '1.5px dashed #6366F1' : '1px solid var(--border-color)' }}
                     />
 
+                    <button
+                      type="button"
+                      onClick={() => setShowScheduleComposer(true)}
+                      title={t('chat.schedule_message')}
+                      style={{ background: 'none', border: 'none', color: chatInput.trim() ? 'var(--color-primary)' : 'var(--text-muted)', cursor: 'pointer', display: 'flex', alignItems: 'center', padding: '0.2rem' }}
+                    >
+                      <Clock size={18} />
+                    </button>
+
+                    <ChatVoiceNoteButton onAudio={handleVoiceNoteAudio} />
+
                     <button type="submit" className="premium-btn premium-btn-primary" style={{ borderRadius: '50%', width: '32px', height: '32px', padding: 0, justifyContent: 'center' }}>
                       <Send size={12} />
                     </button>
@@ -4240,6 +4992,219 @@ export const Chats: React.FC<ChatsProps> = ({
             </div>
           )}
         </>
+      )}
+
+      {/* Parity Wave H, chat richness panels */}
+      {forwardMessage && (
+        <ForwardModal
+          threads={threads}
+          fromSender={forwardMessage.sender}
+          onPick={(threadId) => {
+            const body = parseReply(forwardMessage.text)?.body || forwardMessage.text;
+            void postMessageToThread(threadId, buildForwardPayload(forwardMessage.sender, body));
+            setForwardMessage(null);
+          }}
+          onClose={() => setForwardMessage(null)}
+        />
+      )}
+      {threadMessage && activeThread && (
+        <ThreadViewModal
+          parent={threadMessage}
+          replies={threadReplies(activeThread.messages, threadMessage.id)}
+          onReply={(replyText) => {
+            void postMessageToThread(activeThreadId, buildReplyPayload(threadMessage.id, threadMessage.sender, plainMessageText(threadMessage.text), replyText));
+          }}
+          onClose={() => setThreadMessage(null)}
+        />
+      )}
+      {showStarred && (
+        <StarredModal
+          store={richStore}
+          onOpenThread={(threadId) => setActiveThreadId(threadId)}
+          onUnstar={(threadId, messageId) => setFlagValue(threadId, messageId, 'star', false, '', '', '', '')}
+          onClose={() => setShowStarred(false)}
+        />
+      )}
+      {showPinned && activeThread && (
+        <PinnedModal
+          store={richStore}
+          threadId={activeThreadId}
+          onUnpin={(messageId) => setFlagValue(activeThreadId, messageId, 'pin', false, '', '', '', '')}
+          onClose={() => setShowPinned(false)}
+        />
+      )}
+      {editHistoryMessage && (
+        <EditHistoryModal
+          edits={richStore.edits[richKey(activeThreadId, editHistoryMessage.id)] || []}
+          currentText={plainMessageText(editHistoryMessage.text)}
+          onClose={() => setEditHistoryMessage(null)}
+        />
+      )}
+      {showScheduleComposer && activeThread && (
+        <ScheduleMessageModal
+          draft={chatInput}
+          onSave={(text, sendAt) => {
+            const item: RichScheduled = { id: newRichId(), threadId: activeThreadId, threadName: activeThread?.name || '', text, sendAt, status: 'pending', createdAt: new Date().toISOString(), serverSaved: false };
+            updateRichStore((prev) => ({ ...prev, scheduled: [...prev.scheduled, item] }));
+            syncRich({ action: 'schedule', scheduled: item });
+            setShowScheduleComposer(false);
+            setChatInput('');
+          }}
+          onClose={() => setShowScheduleComposer(false)}
+        />
+      )}
+      {showScheduledList && (
+        <ScheduledListModal
+          scheduled={richStore.scheduled}
+          onCancel={(id) => {
+            updateRichStore((prev) => ({ ...prev, scheduled: prev.scheduled.map((x) => x.id === id ? { ...x, status: 'cancelled' } : x) }));
+            syncRich({ action: 'schedule-cancel', scheduledId: id });
+          }}
+          onClose={() => setShowScheduledList(false)}
+        />
+      )}
+      {showStickers && (
+        <StickerPicker
+          enabledPacks={richStore.stickerPacks}
+          onTogglePack={(packId) => {
+            updateRichStore((prev) => {
+              const packs = prev.stickerPacks.includes(packId)
+                ? prev.stickerPacks.filter((p) => p !== packId)
+                : [...prev.stickerPacks, packId];
+              return { ...prev, stickerPacks: packs.length > 0 ? packs : prev.stickerPacks };
+            });
+          }}
+          onPick={(packId, label) => {
+            void postMessageToThread(activeThreadId, buildStickerPayload(packId, label));
+            setShowStickers(false);
+          }}
+          onClose={() => setShowStickers(false)}
+        />
+      )}
+      {taskMessage && (
+        <TaskCreateModal
+          sourceText={taskMessage.text}
+          sourceSender={taskMessage.sender}
+          assignees={[{ id: user?.id || '', name: user?.name || 'You' }, ...(activeThread?.isGroup ? activeGroupMembers : allProfilesList).filter((p: any) => p.id !== user?.id).map((p: any) => ({ id: p.id as string, name: p.name as string }))]}
+          onSave={(title, assigneeId, assigneeName, dueAt) => {
+            const task: RichTask = { id: newRichId(), title, assigneeId, assigneeName, threadId: activeThreadId, threadName: activeThread?.name || '', sourceMessageId: taskMessage.id, sourceText: plainMessageText(taskMessage.text), sourceSender: taskMessage.sender, dueAt, status: 'open', createdAt: new Date().toISOString(), serverSaved: false };
+            updateRichStore((prev) => ({ ...prev, tasks: [...prev.tasks, task] }));
+            syncRich({ action: 'task', task });
+            setTaskMessage(null);
+          }}
+          onClose={() => setTaskMessage(null)}
+        />
+      )}
+      {showTasksList && (
+        <TasksListModal
+          tasks={richStore.tasks}
+          onToggle={(id, done) => {
+            updateRichStore((prev) => ({ ...prev, tasks: prev.tasks.map((x) => x.id === id ? { ...x, status: done ? 'done' : 'open' } : x) }));
+            syncRich({ action: 'task-toggle', taskId: id, done });
+          }}
+          onDelete={(id) => {
+            updateRichStore((prev) => ({ ...prev, tasks: prev.tasks.filter((x) => x.id !== id) }));
+            syncRich({ action: 'task-delete', taskId: id });
+          }}
+          onOpenThread={(threadId) => setActiveThreadId(threadId)}
+          onClose={() => setShowTasksList(false)}
+        />
+      )}
+      {showAiHelper && activeThread && (
+        <AiHelperPanel
+          threadName={activeThread.name}
+          messageCount={activeThread.messages.length}
+          onCopyThread={() => {
+            const lines = activeThread.messages.map((mm) => `${mm.sender} (${mm.time}): ${plainMessageText(mm.text)}`).join('\n');
+            if (navigator.clipboard) void navigator.clipboard.writeText(lines);
+          }}
+          onClose={() => setShowAiHelper(false)}
+        />
+      )}
+      {showLocation && (
+        <LocationModal
+          onSend={(lat, lng, label, duration) => {
+            void postMessageToThread(activeThreadId, buildLocationPayload(lat, lng, label, duration));
+            setShowLocation(false);
+          }}
+          onClose={() => setShowLocation(false)}
+        />
+      )}
+      {showContact && (
+        <ContactModal
+          contacts={allProfilesList.map((p: any) => ({ id: p.id as string, name: p.name as string, email: (p.email as string) || '' }))}
+          onSend={(contact) => {
+            void postMessageToThread(activeThreadId, buildContactPayload(contact.name, contact.email, contact.id));
+            setShowContact(false);
+          }}
+          onClose={() => setShowContact(false)}
+        />
+      )}
+      {showEvent && (
+        <EventModal
+          onCreate={(fields: EventFields) => {
+            setShowEvent(false);
+            if (!user) {
+              setSendError('Sign in to send messages. Guests can read, but messaging requires an account.');
+              return;
+            }
+            const startIso = new Date(`${fields.date}T${fields.start}:00`).toISOString();
+            const endIso = new Date(`${fields.date}T${fields.end}:00`).toISOString();
+            const mins = Math.max(15, Math.round((new Date(endIso).getTime() - new Date(startIso).getTime()) / 60000));
+            void giinApi.createMeeting({
+              user_id: user.id,
+              title: fields.title,
+              time: startIso,
+              duration: `${mins} minutes`,
+              status: 'scheduled',
+              host: user.name || 'You',
+              require_waiting_room: false,
+              passcode: null,
+            }).then((saved: any) => {
+              const meetingId = saved?.id || '';
+              if (fields.addToCalendar && meetingId) {
+                void giinApi.syncMeetingToCalendar(meetingId).catch(() => undefined);
+              }
+              void postMessageToThread(activeThreadId, buildEventPayload(fields.title, fields.date, fields.start, fields.end, fields.where, fields.details, meetingId, saved?.passcode || ''));
+            }).catch((err: any) => {
+              setSendError(err?.message || 'Could not create the event. Please try again.');
+            });
+          }}
+          onClose={() => setShowEvent(false)}
+        />
+      )}
+      {showMeetingLink && (
+        <MeetingLinkModal
+          defaultTitle={activeThread ? `Meeting with ${activeThread.name}` : 'GiinMeet meeting'}
+          onCreate={(fields: MeetingLinkFields) => {
+            setShowMeetingLink(false);
+            if (!user) {
+              setSendError('Sign in to send messages. Guests can read, but messaging requires an account.');
+              return;
+            }
+            const durationMap: Record<string, string> = { '1h': '60 minutes', '24h': '24 hours', '7d': '7 days' };
+            void giinApi.createMeeting({
+              user_id: user.id,
+              title: fields.title,
+              time: new Date().toISOString(),
+              duration: durationMap[fields.expiry] || '24 hours',
+              status: 'scheduled',
+              host: user.name || 'You',
+              require_waiting_room: fields.waitingRoom,
+              passcode: fields.requirePasscode ? fields.passcode : null,
+            }).then((saved: any) => {
+              const meetingId = saved?.id || '';
+              const passcode = fields.requirePasscode ? fields.passcode : '';
+              const now = new Date();
+              const date = now.toLocaleDateString();
+              const time = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+              void postMessageToThread(activeThreadId, `[MEET_INVITE:${fields.title}|${date}|${time}|${meetingId}|${passcode}]`);
+            }).catch((err: any) => {
+              setSendError(err?.message || 'Could not create the meeting link. Please try again.');
+            });
+          }}
+          onClose={() => setShowMeetingLink(false)}
+        />
       )}
 
       {/* Floating success toast */}

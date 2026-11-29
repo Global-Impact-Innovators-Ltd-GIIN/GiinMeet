@@ -3696,6 +3696,37 @@ export const giinApi = {
     return data;
   },
 
+  // Parity Wave H, chat richness. Never throws: when the server has
+  // not run giinmeet_parity_chat_richness.sql the route answers
+  // NOT_CONFIGURED and the caller keeps the on-device copy, saying so.
+  chatRichnessList: async () => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
+      const res = await fetch(`/api/chat-richness?accessToken=${encodeURIComponent(session.access_token)}`);
+      const data = await res.json().catch(() => ({}));
+      return data || { ok: false, reason: 'BAD_RESPONSE' };
+    } catch (e: any) {
+      return { ok: false, reason: String(e?.message || e) };
+    }
+  },
+
+  chatRichnessPost: async (payload: any) => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
+      const res = await fetch('/api/chat-richness', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...payload, accessToken: session.access_token }),
+      });
+      const data = await res.json().catch(() => ({}));
+      return data || { ok: false, reason: 'BAD_RESPONSE' };
+    } catch (e: any) {
+      return { ok: false, reason: String(e?.message || e) };
+    }
+  },
+
   // Fetch directory contacts belonging to the same workspace domain
   getContacts: async (domain: string) => {
     const { data, error } = await supabase
