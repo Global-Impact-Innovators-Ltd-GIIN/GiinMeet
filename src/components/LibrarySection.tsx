@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Library, Award, FileText, RotateCcw, BookOpen } from 'lucide-react';
+import { Library, Award, FileText, RotateCcw, BookOpen, Sparkles } from 'lucide-react';
 import { LibraryPanel } from './LibraryPanel';
 import { giinApi } from '../supabaseClient';
 import { t } from '../i18n';
@@ -38,9 +38,10 @@ const KIND_LABEL: Record<string, string> = {
 
 interface LibrarySectionProps {
   onOpenLessons?: () => void;
+  onOpenHighlights?: () => void;
 }
 
-export const LibrarySection: React.FC<LibrarySectionProps> = ({ onOpenLessons }) => {
+export const LibrarySection: React.FC<LibrarySectionProps> = ({ onOpenLessons, onOpenHighlights }) => {
   const [certificates, setCertificates] = useState<CertificateFile[] | null>(null);
   const [files, setFiles] = useState<RecentFile[] | null>(null);
   const [loading, setLoading] = useState(false);
@@ -87,6 +88,19 @@ export const LibrarySection: React.FC<LibrarySectionProps> = ({ onOpenLessons })
             <BookOpen size={15} /> {t('lessons.title')}
           </button>
         )}
+      </div>
+
+      {/* Parity Wave G (New 9): Highlights live here too, beside the
+          recordings and notes a meeting produces. */}
+      <div className="glass-panel" style={{ padding: '1.25rem 1.5rem', display: 'flex', flexDirection: 'column', gap: '0.6rem', alignItems: 'flex-start' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+          <Sparkles size={18} color="var(--color-accent)" />
+          <h3 style={{ fontSize: '1rem', fontFamily: 'var(--font-heading)', margin: 0 }}>{t('highlights.title')}</h3>
+        </div>
+        <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', margin: 0, lineHeight: 1.5 }}>{t('highlights.hint')}</p>
+        <button type="button" className="premium-btn premium-btn-secondary" style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem' }} onClick={() => { if (onOpenHighlights) onOpenHighlights(); }}>
+          <Sparkles size={13} /> {t('highlights.title')}
+        </button>
       </div>
 
       <LibraryPanel

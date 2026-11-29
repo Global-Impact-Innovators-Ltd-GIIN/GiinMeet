@@ -9,8 +9,9 @@
 // Honest limits: a private reply is saved on this device as a draft
 // and the viewer offers Chat Center to send it, because there is no
 // direct-message send wired from Status yet. A meeting highlight clip
-// cannot be picked because meeting highlights (New 9) are not built
-// yet, so the clip choice says so instead of opening a dead picker.
+// opens the Highlights hub (Wave G, New 9), where the moment is picked
+// and shared from. There is no video clip file yet (cloud recording
+// is not switched on), so the highlight shared is the marked moment.
 import React, { useEffect, useRef, useState } from 'react';
 import { CircleDot, Plus, ArrowLeft, Eye, ChevronLeft, ChevronRight, Send, Image, Type, Clapperboard, Trash2, MessageSquare } from 'lucide-react';
 import { t } from '../i18n';
@@ -27,6 +28,7 @@ const LS_REPLIES = 'giin_social_status_replies';
 interface StatusProps {
   user: { id: string; email: string; name: string } | null;
   onOpenChats: () => void;
+  onOpenHighlights?: () => void;
 }
 
 const btnPrimary: React.CSSProperties = { background: 'var(--color-primary, #2563EB)', color: '#fff', border: 'none', borderRadius: 8, padding: '0.6rem 1rem', cursor: 'pointer', fontSize: '0.9rem', fontWeight: 600 };
@@ -34,7 +36,7 @@ const btnGhost: React.CSSProperties = { background: 'transparent', color: 'var(-
 const cardStyle: React.CSSProperties = { background: 'var(--bg-card, #fff)', border: '1px solid var(--border-color, #e5e7eb)', borderRadius: 12, padding: '1rem' };
 const inputStyle: React.CSSProperties = { width: '100%', padding: '0.6rem 0.75rem', borderRadius: 8, border: '1px solid var(--border-color, #ddd)', fontSize: '0.95rem', background: 'var(--bg-card, #fff)', color: 'var(--text-primary, #111)' };
 
-export const Status: React.FC<StatusProps> = ({ user, onOpenChats }) => {
+export const Status: React.FC<StatusProps> = ({ user, onOpenChats, onOpenHighlights }) => {
   const [supported, setSupported] = useState<boolean | null>(null);
   const [statuses, setStatuses] = useState<StatusUpdate[]>(() => loadLocal<StatusUpdate[]>(LS_STATUS, []));
   const [replies, setReplies] = useState<Record<string, string>>(() => loadLocal<Record<string, string>>(LS_REPLIES, {}));
@@ -228,9 +230,9 @@ export const Status: React.FC<StatusProps> = ({ user, onOpenChats }) => {
             <button style={{ ...btnGhost, textAlign: 'left', display: 'flex', gap: 10, alignItems: 'center' }} onClick={() => setScreen('photo')}>
               <Image size={20} /> <span><strong>{t('social.photo_status')}</strong><br /><span style={{ fontSize: '0.85rem', color: 'var(--text-muted, #666)' }}>{t('social.photo_status_hint')}</span></span>
             </button>
-            <div style={{ border: '1px solid var(--border-color, #ddd)', borderRadius: 8, padding: '0.6rem 1rem', display: 'flex', gap: 10, alignItems: 'center', opacity: 0.75 }}>
-              <Clapperboard size={20} /> <span><strong>{t('social.clip_status')}</strong><br /><span style={{ fontSize: '0.85rem', color: 'var(--text-muted, #666)' }}>{t('social.clip_status_unavailable')}</span></span>
-            </div>
+            <button style={{ ...btnGhost, textAlign: 'left', display: 'flex', gap: 10, alignItems: 'center' }} onClick={() => onOpenHighlights && onOpenHighlights()}>
+              <Clapperboard size={20} /> <span><strong>{t('social.clip_status')}</strong><br /><span style={{ fontSize: '0.85rem', color: 'var(--text-muted, #666)' }}>{t('social.clip_status_hint')}</span></span>
+            </button>
           </div>
         </div>
       )}

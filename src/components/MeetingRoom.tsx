@@ -20,6 +20,7 @@ import { downloadSavedChat } from '../utils/savedChat';
 import { startBackgroundFx, type BackgroundFxMode } from '../utils/backgroundFx';
 import { getLocalBrandName } from '../utils/brand';
 import { recordRecentMeeting } from '../utils/recent';
+import { countLocalHighlightsForMeeting, formatHighlightClock, markLocalHighlightServerSaved, newHighlightId, saveLocalHighlight, type MeetingHighlight } from '../utils/highlights';
 import TranslatedCaption from './TranslatedCaption';
 import { DocumentViewerPanel, InterpretationPanel, SignInterpreterPanel, RemoteControlPanel, OrgBadge, VoiceNoteButton, TranslatedChatText, PrivateNote, LANG_LABEL, type InterpretationState, type SignInterpreterState, type RemoteControlStatus } from './C2bTools';
 import { MeetingNotesPanel } from './MeetingNotesPanel';
@@ -730,6 +731,48 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   const canSendChat = !!currentUser || guestsCanChat;
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [shortcutsExpanded, setShortcutsExpanded] = useState(false);
+
+  // Parity Wave G (New 9): mark a moment. Any participant can mark
+  // one: the time into the meeting, a short note and who marked it.
+  // The moment is saved on this device first, then to the server
+  // when the highlights setup has run; it is a timestamped note,
+  // never a video clip, because cloud recording is not switched on.
+  const [showHighlightForm, setShowHighlightForm] = useState(false);
+  const [highlightNote, setHighlightNote] = useState('');
+  const [highlightSaving, setHighlightSaving] = useState(false);
+  const [highlightSavedMessage, setHighlightSavedMessage] = useState<string | null>(null);
+  const [meetingHighlightCount, setMeetingHighlightCount] = useState(() => countLocalHighlightsForMeeting(meetingId));
+
+  const handleSaveHighlight = async () => {
+    const note = highlightNote.trim().slice(0, 500);
+    const highlight: MeetingHighlight = {
+      id: newHighlightId(),
+      meetingId,
+      meetingTitle,
+      note,
+      markedBy: currentUser?.id || 'guest',
+      markedByName: currentUser?.name || 'Guest',
+      timestampSeconds: elapsedSecondsRef.current,
+      createdAt: new Date().toISOString(),
+      serverSaved: false,
+    };
+    setHighlightSaving(true);
+    saveLocalHighlight(highlight);
+    try {
+      const res: any = await giinApi.createHighlight(highlight);
+      if (res?.ok) {
+        markLocalHighlightServerSaved(highlight.id);
+        setHighlightSavedMessage(t('highlights.moment_saved'));
+      } else {
+        setHighlightSavedMessage(t('highlights.moment_saved_local'));
+      }
+    } catch (e) {
+      setHighlightSavedMessage(t('highlights.moment_saved_local'));
+    }
+    setHighlightSaving(false);
+    setMeetingHighlightCount(countLocalHighlightsForMeeting(meetingId));
+    setHighlightNote('');
+  };
 
   // Floating Emoji Reactions State
   const [activeReactions, setActiveReactions] = useState<{ id: string; senderKey: string; emoji: string; offset: number }[]>([]);
@@ -16215,6 +16258,34 @@ ${interviewCode}`);
                     <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', flex: '1 1 auto', minWidth: 0 }}>{t('room.raise_hand')}</span>
                   </button>
 
+                  {/* Parity Wave G (New 9): mark a moment in this meeting. */}
+                  <button
+                    onClick={() => {
+                      setShowHighlightForm(true);
+                      setHighlightSavedMessage(null);
+                      setShowMoreMenu(false);
+                    }}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.75rem',
+                      backgroundColor: 'transparent',
+                      border: 'none',
+                      padding: '0.6rem 0.85rem',
+                      width: '100%',
+                      minHeight: '44px',
+                      flexShrink: 0,
+                      borderRadius: '6px',
+                      color: 'white',
+                      fontSize: '0.85rem',
+                      cursor: 'pointer',
+                      textAlign: 'left'
+                    }}
+                  >
+                    <Sparkles size={16} style={{ flexShrink: 0 }} />
+                    <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', flex: '1 1 auto', minWidth: 0 }}>{t('highlights.mark_moment')}{meetingHighlightCount > 0 ? ` (${meetingHighlightCount})` : ''}</span>
+                  </button>
+
                   <div style={{ fontSize: '0.65rem', fontWeight: 800, letterSpacing: '0.08em', color: 'var(--text-muted)', padding: '0.35rem 0.85rem 0.1rem', borderTop: '1px solid #1E293B', marginTop: '0.35rem', paddingTop: '0.6rem' }}>MEDIA</div>
                   {/* Phase B (21): low-bandwidth mode toggle. */}
                   <button
@@ -16499,6 +16570,34 @@ ${interviewCode}`);
                 </div>
               </>
             )}
+
+          {/* Parity Wave G (New 9): mark a moment form. The time is
+              the live meeting clock; the note is a short line about
+              what just happened. No clip is cut here. */}
+          {showHighlightForm && (
+            <div style={{ position: 'fixed', inset: 0, zIndex: 16000, backgroundColor: 'rgba(2, 6, 23, 0.7)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }} onClick={() => setShowHighlightForm(false)}>
+              <div className="glass-panel" style={{ width: '100%', maxWidth: '420px', padding: '1.25rem 1.5rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }} onClick={(e) => e.stopPropagation()}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                  <Sparkles size={18} color="var(--color-accent)" />
+                  <h3 style={{ fontSize: '1.05rem', fontFamily: 'var(--font-heading)', margin: 0 }}>{t('highlights.mark_moment')}</h3>
+                </div>
+                <span style={{ fontSize: '1.6rem', fontWeight: 800, fontFamily: 'var(--font-heading)' }}>{formatHighlightClock(elapsedSeconds)}</span>
+                <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', margin: 0, lineHeight: 1.5 }}>{t('highlights.mark_moment_hint')}</p>
+                <label style={{ fontSize: '0.85rem', fontWeight: 700 }}>{t('highlights.note_label')}</label>
+                <textarea value={highlightNote} onChange={(e) => setHighlightNote(e.target.value)} placeholder={t('highlights.note_placeholder')} rows={3} maxLength={500} style={{ width: '100%', boxSizing: 'border-box', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)', padding: '0.6rem 0.75rem', background: 'transparent', color: 'var(--text-main)', fontSize: '0.9rem', resize: 'vertical' }} />
+                {meetingHighlightCount > 0 && (
+                  <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0 }}>{meetingHighlightCount} {t('highlights.moments_this_meeting')}</p>
+                )}
+                {highlightSavedMessage && (
+                  <p style={{ fontSize: '0.85rem', margin: 0, color: 'var(--color-accent)' }}>{highlightSavedMessage}</p>
+                )}
+                <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>
+                  <button type="button" className="premium-btn premium-btn-secondary" style={{ padding: '0.5rem 1rem', fontSize: '0.85rem' }} onClick={() => setShowHighlightForm(false)}>{t('common.cancel')}</button>
+                  <button type="button" className="premium-btn" style={{ padding: '0.5rem 1rem', fontSize: '0.85rem' }} disabled={highlightSaving} onClick={() => void handleSaveHighlight()}>{highlightSaving ? t('common.loading') : t('highlights.save_moment')}</button>
+                </div>
+              </div>
+            </div>
+          )}
           </div>
 
           {/* Right Side Options & Leave */}
