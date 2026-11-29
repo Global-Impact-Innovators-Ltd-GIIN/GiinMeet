@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { 
   Home, MessageSquare, Users, Settings as SettingsIcon, HelpCircle, 
   CreditCard, Bell, LogOut, Sun, Moon, CheckCircle2, ChevronDown, User, Shield,
-  Phone, PhoneOff, ChevronLeft, ChevronRight, Library, CalendarDays, Menu, X, Briefcase
+  Phone, PhoneOff, ChevronLeft, ChevronRight, Library, CalendarDays, Menu, X, Briefcase, GraduationCap
 } from 'lucide-react';
 import { Dashboard } from './components/Dashboard';
 import { Teams } from './components/Teams';
@@ -26,6 +26,7 @@ import { InterviewConsent, type InterviewConsentInfo } from './components/Interv
 import { InterviewList } from './components/InterviewList';
 import { InterviewSetup } from './components/InterviewSetup';
 import { InterviewReport } from './components/InterviewReport';
+import { TestsPanel } from './components/TestsPanel';
 import { InterviewPracticeRoom } from './components/InterviewPracticeRoom';
 import { giinApi, supabase, getTransparentLogo, getSystemSettings, isMeetingHost, isMeetingHostForUser } from './supabaseClient';
 import { applyAccentColor, applyBorderRadius, applyFont, applyUiStyle } from './utils/theme';
@@ -176,9 +177,12 @@ function App() {
     if (hash.startsWith('#/join')) {
       return 'join';
     }
+    if (hash.startsWith('#/test')) {
+      return 'tests';
+    }
     if (hash.startsWith('#/')) {
       const view = hash.substring(2).split('?')[0];
-      if (['dashboard', 'chats', 'contacts', 'library', 'schedule', 'help', 'settings', 'billing', 'teams', 'interviews'].includes(view)) {
+      if (['dashboard', 'chats', 'contacts', 'library', 'schedule', 'help', 'settings', 'billing', 'teams', 'interviews', 'tests'].includes(view)) {
         return view;
       }
     }
@@ -188,7 +192,7 @@ function App() {
     const storedView = localStorage.getItem('giin_view');
     // 'superadmin' is no longer a dashboard view, the portal lives
     // at /superadmin, so a stale stored view falls back to dashboard.
-    const knownViews = ['dashboard', 'chats', 'contacts', 'library', 'schedule', 'help', 'settings', 'billing', 'teams', 'interviews'];
+    const knownViews = ['dashboard', 'chats', 'contacts', 'library', 'schedule', 'help', 'settings', 'billing', 'teams', 'interviews', 'tests'];
     return storedView && knownViews.includes(storedView) ? storedView : 'dashboard';
   });
   const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
@@ -2932,6 +2936,32 @@ function App() {
               {!isSidebarCollapsed && <span>{t('interview.interviews')}</span>}
             </button>
 
+            {/* Online Tests: side-panel entry, next to Interviews,
+                the same pattern as Library, Schedule and Interviews. */}
+            <button
+              onClick={() => setCurrentView('tests')}
+              className={`sidebar-btn ${currentView === 'tests' ? 'active' : ''}`}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: isSidebarCollapsed ? 'center' : 'flex-start',
+                gap: isSidebarCollapsed ? '0' : '0.75rem',
+                padding: isSidebarCollapsed ? '0.75rem 0' : '0.75rem 1rem',
+                borderRadius: 'var(--radius-md)',
+                border: 'none',
+                cursor: 'pointer',
+                textAlign: 'left',
+                fontWeight: currentView === 'tests' ? 600 : 400,
+                fontSize: '0.95rem',
+                width: '100%',
+                transition: 'all var(--transition-fast)'
+              }}
+              title={t('nav.tests')}
+            >
+              <GraduationCap size={18} />
+              {!isSidebarCollapsed && <span>{t('nav.tests')}</span>}
+            </button>
+
             {/* Help Center Link */}
             <button 
               onClick={() => setCurrentView('help')}
@@ -3113,6 +3143,9 @@ function App() {
               </button>
               <button onClick={() => setCurrentView('interviews')} className={`top-navbar-btn ${currentView === 'interviews' ? 'active' : ''}`}>
                 <Briefcase size={16} /> {t('interview.interviews')}
+              </button>
+              <button onClick={() => setCurrentView('tests')} className={`top-navbar-btn ${currentView === 'tests' ? 'active' : ''}`}>
+                <GraduationCap size={16} /> {t('nav.tests')}
               </button>
               <button onClick={() => setCurrentView('help')} className={`top-navbar-btn ${currentView === 'help' ? 'active' : ''}`}>
                 <HelpCircle size={16} /> {t('nav.help')}
@@ -3538,6 +3571,12 @@ function App() {
                 <InterviewReport interviewId={reportInterviewId} onBack={() => setInterviewView('list')} />
               )}
             </div>
+          )}
+
+          {/* Online Tests: the tests hub. A candidate link is
+              #/test?token=..., handled inside TestsPanel. */}
+          {currentView === 'tests' && user && (
+            <TestsPanel />
           )}
 
           {currentView === 'teams' && (
