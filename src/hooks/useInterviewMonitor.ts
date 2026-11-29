@@ -18,7 +18,7 @@
 // Severity: low = one short blur, a question, a pause. Medium = tab
 // switch, fullscreen exit, long blur, right click, copy. High =
 // paste, repeated events, long absence, screen-share attempt, new
-// window attempt.
+// window attempt, screenshot attempt (Wave F).
 //
 // Offline: events that cannot be posted are queued in localStorage
 // with their original time and flushed on reconnect. A retry never
@@ -186,6 +186,17 @@ export function useInterviewMonitor({
     emit('screen-share-attempt', 'Candidate tried to share their screen', 'high', null);
   }, [emit]);
 
+  // Wave F (screenshot protection): a screenshot attempt during the
+  // live interview. The key watch lives in the room
+  // (useScreenshotProtection); the demo button calls this directly.
+  // Severity is high, like the test screens, and the flag is pinned
+  // to the live question like every other monitor flag, so it lands
+  // in the interviewers' flags feed, the integrity report and the
+  // recording chapters through the normal event path.
+  const reportScreenshotAttempt = useCallback(() => {
+    emit('screenshot-attempt', 'Screenshot attempt blocked', 'high', null);
+  }, [emit]);
+
   const reportConnectionEvent = useCallback((lost: boolean) => {
     emit(lost ? 'connection-lost' : 'connection-restored', lost ? 'Candidate connection lost' : 'Candidate reconnected', 'low', null);
   }, [emit]);
@@ -298,5 +309,5 @@ export function useInterviewMonitor({
     };
   }, [enabled, interviewId, token, emit, flushQueue]);
 
-  return { reportEvent, reportScreenShareAttempt, reportConnectionEvent, reportCodePaste, flushQueue };
+  return { reportEvent, reportScreenShareAttempt, reportConnectionEvent, reportCodePaste, reportScreenshotAttempt, flushQueue };
 }

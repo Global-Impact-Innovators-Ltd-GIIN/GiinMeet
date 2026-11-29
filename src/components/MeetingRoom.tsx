@@ -26,6 +26,8 @@ import { MeetingNotesPanel } from './MeetingNotesPanel';
 import { isNoiseSuppressionSupported, loadRnnoiseBinary, readNoiseSuppressionPreference, saveNoiseSuppressionPreference, NOISE_SUPPRESSION_WORKLET_URL, type NoiseSuppressionStatus } from '../utils/noiseSuppression';
 import { useInterviewMonitor, type InterviewFlagEvent } from '../hooks/useInterviewMonitor';
 import { InterviewPanel } from './InterviewPanel';
+import { useScreenshotAttemptDetection } from '../hooks/useScreenshotProtection';
+import { ScreenshotShieldPill, ScreenshotBlockedNotice, ScreenshotDemoButton, ScreenshotWarningCard, ScreenshotProtectionSetting, ScreenshotHonestNote } from './ScreenshotProtection';
 
 // Web Audio API Synthesized sound effects
 let audioCtx: AudioContext | null = null;
@@ -1478,6 +1480,15 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   // Poll ids the host already auto-closed at time-up, so the
   // close broadcast goes out exactly once per quiz.
   const quizAutoClosedRef = useRef<Set<string>>(new Set());
+  // Wave F (screenshot protection, D3 quiz mode): on by default, the
+  // host changes it from the polls panel. Attempts during an open
+  // quiz are recorded in the room session and shown in the polls
+  // panel results and integrity section; when the quiz runs inside
+  // a live interview they are also posted to the interview timeline.
+  const [quizScreenshotOn, setQuizScreenshotOn] = useState(true);
+  const [quizScreenshotAcked, setQuizScreenshotAcked] = useState(false);
+  const [quizScreenshotAttempts, setQuizScreenshotAttempts] = useState<{ pollId: string; at: string }[]>([]);
+  const [quizScreenshotNoticeAt, setQuizScreenshotNoticeAt] = useState<string | null>(null);
   // Phase C2b state. Each feature owns its server route (see
   // app/api/meetings/*); this room only holds what the UI needs.
   // Organisation badges (11), keyed by user id and participant row id.
@@ -1768,6 +1779,15 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   // How many times the candidate has left full screen (from the
   // monitor). The rejoin notice gets firmer with each exit.
   const [interviewFullscreenExits, setInterviewFullscreenExits] = useState(0);
+  // Wave F (screenshot protection): on by default. The lead changes
+  // it from the interview panel; the change travels over the LiveKit
+  // data channel to the candidate and the other interviewers (see
+  // interview-screenshot-protection below). A candidate attempt is
+  // flagged through the interview monitor, so it lands in the
+  // timeline, the flags feed and the integrity report.
+  const [interviewScreenshotOn, setInterviewScreenshotOn] = useState(true);
+  const [interviewScreenshotNoticeAt, setInterviewScreenshotNoticeAt] = useState<string | null>(null);
+  const [interviewScreenshotAttempts, setInterviewScreenshotAttempts] = useState<string[]>([]);
   const [interviewSentToWaiting, setInterviewSentToWaiting] = useState(false);
   // Feedback the candidate leaves on the ended screen.
   const [interviewFeedbackRating, setInterviewFeedbackRating] = useState<number | null>(null);
@@ -1996,6 +2016,71 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
       room.localParticipant.publishData(new TextEncoder().encode(JSON.stringify(msg)), { reliable: true });
     } catch (e) { /* the API call is the durable path where one exists */ }
   }, []);
+  // Wave F: a screenshot attempt in the live interview room. The
+  // candidate's own attempts (real keys or the demo button) go
+  // through the monitor, so they are published live to the
+  // interviewers and posted to the durable timeline with the exact
+  // time. The notice time is kept here for the blocked notice.
+  const handleInterviewScreenshotAttempt = useCallback(() => {
+    if (!interviewScreenshotOn) return;
+    const at = new Date().toISOString();
+    setInterviewScreenshotNoticeAt(at);
+    setInterviewScreenshotAttempts((prev) => [at, ...prev].slice(0, 50));
+    interviewMonitor.reportScreenshotAttempt();
+  }, [interviewScreenshotOn, interviewMonitor]);
+
+  // Wave F: the lead turns screenshot protection on or off. The room
+  // state changes at once here and the change is broadcast to the
+  // candidate and the other interviewers on the data channel.
+  const interviewSetScreenshotProtection = useCallback((on: boolean) => {
+    if (!interview || !isInterviewLead) return;
+    setInterviewScreenshotOn(on);
+    interviewSendData({ kind: 'interview-screenshot-protection', on });
+  }, [interview, isInterviewLead, interviewSendData]);
+
+  // Wave F: a screenshot attempt during an open D3 quiz. Recorded in
+  // the room session with the exact time and the quiz it happened in,
+  // shown in the polls panel results and integrity section. When the
+  // quiz runs inside a live interview, the attempt is also posted to
+  // the interview timeline, so it lands in the integrity report.
+  const handleQuizScreenshotAttempt = useCallback((pollId: string | null) => {
+    if (!quizScreenshotOn) return;
+    const at = new Date().toISOString();
+    setQuizScreenshotNoticeAt(at);
+    setQuizScreenshotAttempts((prev) => [{ pollId: pollId || '', at }, ...prev].slice(0, 50));
+    if (interview?.interviewId && interview?.token) {
+      void fetch('/api/interviews/events', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          interviewId: interview.interviewId,
+          token: interview.token,
+          events: [{
+            clientId: `quiz-shot-${Date.now()}-${Math.floor(Math.random() * 1000000)}`,
+            type: 'screenshot-attempt',
+            detail: 'Screenshot attempt blocked during a quiz',
+            severity: 'high',
+            occurredAt: at,
+            awaySeconds: null,
+            questionId: null,
+          }],
+        }),
+      }).catch(() => { /* the room session record above still stands */ });
+    }
+  }, [quizScreenshotOn, interview?.interviewId, interview?.token]);
+
+  // Wave F: the quiz the key watch and the demo button attach to.
+  // closesAt is epoch milliseconds on the poll itself, so this
+  // matches the quiz timer without touching the helper defined
+  // further down this file.
+  const openQuizForProtection = polls.find((p: any) => p.isQuiz && !p.isClosed && (!p.closesAt || p.closesAt > quizNowMs));
+
+  // Wave F: key watch, active only while protected. Interview keys
+  // are watched for the candidate only; quiz keys are watched for
+  // anyone in the room while a quiz is open.
+  useScreenshotAttemptDetection(!!interview && isInterviewCandidate && interviewScreenshotOn, handleInterviewScreenshotAttempt);
+  useScreenshotAttemptDetection(!!openQuizForProtection && quizScreenshotOn, () => handleQuizScreenshotAttempt(openQuizForProtection ? openQuizForProtection.id : null));
+
   const interviewPause = (paused: boolean) => {
     if (!interview || !isInterviewLead) return;
     setInterviewPaused(paused);
@@ -2930,6 +3015,13 @@ ${interviewCode}`);
                 if (prev.some((f) => f.clientId === clientId)) return prev;
                 return [{ clientId, type: ev.event_type, detail: typeof ev.detail === 'string' ? ev.detail : '', severity: ev.severity === 'high' || ev.severity === 'medium' ? ev.severity : 'low', occurredAt: ev.occurredAt || new Date().toISOString(), awaySeconds: typeof ev.awaySeconds === 'number' ? ev.awaySeconds : null, questionId: typeof ev.questionId === 'string' ? ev.questionId : null, questionText: typeof ev.questionText === 'string' ? ev.questionText : null }, ...prev].slice(0, 200);
               });
+              return;
+            }
+            // Wave F: the lead's screenshot protection switch. Every
+            // side in the room applies it, so the candidate's key
+            // watch and every shield pill follow the lead's setting.
+            if (msg.kind === 'interview-screenshot-protection') {
+              if (typeof msg.on === 'boolean') setInterviewScreenshotOn(msg.on);
               return;
             }
             // Everything below is for the candidate only.
@@ -9752,6 +9844,15 @@ ${interviewCode}`);
               )}
             </div>
           )}
+          {/* Wave F: the demo button shows the candidate exactly what
+              a screenshot attempt gets, through the same path as a
+              real key press. It only shows while protection is on. */}
+          {interviewScreenshotOn && (
+            <ScreenshotDemoButton onDemo={handleInterviewScreenshotAttempt} />
+          )}
+          {interviewScreenshotAttempts.length > 0 && (
+            <span style={{ fontSize: '0.75rem', color: '#FCA5A5', fontWeight: 700 }}>{t('screenshot.attempts')}: {interviewScreenshotAttempts.length}</span>
+          )}
         </div>
       )}
       {/* Live Interview Mode: paused overlay (candidate only). The room
@@ -9773,6 +9874,16 @@ ${interviewCode}`);
           <p style={{ margin: 0, fontSize: '0.95rem', color: 'var(--text-muted)', maxWidth: '420px', lineHeight: 1.5 }}>{t('interview.the_interviewer_will_bring_you_back_shortly')}</p>
           <button type="button" onClick={() => leaveToLeaveScreen()} className="premium-btn premium-btn-secondary" style={{ height: '44px', padding: '0 1.25rem' }}>{t('interview.leave_the_interview')}</button>
         </div>
+      )}
+      {/* Wave F: blocked notices. The interview notice is the
+          candidate's only; the quiz notice shows to anyone in the room
+          while a quiz is open. Dialogs, not toasts: the attempt and
+          its exact time must be seen. */}
+      {interview && isInterviewCandidate && interviewScreenshotNoticeAt && (
+        <ScreenshotBlockedNotice attemptAt={interviewScreenshotNoticeAt} onClose={() => setInterviewScreenshotNoticeAt(null)} />
+      )}
+      {quizScreenshotNoticeAt && (
+        <ScreenshotBlockedNotice attemptAt={quizScreenshotNoticeAt} onClose={() => setQuizScreenshotNoticeAt(null)} />
       )}
       {/* Live Interview Mode: shared code pad (candidate only; the
           interviewers use the Code tab in their panel). Plain text
@@ -9970,6 +10081,12 @@ ${interviewCode}`);
             {formatElapsedTime(elapsedSeconds)}
             {isRecording && <span style={{ color: '#EF4444' }}>REC</span>}
           </span>
+          {/* Wave F: shield pill in the room header while this
+              meeting is a live interview, so everyone in the room
+              sees whether screenshots are blocked. */}
+          {interview && (
+            <ScreenshotShieldPill enabled={interviewScreenshotOn} />
+          )}
           {/* Participant count */}
           <span
             style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', color: '#F1F5F9', fontWeight: 600 }}
@@ -12089,6 +12206,8 @@ ${interviewCode}`);
                 onToggleCode={interviewToggleCode}
                 onRunCode={interviewRunCode}
                 onSendWaitingMessage={interviewSendWaitingMessage}
+                screenshotProtectionOn={interviewScreenshotOn}
+                onScreenshotProtectionChange={interviewSetScreenshotProtection}
               />
               {interviewRecordingError && (
                 <span style={{ fontSize: '0.8rem', color: '#FCA5A5', marginTop: '0.5rem' }}>{interviewRecordingError}</span>
@@ -13229,6 +13348,25 @@ ${interviewCode}`);
                   </div>
                 )}
 
+                {/* Wave F (screenshot protection, D3 quiz mode):
+                    warning, setting and demo for the live quiz. The
+                    host controls the setting; everyone in the room
+                    sees the state. */}
+                {!!openQuizForProtection && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', padding: '1rem', borderRadius: '8px', border: '1px solid var(--border-color)', backgroundColor: 'rgba(255,255,255,0.02)' }}>
+                    <ScreenshotWarningCard variant="quiz" acknowledged={quizScreenshotAcked} onAcknowledge={() => setQuizScreenshotAcked(true)} />
+                    <ScreenshotProtectionSetting
+                      enabled={quizScreenshotOn}
+                      onChange={isAdmin ? (on: boolean) => setQuizScreenshotOn(on) : null}
+                      description={t('screenshot.quiz_text')}
+                    />
+                    {quizScreenshotOn && (
+                      <ScreenshotDemoButton onDemo={() => handleQuizScreenshotAttempt(openQuizForProtection ? openQuizForProtection.id : null)} />
+                    )}
+                    <ScreenshotHonestNote />
+                  </div>
+                )}
+
                 {/* Active Polls List */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
                   <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)' }}>{t('room.active_polls')}</span>
@@ -13257,6 +13395,9 @@ ${interviewCode}`);
                             <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'white', flex: 1, minWidth: 0 }}>{p.question}</span>
                             {p.isQuiz && (
                               <span style={{ fontSize: '0.65rem', fontWeight: 700, color: '#F59E0B', border: '1px solid #F59E0B', borderRadius: '4px', padding: '0.1rem 0.35rem', whiteSpace: 'nowrap' }}>QUIZ</span>
+                            )}
+                            {p.isQuiz && !quizClosed && (
+                              <ScreenshotShieldPill enabled={quizScreenshotOn} />
                             )}
                             {p.isQuiz && quizTimedOut && !p.isClosed && (
                               <span style={{ fontSize: '0.65rem', fontWeight: 700, color: '#F59E0B', border: '1px solid #F59E0B', borderRadius: '4px', padding: '0.1rem 0.35rem', whiteSpace: 'nowrap' }}>{t('room.quiz_time_up')}</span>
@@ -13369,6 +13510,26 @@ ${interviewCode}`);
                     })
                   )}
                 </div>
+                {/* Wave F: quiz results and integrity. Screenshot
+                    attempts during an open quiz list here with their
+                    exact times; when the quiz runs inside a live
+                    interview they are also in the interview integrity
+                    report. */}
+                {quizScreenshotAttempts.length > 0 && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', padding: '1rem', borderRadius: '8px', border: '1px solid var(--border-color)', backgroundColor: 'rgba(255,255,255,0.02)' }}>
+                    <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)' }}>{t('screenshot.results_title')}</span>
+                    <span style={{ fontSize: '0.85rem', fontWeight: 700, color: 'white' }}>{t('screenshot.attempts')}: {quizScreenshotAttempts.length}</span>
+                    {quizScreenshotAttempts.map((a, i) => {
+                      const q = polls.find((pp: any) => pp.id === a.pollId);
+                      return (
+                        <div key={`${a.at}-${i}`} style={{ display: 'flex', gap: '0.5rem', fontSize: '0.8rem', color: 'white', lineHeight: 1.45 }}>
+                          <span style={{ color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{new Date(a.at).toLocaleTimeString()}</span>
+                          <span>{t('screenshot.flag')}{q ? ` (${q.question.length > 60 ? `${q.question.slice(0, 60)}...` : q.question})` : ''}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
                 {/* Phase C2b (8), server-run polls. Anonymous polls show
                     totals only, never who voted. */}
                 {serverPolls.length > 0 && (

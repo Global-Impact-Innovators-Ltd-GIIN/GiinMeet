@@ -30,6 +30,7 @@ import type { InterviewFlagEvent } from '../hooks/useInterviewMonitor';
 import { InterviewWhisper } from './InterviewWhisper';
 import { InterviewTranscriptWithFlags } from './InterviewTranscriptWithFlags';
 import { t } from '../i18n';
+import { ScreenshotShieldPill, ScreenshotProtectionSetting, ScreenshotHonestNote } from './ScreenshotProtection';
 
 export interface InterviewQuestion {
   id: string;
@@ -81,6 +82,11 @@ interface InterviewPanelProps {
   onToggleCode: (open: boolean) => void;
   onRunCode: () => void;
   onSendWaitingMessage: (message: string) => void;
+  // Wave F (screenshot protection): on by default, the lead changes
+  // it from this panel and the room broadcasts the change to the
+  // candidate. Interviewers who are not the lead see the state only.
+  screenshotProtectionOn: boolean;
+  onScreenshotProtectionChange: (on: boolean) => void;
 }
 
 type Tab = 'flags' | 'questions' | 'notes' | 'code' | 'whisper' | 'transcript';
@@ -90,7 +96,7 @@ export const InterviewPanel: React.FC<InterviewPanelProps> = (props) => {
     interviewId, interviewTitle, myRole, myId, myName, token, candidateName,
     candidateStatus, candidateVideoOn, candidateAudioOn, connectionQuality,
     events, isPaused, isRecordingCandidate, recordingSeconds,
-    codeOpen, codeValue, codeOutput, currentQuestion,
+    codeOpen, codeValue, codeOutput, currentQuestion, screenshotProtectionOn,
   } = props;
   const [tab, setTab] = useState<Tab>('flags');
   const [questions, setQuestions] = useState<InterviewQuestion[]>([]);
@@ -146,6 +152,14 @@ export const InterviewPanel: React.FC<InterviewPanelProps> = (props) => {
   }, [events]);
 
   const sortedEvents = useMemo(() => [...events].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)), [events]);
+
+  // Wave F: screenshot attempts, newest first, for the flagged list
+  // below. They also appear in the live flags feed (they are events
+  // like any other), but this section lists them on their own with
+  // their timestamps, as the interviewer dashboard must.
+  const screenshotAttempts = useMemo(() => events
+    .filter((e) => e.type === 'screenshot-attempt')
+    .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)), [events]);
 
   // Phase 2 (C1): pin each flag to the question that was live when it
   // happened. The monitor pins the question id on the event when the
@@ -315,6 +329,39 @@ export const InterviewPanel: React.FC<InterviewPanelProps> = (props) => {
                 {t('interview.recording_candidate')} {fmtClock(recordingSeconds)}
               </span>
             )}
+          </div>
+
+          {/* Wave F (screenshot protection): the setting lives here,
+              where the lead controls the session; only the lead can
+              change it. The shield pill shows the state to every
+              interviewer, and screenshot attempts list below as
+              flagged items with their timestamps. */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <ScreenshotShieldPill enabled={screenshotProtectionOn} />
+              <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{t('screenshot.attempts')}: {screenshotAttempts.length}</span>
+            </div>
+            <ScreenshotProtectionSetting
+              enabled={screenshotProtectionOn}
+              onChange={myRole === 'lead' ? props.onScreenshotProtectionChange : null}
+              description={t('screenshot.interview_text')}
+            />
+            {screenshotAttempts.length > 0 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                <span style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-main)' }}>{t('screenshot.attempts')}</span>
+                {screenshotAttempts.slice(0, 20).map((e) => {
+                  const pinned = pinnedQuestionFor(e);
+                  return (
+                    <div key={e.clientId} style={{ display: 'flex', gap: '0.6rem', fontSize: '0.85rem', color: 'var(--text-main)', lineHeight: 1.45, alignItems: 'baseline' }}>
+                      <span style={{ color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{new Date(e.occurredAt).toLocaleTimeString()}</span>
+                      <span style={{ fontWeight: 700, color: severityColor(e.severity), whiteSpace: 'nowrap' }}>{e.severity}</span>
+                      <span>{t('screenshot.flag')}{pinned ? ` (${t('interview.during_question', { v1: pinned.label, v2: pinned.text.length > 80 ? `${pinned.text.slice(0, 80)}...` : pinned.text })})` : ''}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            <ScreenshotHonestNote />
           </div>
 
           {myRole === 'lead' && (

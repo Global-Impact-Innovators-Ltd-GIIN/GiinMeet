@@ -13,7 +13,8 @@
 //   Event types: tab-hidden, tab-visible, window-blur, window-focus,
 //   fullscreen-exit, fullscreen-enter, copy, paste, code-paste,
 //   right-click,
-//   new-window-attempt, screen-share-attempt, connection-lost,
+//   new-window-attempt, screen-share-attempt, screenshot-attempt
+//   (Wave F), connection-lost,
 //   connection-restored, question-asked, interview-paused,
 //   interview-resumed, candidate-sent-to-waiting, candidate-readmitted.
 //   Severity: low (short blur, question, pause), medium (tab switch,

@@ -38,6 +38,10 @@ function plainSummary(counts: { byType: Record<string, number>; longestAwaySecon
   if (pastes > 0) parts.push(pastes === 1 ? '1 paste' : `${pastes} pastes`);
   const codePastes = counts.byType['code-paste'] || 0;
   if (codePastes > 0) parts.push(codePastes === 1 ? '1 large code paste' : `${codePastes} large code pastes`);
+  // Wave F: screenshot attempts are counted by type, so they read
+  // in the summary like every other flag.
+  const shots = counts.byType['screenshot-attempt'] || 0;
+  if (shots > 0) parts.push(shots === 1 ? '1 screenshot attempt' : `${shots} screenshot attempts`);
   const blurs = counts.byType['window-blur'] || 0;
   if (blurs > 0) parts.push(blurs === 1 ? '1 window blur' : `${blurs} window blurs`);
   if (counts.longestAwaySeconds > 0) parts.push(`longest absence ${counts.longestAwaySeconds} seconds`);
@@ -389,6 +393,9 @@ export const InterviewReport: React.FC<InterviewReportProps> = ({ interviewId, o
         </div>
         <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', margin: 0, lineHeight: 1.5 }}>
           {t('interview.second_screen_note')}
+        </p>
+        <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', margin: 0, lineHeight: 1.5 }}>
+          <strong style={{ color: 'var(--text-main)' }}>{t('screenshot.note_title')}:</strong> {t('screenshot.note_text')}
         </p>
       </div>
 

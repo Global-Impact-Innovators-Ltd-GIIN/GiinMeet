@@ -19,6 +19,7 @@ import React, { useState } from 'react';
 import { ShieldCheck, ChevronDown, ChevronUp, Loader2, CheckCircle2, IdCard, Mail } from 'lucide-react';
 import { giinApi } from '../supabaseClient';
 import { t } from '../i18n';
+import { ScreenshotWarningCard, ScreenshotHonestNote } from './ScreenshotProtection';
 
 export interface InterviewConsentInfo {
   id: string;
@@ -130,6 +131,11 @@ export const InterviewConsent: React.FC<InterviewConsentProps> = ({
           <p style={{ margin: 0 }}>{t('interview.this_interview_is_monitored')}</p>
           <p style={{ margin: 0 }}>{t('interview.switching_tabs_or_leaving_full')}</p>
           <p style={{ margin: 0 }}>{t('interview.the_session_is_recorded')}</p>
+          {/* Wave F (screenshot protection): the warning shows before
+              the candidate enters. The agree button below is the gate,
+              so this card is read-only here. */}
+          <ScreenshotWarningCard variant="interview" />
+          <ScreenshotHonestNote />
           <button
             type="button"
             onClick={() => setShowDetails((v) => !v)}
