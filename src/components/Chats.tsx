@@ -3,12 +3,13 @@ import {
   Send, Smile, Paperclip, Search, PlusCircle, MoreVertical, 
   Video, CheckCheck, ArrowLeft, MessageSquare, Globe, Languages, Copy, Check, Sparkles,
   Volume2, VolumeX, BarChart2, FolderOpen, Info, FileText, Image, File,
-  ExternalLink, Minimize2, Paintbrush, Calendar, Phone, Users, Lock, Plus, ChevronDown
+  ExternalLink, Minimize2, Paintbrush, Calendar, Phone, Users, Lock, Plus, ChevronDown, ClipboardList
 } from 'lucide-react';
 import { CallPeoplePicker } from './CallPeoplePicker';
 import { giinApi, supabase } from '../supabaseClient';
 import { useClickOutside, useClickOutsideMany } from '../hooks/useClickOutside';
 import { getLocalBrandName } from '../utils/brand';
+import { AssignmentsPanel } from './AssignmentsPanel';
 import { encryptMessage, decryptMessage } from '../services/e2ee';
 import { LANGUAGES, t } from '../i18n';
 
@@ -482,6 +483,7 @@ export const Chats: React.FC<ChatsProps> = ({
   // Parity Wave B (Calls): the call menu in a conversation header.
   const [callMenuOpen, setCallMenuOpen] = useState(false);
   const [callPickerOpen, setCallPickerOpen] = useState(false);
+  const [showAssignments, setShowAssignments] = useState(false);
   const [chatInput, setChatInput] = useState('');
   // Shown when a message could not be sent (for example no signed-in session
   // or the database is unreachable) so a failed message is never shown as sent.
@@ -3023,6 +3025,23 @@ export const Chats: React.FC<ChatsProps> = ({
               <span>{t('chat.start_meet')}</span>
             </button>
           </div>
+
+          {activeThread.isGroup && (
+            <button
+              type="button"
+              onClick={() => setShowAssignments(true)}
+              className="premium-btn premium-btn-secondary"
+              style={{ width: '100%', padding: '0.35rem 0.75rem', fontSize: '0.75rem', marginTop: '0.25rem', justifyContent: 'center' }}
+            >
+              <ClipboardList size={12} />
+              <span>{t('assign.title')}</span>
+            </button>
+          )}
+          {showAssignments && activeThread.isGroup && (
+            <div style={{ position: 'fixed', inset: 0, zIndex: 300, background: 'var(--bg-main)', overflowY: 'auto' }}>
+              <AssignmentsPanel initialClass={activeThread.name} onClose={() => setShowAssignments(false)} />
+            </div>
+          )}
 
           {/* Group Members List (For Group Chats only) */}
           {activeThread.isGroup && (

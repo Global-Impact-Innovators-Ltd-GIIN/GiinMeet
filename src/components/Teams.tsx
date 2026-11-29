@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Users, Plus, Trash2, LogOut, Clock, Play, CheckCircle2, UserPlus, AlertCircle, RefreshCw, Calendar, Link2, Copy, Check, History } from 'lucide-react';
+import { Users, Plus, Trash2, LogOut, Clock, Play, CheckCircle2, UserPlus, AlertCircle, RefreshCw, Calendar, Link2, Copy, Check, History, ClipboardList } from 'lucide-react';
 import { giinApi, generateMeetingPasscode, probeTeamsSupport, TEAMS_NOT_SET_UP_MESSAGE, buildJoinLink } from '../supabaseClient';
 import type { Team, TeamMember, TeamSettings } from '../supabaseClient';
 import { TIER_MAX_DURATION_MINUTES, clampDurationToTier, type PlanTier } from '../utils/tiers';
+import { AssignmentsPanel } from './AssignmentsPanel';
 import { t } from '../i18n';
 
 // Phase 3 (Feature 3) — Team workspaces.
@@ -52,6 +53,7 @@ export const Teams: React.FC<TeamsProps> = ({ user, onStartMeeting, onScheduleTe
   const [supported, setSupported] = useState<boolean | null>(null);
   const [teams, setTeams] = useState<Team[]>([]);
   const [selectedTeamId, setSelectedTeamId] = useState<string | null>(null);
+  const [showAssignments, setShowAssignments] = useState(false);
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [settings, setSettings] = useState<TeamSettings | null>(null);
   const [teamMeetings, setTeamMeetings] = useState<any[]>([]);
@@ -496,6 +498,19 @@ export const Teams: React.FC<TeamsProps> = ({ user, onStartMeeting, onScheduleTe
                   >
                     <Play size={15} /> {roomBusy ? 'Opening room...' : 'Open team room'}
                   </button>
+                  <button
+                    type="button"
+                    className="premium-btn premium-btn-secondary"
+                    style={{ padding: '0.55rem 1rem', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '6px' }}
+                    onClick={() => setShowAssignments(true)}
+                  >
+                    <ClipboardList size={15} /> {t('assign.title')}
+                  </button>
+                  {showAssignments && selectedTeam && (
+                    <div style={{ position: 'fixed', inset: 0, zIndex: 300, background: 'var(--bg-main)', overflowY: 'auto' }}>
+                      <AssignmentsPanel initialClass={selectedTeam.name} onClose={() => setShowAssignments(false)} />
+                    </div>
+                  )}
                   <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{t('team.one_tap_the_whole_team')}</span>
                 </div>
                 {notice && (

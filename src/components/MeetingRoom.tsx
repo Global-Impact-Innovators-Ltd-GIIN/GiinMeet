@@ -1,13 +1,15 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Room as LiveKitRoom, RoomEvent, Track, ExternalE2EEKeyProvider } from 'livekit-client';
 import { MeetingFeedback } from './MeetingFeedback';
+import { ClassroomModePanel } from './ClassroomModePanel';
+import { AssignmentsPanel } from './AssignmentsPanel';
 import { 
   Mic, MicOff, AudioLines, Video as VideoIcon, VideoOff, Monitor, Users, MessageSquare, PhoneOff,
   Clock, Pin, LayoutGrid, LayoutList, Star, Wifi, WifiOff, Radio, DoorOpen,
   SendHorizontal, Edit2, ShieldCheck, AlertTriangle, Copy, Check, Settings,
   MoreHorizontal, BarChart3, Volume2, VolumeX, Info, Languages, Sparkles, Sliders, Minimize2, Maximize2, Smile,
   LogOut, UserCheck, User, Keyboard, X, Hand, Paperclip, ListChecks, Plus, Trash2, GripVertical, ExternalLink,
-  ChevronUp, HelpCircle, Download, Search
+  ChevronUp, HelpCircle, Download, Search, GraduationCap
 } from 'lucide-react';
 import { ScreenAnnotation } from './ScreenAnnotation';
 import { WorkspacePanel } from './WorkspacePanel';
@@ -891,6 +893,11 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
 
   // Handraise / Speaker Queue States
   const [handRaises, setHandRaises] = useState<HandRaise[]>([]);
+  // Parity Wave D (New 7): classroom mode, host/teacher only. One
+  // switch turns the teacher controls, automatic attendance and the
+  // hand raise queue into a single mode.
+  const [classroomMode, setClassroomMode] = useState(false);
+  const [showRoomAssignments, setShowRoomAssignments] = useState(false);
   const [localHandRaised, setLocalHandRaised] = useState(false);
   const [handRaiseReason, setHandRaiseReason] = useState<string | null>(null);
   const [showHandRaiseMenu, setShowHandRaiseMenu] = useState(false);
@@ -7519,6 +7526,21 @@ ${interviewCode}`);
     } catch (e) { /* the report is best-effort; the meeting is already ended */ }
   };
 
+  // Parity Wave D (New 7): classroom mode reads the same local
+  // attendance record the attendance report already sends. The record
+  // is keyed by participant key with joinedAt/leftAt, so the panel
+  // shows who is present right now without a second tracker.
+  const readClassroomAttendance = (): { key: string; name: string; joinedAt: number; leftAt: number | null }[] => {
+    try {
+      const raw = localStorage.getItem(`giin_attendance_${meetingId}`);
+      if (!raw) return [];
+      const map = JSON.parse(raw) as Record<string, { name: string; joinedAt: number; leftAt: number | null }>;
+      return Object.entries(map).map(([key, v]) => ({ key, name: v.name, joinedAt: v.joinedAt, leftAt: v.leftAt }));
+    } catch (e) {
+      return [];
+    }
+  };
+
   // Phase B (9 + 10): when the host ends the meeting, save the merged
   // transcript to the meeting record, then generate the AI summary from
   // it. Fire-and-forget, the end never waits for it and never fails
@@ -12186,6 +12208,45 @@ ${interviewCode}`);
                       );
                     })}
                   </div>
+                </div>
+              )}
+              {/* Parity Wave D (New 7): Classroom mode switch, host/teacher only. */}
+              {isAdmin && (
+                <div style={{ marginBottom: '1rem' }}>
+                  <button
+                    type="button"
+                    onClick={() => setClassroomMode((v) => !v)}
+                    className={classroomMode ? 'premium-btn premium-btn-primary' : 'premium-btn premium-btn-secondary'}
+                    style={{ padding: '0.45rem 0.9rem', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '6px' }}
+                  >
+                    <GraduationCap size={15} /> {t('classroom.title')} {classroomMode ? t('classroom.marked_auto') : ''}
+                  </button>
+                </div>
+              )}
+              {classroomMode && isAdmin && (
+                <ClassroomModePanel
+                  meetingTitle={meetingTitle}
+                  className=""
+                  attendance={readClassroomAttendance()}
+                  handRaises={sortHandRaiseQueue(handRaises)}
+                  participants={participants.map((pt) => ({ key: pt.userId || pt.id, name: pt.name }))}
+                  spotlightKey={spotlightKey}
+                  waiting={waitingList.map((w: any) => ({ id: w.id, name: w.name || 'Guest' }))}
+                  onMuteAll={() => void handleMuteAll()}
+                  onAdmitAll={() => void handleAdmitAll()}
+                  onAdmitOne={(id) => void handleAdmitParticipant(id, 'Admitted')}
+                  onCallOnNext={callOnNext}
+                  onLowerHand={lowerHand}
+                  onSpotlight={(key) => setHostSpotlight(key)}
+                  onClearSpotlight={() => setHostSpotlight(null)}
+                  onSaveAttendance={async () => { await sendAttendanceReport(); }}
+                  onOpenAssignments={() => setShowRoomAssignments(true)}
+                  onClose={() => setClassroomMode(false)}
+                />
+              )}
+              {showRoomAssignments && (
+                <div style={{ position: 'fixed', inset: 0, zIndex: 400, background: 'var(--bg-main)', overflowY: 'auto' }}>
+                  <AssignmentsPanel onClose={() => setShowRoomAssignments(false)} />
                 </div>
               )}
               {/* Speaker Queue (Handraises) */}

@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { 
   Home, MessageSquare, Users, Settings as SettingsIcon, HelpCircle, 
   CreditCard, Bell, LogOut, Sun, Moon, CheckCircle2, ChevronDown, User, Shield,
-  Phone, PhoneOff, ChevronLeft, ChevronRight, Library, CalendarDays, Menu, X, Briefcase, GraduationCap, Megaphone, CircleDot, Volume2
+  Phone, PhoneOff, ChevronLeft, ChevronRight, Library, BookOpen, CalendarDays, Menu, X, Briefcase, GraduationCap, Megaphone, CircleDot, Volume2
 } from 'lucide-react';
 import { Dashboard } from './components/Dashboard';
 import { Teams } from './components/Teams';
@@ -20,6 +20,7 @@ import { Billing } from './components/Billing';
 import { HelpCenter } from './components/HelpCenter';
 import { Auth } from './components/Auth';
 import { LibrarySection } from './components/LibrarySection';
+import { LessonsPanel } from './components/LessonsPanel';
 import { ScheduleSection } from './components/ScheduleSection';
 import { LanguageSwitcher } from './components/LanguageSwitcher';
 import { t, useUiLanguage } from './i18n';
@@ -188,7 +189,7 @@ function App() {
     }
     if (hash.startsWith('#/')) {
       const view = hash.substring(2).split('?')[0];
-      if (['dashboard', 'chats', 'calls', 'contacts', 'library', 'schedule', 'help', 'settings', 'billing', 'teams', 'interviews', 'tests', 'channels', 'communities', 'status', 'voicerooms'].includes(view)) {
+      if (['dashboard', 'chats', 'calls', 'contacts', 'library', 'lessons', 'schedule', 'help', 'settings', 'billing', 'teams', 'interviews', 'tests', 'channels', 'communities', 'status', 'voicerooms'].includes(view)) {
         return view;
       }
     }
@@ -198,7 +199,7 @@ function App() {
     const storedView = localStorage.getItem('giin_view');
     // 'superadmin' is no longer a dashboard view, the portal lives
     // at /superadmin, so a stale stored view falls back to dashboard.
-    const knownViews = ['dashboard', 'chats', 'calls', 'contacts', 'library', 'schedule', 'help', 'settings', 'billing', 'teams', 'interviews', 'tests', 'channels', 'communities', 'status', 'voicerooms'];
+    const knownViews = ['dashboard', 'chats', 'calls', 'contacts', 'library', 'lessons', 'schedule', 'help', 'settings', 'billing', 'teams', 'interviews', 'tests', 'channels', 'communities', 'status', 'voicerooms'];
     return storedView && knownViews.includes(storedView) ? storedView : 'dashboard';
   });
   const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
@@ -3172,6 +3173,31 @@ function App() {
               {!isSidebarCollapsed && <span>{t('nav.library')}</span>}
             </button>
 
+            {/* Parity Wave D (New 32): Lesson library, next to Library. */}
+            <button
+              onClick={() => setCurrentView('lessons')}
+              className={`sidebar-btn ${currentView === 'lessons' ? 'active' : ''}`}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: isSidebarCollapsed ? 'center' : 'flex-start',
+                gap: isSidebarCollapsed ? '0' : '0.75rem',
+                padding: isSidebarCollapsed ? '0.75rem 0' : '0.75rem 1rem',
+                borderRadius: 'var(--radius-md)',
+                border: 'none',
+                cursor: 'pointer',
+                textAlign: 'left',
+                fontWeight: currentView === 'lessons' ? 600 : 400,
+                fontSize: '0.95rem',
+                width: '100%',
+                transition: 'all var(--transition-fast)'
+              }}
+              title={t('nav.lessons')}
+            >
+              <BookOpen size={18} />
+              {!isSidebarCollapsed && <span>{t('nav.lessons')}</span>}
+            </button>
+
             {/* Phase C2a (10): Schedule, all meetings past and coming in one view. */}
             <button
               onClick={() => setCurrentView('schedule')}
@@ -3441,6 +3467,9 @@ function App() {
               <button onClick={() => setCurrentView('library')} className={`top-navbar-btn ${currentView === 'library' ? 'active' : ''}`}>
                 <Library size={16} /> {t('nav.library')}
               </button>
+              <button onClick={() => setCurrentView('lessons')} className={`top-navbar-btn ${currentView === 'lessons' ? 'active' : ''}`}>
+                <BookOpen size={16} /> {t('nav.lessons')}
+              </button>
               <button onClick={() => setCurrentView('schedule')} className={`top-navbar-btn ${currentView === 'schedule' ? 'active' : ''}`}>
                 <CalendarDays size={16} /> {t('nav.schedule')}
               </button>
@@ -3544,7 +3573,7 @@ function App() {
               </div>
 
               <h2 className="header-title" style={{ fontWeight: 700, textTransform: 'capitalize', fontFamily: 'var(--font-heading)' }}>
-                {currentView === 'help' ? 'Help Center & Support' : currentView === 'chats' ? 'Chat Center' : currentView === 'calls' ? t('nav.calls') : currentView === 'call-link' ? t('nav.calls') : currentView === 'meeting' ? 'Active Call Room' : currentView === 'library' ? t('nav.library') : currentView === 'schedule' ? t('nav.schedule') : currentView === 'channels' ? t('nav.channels') : currentView === 'communities' ? t('nav.communities') : currentView === 'status' ? t('nav.status') : currentView === 'voicerooms' ? t('nav.voicerooms') : currentView}
+                {currentView === 'help' ? 'Help Center & Support' : currentView === 'chats' ? 'Chat Center' : currentView === 'calls' ? t('nav.calls') : currentView === 'call-link' ? t('nav.calls') : currentView === 'meeting' ? 'Active Call Room' : currentView === 'library' ? t('nav.library') : currentView === 'lessons' ? t('nav.lessons') : currentView === 'schedule' ? t('nav.schedule') : currentView === 'channels' ? t('nav.channels') : currentView === 'communities' ? t('nav.communities') : currentView === 'status' ? t('nav.status') : currentView === 'voicerooms' ? t('nav.voicerooms') : currentView}
               </h2>
             </div>
 
@@ -3937,7 +3966,11 @@ function App() {
           )}
 
           {currentView === 'library' && (
-            <LibrarySection />
+            <LibrarySection onOpenLessons={() => setCurrentView('lessons')} />
+          )}
+
+          {currentView === 'lessons' && (
+            <LessonsPanel />
           )}
 
           {currentView === 'schedule' && (

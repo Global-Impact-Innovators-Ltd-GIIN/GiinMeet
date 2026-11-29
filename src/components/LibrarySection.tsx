@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Library, Award, FileText, RotateCcw } from 'lucide-react';
+import { Library, Award, FileText, RotateCcw, BookOpen } from 'lucide-react';
 import { LibraryPanel } from './LibraryPanel';
 import { giinApi } from '../supabaseClient';
 import { t } from '../i18n';
@@ -36,7 +36,11 @@ const KIND_LABEL: Record<string, string> = {
   certificate: 'Certificate',
 };
 
-export const LibrarySection: React.FC = () => {
+interface LibrarySectionProps {
+  onOpenLessons?: () => void;
+}
+
+export const LibrarySection: React.FC<LibrarySectionProps> = ({ onOpenLessons }) => {
   const [certificates, setCertificates] = useState<CertificateFile[] | null>(null);
   const [files, setFiles] = useState<RecentFile[] | null>(null);
   const [loading, setLoading] = useState(false);
@@ -78,6 +82,11 @@ export const LibrarySection: React.FC = () => {
         <p style={{ fontSize: '0.9rem', color: 'var(--text-muted)', margin: '0.5rem 0 0', lineHeight: 1.5 }}>
           {t('library.hint')}
         </p>
+        {onOpenLessons && (
+          <button type="button" className="premium-btn premium-btn-secondary" style={{ marginTop: '0.75rem', padding: '0.45rem 0.9rem', fontSize: '0.85rem' }} onClick={onOpenLessons}>
+            <BookOpen size={15} /> {t('lessons.title')}
+          </button>
+        )}
       </div>
 
       <LibraryPanel
