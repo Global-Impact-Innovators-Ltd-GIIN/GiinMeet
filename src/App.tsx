@@ -2,10 +2,14 @@ import { useState, useEffect, useRef } from 'react';
 import { 
   Home, MessageSquare, Users, Settings as SettingsIcon, HelpCircle, 
   CreditCard, Bell, LogOut, Sun, Moon, CheckCircle2, ChevronDown, User, Shield,
-  Phone, PhoneOff, ChevronLeft, ChevronRight, Library, CalendarDays, Menu, X, Briefcase, GraduationCap
+  Phone, PhoneOff, ChevronLeft, ChevronRight, Library, CalendarDays, Menu, X, Briefcase, GraduationCap, Megaphone, CircleDot, Volume2
 } from 'lucide-react';
 import { Dashboard } from './components/Dashboard';
 import { Teams } from './components/Teams';
+import { Channels } from './components/Channels';
+import { Communities } from './components/Communities';
+import { Status } from './components/Status';
+import { VoiceRooms } from './components/VoiceRooms';
 import { MeetingRoom, startRingSound, stopRingSound } from './components/MeetingRoom';
 import { Contacts } from './components/Contacts';
 import { Chats } from './components/Chats';
@@ -184,7 +188,7 @@ function App() {
     }
     if (hash.startsWith('#/')) {
       const view = hash.substring(2).split('?')[0];
-      if (['dashboard', 'chats', 'calls', 'contacts', 'library', 'schedule', 'help', 'settings', 'billing', 'teams', 'interviews', 'tests'].includes(view)) {
+      if (['dashboard', 'chats', 'calls', 'contacts', 'library', 'schedule', 'help', 'settings', 'billing', 'teams', 'interviews', 'tests', 'channels', 'communities', 'status', 'voicerooms'].includes(view)) {
         return view;
       }
     }
@@ -194,7 +198,7 @@ function App() {
     const storedView = localStorage.getItem('giin_view');
     // 'superadmin' is no longer a dashboard view, the portal lives
     // at /superadmin, so a stale stored view falls back to dashboard.
-    const knownViews = ['dashboard', 'chats', 'calls', 'contacts', 'library', 'schedule', 'help', 'settings', 'billing', 'teams', 'interviews', 'tests'];
+    const knownViews = ['dashboard', 'chats', 'calls', 'contacts', 'library', 'schedule', 'help', 'settings', 'billing', 'teams', 'interviews', 'tests', 'channels', 'communities', 'status', 'voicerooms'];
     return storedView && knownViews.includes(storedView) ? storedView : 'dashboard';
   });
   const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
@@ -2359,6 +2363,28 @@ function App() {
     setCurrentView('chats');
   };
 
+  // Wave C (parity build): open a community group as a group chat in
+  // the Chat Center. An existing thread for the group opens; otherwise
+  // a new group thread is created on the spot, same shape as the
+  // group threads Chats creates (id group_<slug>).
+  const handleOpenCommunityGroup = (groupName: string, teamId?: string | null) => {
+    const slug = groupName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'group';
+    const threadId = teamId ? `group_${teamId}` : `group_${slug}`;
+    const existing = threads.find((th) => th.id === threadId || th.name === groupName);
+    if (existing) {
+      setActiveThreadId(existing.id);
+    } else {
+      const initials = groupName.split(' ').map((w: string) => w[0]).join('').toUpperCase().slice(0, 2) || 'GP';
+      const newThread: ChatThread = {
+        id: threadId, name: groupName, avatar: initials, avatarBg: '#10B981',
+        isGroup: true, status: 'Online', unreadCount: 0, messages: [],
+      };
+      setThreads((prev) => [newThread, ...prev]);
+      setActiveThreadId(threadId);
+    }
+    setCurrentView('chats');
+  };
+
   const handleUpdateProfile = async (
     name: string, 
     email: string, 
@@ -2999,6 +3025,103 @@ function App() {
               </div>
             </button>
 
+            {/* Wave C: Channels, Communities, Status, Voice rooms. */}
+            <button
+              onClick={() => setCurrentView('channels')}
+              className={`sidebar-btn ${currentView === 'channels' ? 'active' : ''}`}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: isSidebarCollapsed ? 'center' : 'flex-start',
+                gap: isSidebarCollapsed ? '0' : '0.75rem',
+                padding: isSidebarCollapsed ? '0.75rem 0' : '0.75rem 1rem',
+                borderRadius: 'var(--radius-md)',
+                border: 'none',
+                cursor: 'pointer',
+                textAlign: 'left',
+                fontWeight: currentView === 'channels' ? 600 : 400,
+                fontSize: '0.95rem',
+                width: '100%',
+                transition: 'all var(--transition-fast)'
+              }}
+              title={t('nav.channels')}
+            >
+              <Megaphone size={18} />
+              {!isSidebarCollapsed && <span>{t('nav.channels')}</span>}
+            </button>
+
+            <button
+              onClick={() => setCurrentView('communities')}
+              className={`sidebar-btn ${currentView === 'communities' ? 'active' : ''}`}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: isSidebarCollapsed ? 'center' : 'flex-start',
+                gap: isSidebarCollapsed ? '0' : '0.75rem',
+                padding: isSidebarCollapsed ? '0.75rem 0' : '0.75rem 1rem',
+                borderRadius: 'var(--radius-md)',
+                border: 'none',
+                cursor: 'pointer',
+                textAlign: 'left',
+                fontWeight: currentView === 'communities' ? 600 : 400,
+                fontSize: '0.95rem',
+                width: '100%',
+                transition: 'all var(--transition-fast)'
+              }}
+              title={t('nav.communities')}
+            >
+              <Users size={18} />
+              {!isSidebarCollapsed && <span>{t('nav.communities')}</span>}
+            </button>
+
+            <button
+              onClick={() => setCurrentView('status')}
+              className={`sidebar-btn ${currentView === 'status' ? 'active' : ''}`}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: isSidebarCollapsed ? 'center' : 'flex-start',
+                gap: isSidebarCollapsed ? '0' : '0.75rem',
+                padding: isSidebarCollapsed ? '0.75rem 0' : '0.75rem 1rem',
+                borderRadius: 'var(--radius-md)',
+                border: 'none',
+                cursor: 'pointer',
+                textAlign: 'left',
+                fontWeight: currentView === 'status' ? 600 : 400,
+                fontSize: '0.95rem',
+                width: '100%',
+                transition: 'all var(--transition-fast)'
+              }}
+              title={t('nav.status')}
+            >
+              <CircleDot size={18} />
+              {!isSidebarCollapsed && <span>{t('nav.status')}</span>}
+            </button>
+
+            <button
+              onClick={() => setCurrentView('voicerooms')}
+              className={`sidebar-btn ${currentView === 'voicerooms' ? 'active' : ''}`}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: isSidebarCollapsed ? 'center' : 'flex-start',
+                gap: isSidebarCollapsed ? '0' : '0.75rem',
+                padding: isSidebarCollapsed ? '0.75rem 0' : '0.75rem 1rem',
+                borderRadius: 'var(--radius-md)',
+                border: 'none',
+                cursor: 'pointer',
+                textAlign: 'left',
+                fontWeight: currentView === 'voicerooms' ? 600 : 400,
+                fontSize: '0.95rem',
+                width: '100%',
+                transition: 'all var(--transition-fast)'
+              }}
+              title={t('nav.voicerooms')}
+            >
+              <Volume2 size={18} />
+              {!isSidebarCollapsed && <span>{t('nav.voicerooms')}</span>}
+            </button>
+
             {/* Contacts Link */}
             <button 
               onClick={() => setCurrentView('contacts')}
@@ -3300,6 +3423,18 @@ function App() {
               <button onClick={() => setCurrentView('calls')} className={`top-navbar-btn ${currentView === 'calls' ? 'active' : ''}`}>
                 <Phone size={16} /> {t('nav.calls')}
               </button>
+              <button onClick={() => setCurrentView('channels')} className={`top-navbar-btn ${currentView === 'channels' ? 'active' : ''}`}>
+                <Megaphone size={16} /> {t('nav.channels')}
+              </button>
+              <button onClick={() => setCurrentView('communities')} className={`top-navbar-btn ${currentView === 'communities' ? 'active' : ''}`}>
+                <Users size={16} /> {t('nav.communities')}
+              </button>
+              <button onClick={() => setCurrentView('status')} className={`top-navbar-btn ${currentView === 'status' ? 'active' : ''}`}>
+                <CircleDot size={16} /> {t('nav.status')}
+              </button>
+              <button onClick={() => setCurrentView('voicerooms')} className={`top-navbar-btn ${currentView === 'voicerooms' ? 'active' : ''}`}>
+                <Volume2 size={16} /> {t('nav.voicerooms')}
+              </button>
               <button onClick={() => setCurrentView('contacts')} className={`top-navbar-btn ${currentView === 'contacts' ? 'active' : ''}`}>
                 <Users size={16} /> {t('nav.contacts')}
               </button>
@@ -3409,7 +3544,7 @@ function App() {
               </div>
 
               <h2 className="header-title" style={{ fontWeight: 700, textTransform: 'capitalize', fontFamily: 'var(--font-heading)' }}>
-                {currentView === 'help' ? 'Help Center & Support' : currentView === 'chats' ? 'Chat Center' : currentView === 'calls' ? t('nav.calls') : currentView === 'call-link' ? t('nav.calls') : currentView === 'meeting' ? 'Active Call Room' : currentView === 'library' ? t('nav.library') : currentView === 'schedule' ? t('nav.schedule') : currentView}
+                {currentView === 'help' ? 'Help Center & Support' : currentView === 'chats' ? 'Chat Center' : currentView === 'calls' ? t('nav.calls') : currentView === 'call-link' ? t('nav.calls') : currentView === 'meeting' ? 'Active Call Room' : currentView === 'library' ? t('nav.library') : currentView === 'schedule' ? t('nav.schedule') : currentView === 'channels' ? t('nav.channels') : currentView === 'communities' ? t('nav.communities') : currentView === 'status' ? t('nav.status') : currentView === 'voicerooms' ? t('nav.voicerooms') : currentView}
               </h2>
             </div>
 
@@ -3876,6 +4011,27 @@ function App() {
               }}
               onCancel={() => { setCallLinkCode(null); setCurrentView('dashboard'); }}
             />
+          )}
+
+          {currentView === 'channels' && (
+            <Channels user={user} />
+          )}
+
+          {currentView === 'communities' && (
+            <Communities
+              user={user}
+              teams={[]}
+              onOpenGroupChat={handleOpenCommunityGroup}
+              onOpenTeams={() => setCurrentView('teams')}
+            />
+          )}
+
+          {currentView === 'status' && (
+            <Status user={user} onOpenChats={() => setCurrentView('chats')} />
+          )}
+
+          {currentView === 'voicerooms' && (
+            <VoiceRooms user={user} />
           )}
 
           {currentView === 'settings' && (

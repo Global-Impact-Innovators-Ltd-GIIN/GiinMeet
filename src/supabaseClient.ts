@@ -213,6 +213,25 @@ export async function probeTeamMeetingSupport(): Promise<boolean> {
 export const TEAMS_NOT_SET_UP_MESSAGE =
   'Team workspaces are not set up yet, run giinmeet_phase3_teams.sql in the Supabase SQL Editor first.';
 
+// Wave C (parity build), same probe for the social tables
+// (giinmeet_parity_social.sql): channels, communities, statuses and
+// voice rooms. A missing table is "not set up yet", never a crash;
+// every social hub falls back to its on-device copy until it runs.
+let socialSupportedCache: boolean | null = null;
+export async function probeSocialSupport(): Promise<boolean> {
+  if (socialSupportedCache !== null) return socialSupportedCache;
+  try {
+    const { error } = await supabase.from('social_channels').select('id').limit(1);
+    socialSupportedCache = !error;
+  } catch (e) {
+    socialSupportedCache = false;
+  }
+  return socialSupportedCache;
+}
+
+export const SOCIAL_NOT_SET_UP_MESSAGE =
+  'Social hubs are not set up yet, run giinmeet_parity_social.sql in the Supabase SQL Editor first.';
+
 // Phase D, same probe for the meetings.e2ee_enabled column
 // (giinmeet_phaseD.sql). Until it runs, the encryption toggle is
 // hidden and meetings behave exactly as before.
