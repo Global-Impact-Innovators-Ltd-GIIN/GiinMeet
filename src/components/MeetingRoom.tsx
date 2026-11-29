@@ -19,7 +19,8 @@ import { startBackgroundFx, type BackgroundFxMode } from '../utils/backgroundFx'
 import { getLocalBrandName } from '../utils/brand';
 import { recordRecentMeeting } from '../utils/recent';
 import TranslatedCaption from './TranslatedCaption';
-import { LiveNotesPad, DocumentViewerPanel, InterpretationPanel, SignInterpreterPanel, RemoteControlPanel, OrgBadge, VoiceNoteButton, TranslatedChatText, PrivateNote, LANG_LABEL, type InterpretationState, type SignInterpreterState, type RemoteControlStatus } from './C2bTools';
+import { DocumentViewerPanel, InterpretationPanel, SignInterpreterPanel, RemoteControlPanel, OrgBadge, VoiceNoteButton, TranslatedChatText, PrivateNote, LANG_LABEL, type InterpretationState, type SignInterpreterState, type RemoteControlStatus } from './C2bTools';
+import { MeetingNotesPanel } from './MeetingNotesPanel';
 import { isNoiseSuppressionSupported, loadRnnoiseBinary, readNoiseSuppressionPreference, saveNoiseSuppressionPreference, NOISE_SUPPRESSION_WORKLET_URL, type NoiseSuppressionStatus } from '../utils/noiseSuppression';
 import { useInterviewMonitor, type InterviewFlagEvent } from '../hooks/useInterviewMonitor';
 import { InterviewPanel } from './InterviewPanel';
@@ -7519,6 +7520,12 @@ ${interviewCode}`);
       // Phase C2b (2), the shared notes pad is saved to the library
       // when the meeting ends, so it lives on next to the other notes.
       void giinApi.saveNotesToLibrary(meetingId).catch(() => { /* empty pad or setup pending: nothing to save */ });
+      // Meeting notes: email each participant their private notes plus
+      // the shared notes, right after the meeting ends
+      // (fire-and-forget). A missing mail service, no notes, or no
+      // address on file never blocks ending the meeting: the Library
+      // keeps the notes, and the "Email my notes" button sends them later.
+      void giinApi.emailNotesAfterMeeting(meetingId).catch(() => { /* best effort: the meeting is already ended */ });
       // Phase 4 (B3): freeze the chat with the meeting record, so it
       // stays readable and downloadable after the meeting ends.
       if (isAdmin) void giinApi.saveMeetingChat(meetingId).catch(() => { /* a missing table never blocks ending the meeting */ });
@@ -14151,7 +14158,7 @@ ${interviewCode}`);
                     </button>
                   ))}
                 </div>
-                {liveToolsTab === 'notes' && <LiveNotesPad meetingId={meetingId} myKey={myKey} />}
+                {liveToolsTab === 'notes' && <MeetingNotesPanel meetingId={meetingId} myKey={myKey} isHost={isAdmin} />}
                 {liveToolsTab === 'docs' && <DocumentViewerPanel meetingId={meetingId} isAdmin={isAdmin} canTurnExtra={amRemoteController} />}
                 {liveToolsTab === 'interpret' && (
                   <>

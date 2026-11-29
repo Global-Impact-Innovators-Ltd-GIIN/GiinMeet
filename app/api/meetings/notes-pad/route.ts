@@ -109,9 +109,18 @@ export async function POST(req: NextRequest) {
       if (!ownerId) {
         return jsonWithSecurity({ ok: false, reason: 'NO_OWNER', message: 'The notes could not be saved to the library.' });
       }
-      const { error } = await admin.from('meeting_notes').insert([
-        { meeting_id: meetingId, user_id: ownerId, body: `Shared notes pad:\n${text}` },
+      // The saved pad is a shared note, with the saver's name on it.
+      // When the new columns are not there yet (giinmeet_notes.sql not
+      // run), save it the old way instead of failing the save.
+      let { error } = await admin.from('meeting_notes').insert([
+        { meeting_id: meetingId, user_id: ownerId, author_name: caller.name, updated_by_name: caller.name, visibility: 'shared', body: `Shared notes pad:\n${text}` },
       ]);
+      if (error) {
+        const retry = await admin.from('meeting_notes').insert([
+          { meeting_id: meetingId, user_id: ownerId, body: `Shared notes pad:\n${text}` },
+        ]);
+        error = retry.error;
+      }
       if (error) {
         return jsonWithSecurity({ ok: false, reason: 'NOT_CONFIGURED', message: TABLE_MISSING });
       }

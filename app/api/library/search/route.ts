@@ -113,12 +113,29 @@ export async function GET(req: NextRequest) {
       ].join('\n');
       push((s as any).meeting_id, 'summary', text);
     }
-    const { data: notes } = await admin
+    // A private note is searchable only by the person who wrote it.
+    // Shared notes are searchable by everyone who can read the meeting.
+    // When the new columns are not there yet (giinmeet_notes.sql not
+    // run), every note is shared by definition, so the old query is
+    // the safe fallback.
+    let notes: any[] | null = null;
+    const notesRes = await admin
       .from('meeting_notes')
-      .select('meeting_id, body')
+      .select('meeting_id, body, visibility, user_id')
       .in('meeting_id', idList)
       .limit(200);
+    if (!notesRes.error) {
+      notes = notesRes.data || [];
+    } else {
+      const oldRes = await admin
+        .from('meeting_notes')
+        .select('meeting_id, body')
+        .in('meeting_id', idList)
+        .limit(200);
+      notes = oldRes.error ? [] : (oldRes.data || []);
+    }
     for (const n of notes || []) {
+      if ((n as any).visibility === 'private' && (n as any).user_id !== user.id) continue;
       push((n as any).meeting_id, 'note', (n as any).body || '');
     }
     const { data: files } = await admin

@@ -1843,29 +1843,36 @@ export const giinApi = {
     }
   },
 
+  // Meeting notes, private and shared. All four calls go through
+  // c2bFetch, so they work for signed-in users (session token) and for
+  // guests (participant row id from localStorage). The server filters
+  // private notes: a private note is returned only to the person who
+  // wrote it. Never throws, callers show the honest reason instead.
   getMeetingNotes: async (meetingId: string) => {
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
-      const res = await fetch(`/api/library/notes?meetingId=${encodeURIComponent(meetingId)}&accessToken=${encodeURIComponent(session.access_token)}`);
-      const data = await res.json().catch(() => ({}));
-      return data || { ok: false, reason: 'BAD_RESPONSE' };
+      return await giinApi.c2bFetch('/api/library/notes', meetingId);
     } catch (e: any) {
       return { ok: false, reason: String(e?.message || e) };
     }
   },
 
-  addMeetingNote: async (meetingId: string, body: string) => {
+  addMeetingNote: async (meetingId: string, body: string, visibility?: 'private' | 'shared') => {
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
-      const res = await fetch('/api/library/notes', {
+      return await giinApi.c2bFetch('/api/library/notes', meetingId, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ meetingId, body, accessToken: session.access_token }),
+        body: { body, visibility: visibility || 'shared' },
       });
-      const data = await res.json().catch(() => ({}));
-      return data || { ok: false, reason: 'BAD_RESPONSE' };
+    } catch (e: any) {
+      return { ok: false, reason: String(e?.message || e) };
+    }
+  },
+
+  updateMeetingNote: async (meetingId: string, id: string, body: string) => {
+    try {
+      return await giinApi.c2bFetch('/api/library/notes', meetingId, {
+        method: 'PATCH',
+        body: { id, body },
+      });
     } catch (e: any) {
       return { ok: false, reason: String(e?.message || e) };
     }
@@ -1873,11 +1880,38 @@ export const giinApi = {
 
   deleteMeetingNote: async (meetingId: string, id: string) => {
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
-      const res = await fetch(`/api/library/notes?meetingId=${encodeURIComponent(meetingId)}&id=${encodeURIComponent(id)}&accessToken=${encodeURIComponent(session.access_token)}`, { method: 'DELETE' });
-      const data = await res.json().catch(() => ({}));
-      return data || { ok: false, reason: 'BAD_RESPONSE' };
+      return await giinApi.c2bFetch('/api/library/notes', meetingId, {
+        method: 'DELETE',
+        body: { id },
+      });
+    } catch (e: any) {
+      return { ok: false, reason: String(e?.message || e) };
+    }
+  },
+
+  // Meeting notes email. emailNotesAfterMeeting is the host's
+  // fire-and-forget call when the meeting ends: every participant gets
+  // their own private notes plus the shared notes. emailMyNotes is the
+  // Library fallback: the caller emails their own notes to themselves.
+  // A guest supplies the address in toEmail, because no address is on
+  // file for guests. Never throws, callers show the honest reason.
+  emailNotesAfterMeeting: async (meetingId: string) => {
+    try {
+      return await giinApi.c2bFetch('/api/meetings/notes-email', meetingId, {
+        method: 'POST',
+        body: { mode: 'auto' },
+      });
+    } catch (e: any) {
+      return { ok: false, reason: String(e?.message || e) };
+    }
+  },
+
+  emailMyNotes: async (meetingId: string, toEmail?: string) => {
+    try {
+      return await giinApi.c2bFetch('/api/meetings/notes-email', meetingId, {
+        method: 'POST',
+        body: { mode: 'manual', ...(toEmail ? { toEmail } : {}) },
+      });
     } catch (e: any) {
       return { ok: false, reason: String(e?.message || e) };
     }
