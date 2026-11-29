@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { 
   Home, MessageSquare, Users, Settings as SettingsIcon, HelpCircle, 
-  CreditCard, Bell, LogOut, Sun, Moon, CheckCircle2, ChevronDown, User, Shield,
+  CreditCard, Bell, LogOut, Sun, Moon, CheckCircle2, ChevronDown, User, Shield, Wallet, Banknote,
   Phone, PhoneOff, ChevronLeft, ChevronRight, Library, BookOpen, CalendarDays, Menu, X, Briefcase, GraduationCap, Megaphone, CircleDot, Volume2
 } from 'lucide-react';
 import { Dashboard } from './components/Dashboard';
@@ -17,6 +17,9 @@ import { Calls, CallLinkGate, type VoicemailOffer } from './components/Calls';
 import type { ChatThread, Message } from './components/Chats';
 import { Settings } from './components/Settings';
 import { Billing } from './components/Billing';
+import { WalletPanel } from './components/WalletPanel';
+import { PayoutsPanel } from './components/PayoutsPanel';
+import { CreatorSubscriptionsPanel } from './components/CreatorSubscriptionsPanel';
 import { HelpCenter } from './components/HelpCenter';
 import { Auth } from './components/Auth';
 import { LibrarySection } from './components/LibrarySection';
@@ -189,7 +192,7 @@ function App() {
     }
     if (hash.startsWith('#/')) {
       const view = hash.substring(2).split('?')[0];
-      if (['dashboard', 'chats', 'calls', 'contacts', 'library', 'lessons', 'schedule', 'help', 'settings', 'billing', 'teams', 'interviews', 'tests', 'channels', 'communities', 'status', 'voicerooms'].includes(view)) {
+      if (['dashboard', 'chats', 'calls', 'contacts', 'library', 'lessons', 'schedule', 'help', 'settings', 'billing', 'teams', 'interviews', 'tests', 'channels', 'communities', 'status', 'voicerooms', 'wallet', 'payouts', 'subscriptions'].includes(view)) {
         return view;
       }
     }
@@ -199,7 +202,7 @@ function App() {
     const storedView = localStorage.getItem('giin_view');
     // 'superadmin' is no longer a dashboard view, the portal lives
     // at /superadmin, so a stale stored view falls back to dashboard.
-    const knownViews = ['dashboard', 'chats', 'calls', 'contacts', 'library', 'lessons', 'schedule', 'help', 'settings', 'billing', 'teams', 'interviews', 'tests', 'channels', 'communities', 'status', 'voicerooms'];
+    const knownViews = ['dashboard', 'chats', 'calls', 'contacts', 'library', 'lessons', 'schedule', 'help', 'settings', 'billing', 'teams', 'interviews', 'tests', 'channels', 'communities', 'status', 'voicerooms', 'wallet', 'payouts', 'subscriptions'];
     return storedView && knownViews.includes(storedView) ? storedView : 'dashboard';
   });
   const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
@@ -3276,6 +3279,57 @@ function App() {
               {!isSidebarCollapsed && <span>{t('nav.tests')}</span>}
             </button>
 
+            {/* Parity Wave E (New 36, 37): Wallet and Payouts, beside
+                Interviews, so a signed-in host can reach them from the
+                side panel instead of only from the dashboard. */}
+            <button
+              onClick={() => setCurrentView('wallet')}
+              className={`sidebar-btn ${currentView === 'wallet' ? 'active' : ''}`}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: isSidebarCollapsed ? 'center' : 'flex-start',
+                gap: isSidebarCollapsed ? '0' : '0.75rem',
+                padding: isSidebarCollapsed ? '0.75rem 0' : '0.75rem 1rem',
+                borderRadius: 'var(--radius-md)',
+                border: 'none',
+                cursor: 'pointer',
+                textAlign: 'left',
+                fontWeight: currentView === 'wallet' ? 600 : 400,
+                fontSize: '0.95rem',
+                width: '100%',
+                transition: 'all var(--transition-fast)'
+              }}
+              title={t('nav.wallet')}
+            >
+              <Wallet size={18} />
+              {!isSidebarCollapsed && <span>{t('nav.wallet')}</span>}
+            </button>
+
+            <button
+              onClick={() => setCurrentView('payouts')}
+              className={`sidebar-btn ${currentView === 'payouts' ? 'active' : ''}`}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: isSidebarCollapsed ? 'center' : 'flex-start',
+                gap: isSidebarCollapsed ? '0' : '0.75rem',
+                padding: isSidebarCollapsed ? '0.75rem 0' : '0.75rem 1rem',
+                borderRadius: 'var(--radius-md)',
+                border: 'none',
+                cursor: 'pointer',
+                textAlign: 'left',
+                fontWeight: currentView === 'payouts' ? 600 : 400,
+                fontSize: '0.95rem',
+                width: '100%',
+                transition: 'all var(--transition-fast)'
+              }}
+              title={t('nav.payouts')}
+            >
+              <Banknote size={18} />
+              {!isSidebarCollapsed && <span>{t('nav.payouts')}</span>}
+            </button>
+
             {/* Help Center Link */}
             <button 
               onClick={() => setCurrentView('help')}
@@ -3573,7 +3627,7 @@ function App() {
               </div>
 
               <h2 className="header-title" style={{ fontWeight: 700, textTransform: 'capitalize', fontFamily: 'var(--font-heading)' }}>
-                {currentView === 'help' ? 'Help Center & Support' : currentView === 'chats' ? 'Chat Center' : currentView === 'calls' ? t('nav.calls') : currentView === 'call-link' ? t('nav.calls') : currentView === 'meeting' ? 'Active Call Room' : currentView === 'library' ? t('nav.library') : currentView === 'lessons' ? t('nav.lessons') : currentView === 'schedule' ? t('nav.schedule') : currentView === 'channels' ? t('nav.channels') : currentView === 'communities' ? t('nav.communities') : currentView === 'status' ? t('nav.status') : currentView === 'voicerooms' ? t('nav.voicerooms') : currentView}
+                {currentView === 'help' ? 'Help Center & Support' : currentView === 'chats' ? 'Chat Center' : currentView === 'calls' ? t('nav.calls') : currentView === 'call-link' ? t('nav.calls') : currentView === 'meeting' ? 'Active Call Room' : currentView === 'library' ? t('nav.library') : currentView === 'lessons' ? t('nav.lessons') : currentView === 'schedule' ? t('nav.schedule') : currentView === 'channels' ? t('nav.channels') : currentView === 'communities' ? t('nav.communities') : currentView === 'status' ? t('nav.status') : currentView === 'voicerooms' ? t('nav.voicerooms') : currentView === 'wallet' ? t('nav.wallet') : currentView === 'payouts' ? t('nav.payouts') : currentView === 'subscriptions' ? t('nav.subscriptions') : currentView}
               </h2>
             </div>
 
@@ -4093,6 +4147,29 @@ function App() {
             <Billing
               isPremium={isPremium}
               onDowngrade={handleDowngrade}
+            />
+          )}
+
+          {/* Parity Wave E (New 36, 37, 35): Wallet, Payouts and Creator
+              Subscriptions. Subscriptions also live inside the Wallet
+              hub; there is no channel screen in the web app yet for
+              them to sit on (Channels, New 10, belong to another
+              parity wave). */}
+          {currentView === 'wallet' && (
+            <WalletPanel onNavigate={setCurrentView} />
+          )}
+
+          {currentView === 'payouts' && (
+            <PayoutsPanel onNavigate={setCurrentView} />
+          )}
+
+          {currentView === 'subscriptions' && (
+            <CreatorSubscriptionsPanel
+              channelSlug="my-channel"
+              channelTitle={userName ? `${userName} channel` : ''}
+              userName={userName}
+              userEmail={userEmail}
+              onNavigate={setCurrentView}
             />
           )}
 
