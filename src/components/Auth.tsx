@@ -768,7 +768,7 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
   };
 
   return (
-    <div style={{
+    <div className="auth-page" style={{
       width: '100%',
       height: '100dvh',
       minHeight: '100vh',

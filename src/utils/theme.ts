@@ -190,7 +190,9 @@ export const applyUiStyle = (style: string, isDark: boolean) => {
     // so panels read as gently raised, never as a hard glow. The matching
     // --shadow-neumorphic-* vars in index.css use the same soft values.
     const shadowDark = isDark ? 'rgba(0, 0, 0, 0.45)' : 'rgba(163, 177, 198, 0.45)';
-    const shadowLight = isDark ? 'rgba(38, 52, 80, 0.55)' : 'rgba(255, 255, 255, 0.9)';
+    // The light shadow is a soft grey blue, never white, so there is no
+    // white glow at the edges on any surface, light or dark.
+    const shadowLight = isDark ? 'rgba(38, 52, 80, 0.55)' : 'rgba(226, 232, 240, 0.55)';
     document.documentElement.style.setProperty('--glass-bg', 'var(--bg-card)');
     document.documentElement.style.setProperty('--glass-border', 'none');
     document.documentElement.style.setProperty('--glass-blur', '0px');

@@ -1590,49 +1590,43 @@ function App() {
   }, []);
 
   // Effect to apply custom accent colors, glassmorphism, fonts, border-radii & UI styles dynamically
-  // Signed in only. While signed out the splash, hub and sign-in stay
-  // fixed GiinMeet navy and gold: a saved accent or a saved UI style
-  // (for example neumorphism) must never restyle the front door or the
-  // sign-in page, so while there is no user the data-ui-style attribute
-  // and every inline variable the appliers set are removed and the
-  // stylesheet defaults apply. This effect re-runs when the session
-  // resolves (its deps are [user, isDarkMode]), so signing in applies
-  // the saved theme and signing out drops it again.
+  // The UI and UX layer effects apply on EVERY page, including the
+  // splash, hub and sign-in pages: a saved layer (for example
+  // neumorphism) is applied on mount for every visitor, signed in or
+  // not. The front door itself stays navy and gold because its pages
+  // use fixed navy colours, and the sign-in fields are exempted from
+  // the layer restyle in index.css, so they stay dark and flat with no
+  // glow around them. This effect re-runs when the session resolves
+  // (its deps are [user, isDarkMode]), so signing in or out re-applies
+  // the same saved theme.
   useEffect(() => {
-    if (user) {
-      // 1. Accent color, the shared applier sets the primary AND accent
-      // variable families, so the saved colour marks the active tab, the
-      // hovered tab and the buttons. The sidebar itself stays navy.
-      const savedAccent = localStorage.getItem('giin_accent_color');
-      const savedHover = localStorage.getItem('giin_accent_hover');
-      if (savedAccent && savedHover) {
-        applyAccentColor(savedAccent, savedHover);
-      } else {
-        document.documentElement.style.removeProperty('--color-primary');
-        document.documentElement.style.removeProperty('--color-primary-hover');
-        document.documentElement.style.removeProperty('--color-primary-rgb');
-        document.documentElement.style.removeProperty('--color-on-primary');
-        document.documentElement.style.removeProperty('--color-accent');
-        document.documentElement.style.removeProperty('--color-accent-rgb');
-        document.documentElement.style.removeProperty('--color-accent-hover');
-        document.documentElement.style.removeProperty('--color-on-accent');
-        document.documentElement.style.removeProperty('--bg-sidebar');
-        document.documentElement.style.removeProperty('--sidebar-deep');
-        document.documentElement.style.removeProperty('--sidebar-deeper');
-      }
-
-      // 2. UI Style, the shared applier re-applies the SAVED glass level
-      // AFTER clearing inline glass vars. (The old effect applied the glass
-      // level BEFORE this call, which removed the vars and clobbered the
-      // saved blur on every reload.)
-      const savedUiStyle = localStorage.getItem('giin_ui_style') || 'glassmorphism';
-      applyUiStyle(savedUiStyle, isDarkMode);
+    // 1. Accent color, the shared applier sets the primary AND accent
+    // variable families, so the saved colour marks the active tab, the
+    // hovered tab and the buttons. The sidebar itself stays navy.
+    const savedAccent = localStorage.getItem('giin_accent_color');
+    const savedHover = localStorage.getItem('giin_accent_hover');
+    if (savedAccent && savedHover) {
+      applyAccentColor(savedAccent, savedHover);
     } else {
-      document.documentElement.removeAttribute('data-ui-style');
-      for (const prop of ['--color-primary', '--color-primary-hover', '--color-primary-rgb', '--color-on-primary', '--color-accent', '--color-accent-rgb', '--color-accent-hover', '--color-on-accent', '--bg-sidebar', '--sidebar-deep', '--sidebar-deeper', '--bg-app', '--bg-card', '--border-color', '--radius-md', '--radius-lg', '--glass-bg', '--glass-border', '--glass-blur', '--shadow-premium', '--shadow-sm', '--shadow-md', '--shadow-inset']) {
-        document.documentElement.style.removeProperty(prop);
-      }
+      document.documentElement.style.removeProperty('--color-primary');
+      document.documentElement.style.removeProperty('--color-primary-hover');
+      document.documentElement.style.removeProperty('--color-primary-rgb');
+      document.documentElement.style.removeProperty('--color-on-primary');
+      document.documentElement.style.removeProperty('--color-accent');
+      document.documentElement.style.removeProperty('--color-accent-rgb');
+      document.documentElement.style.removeProperty('--color-accent-hover');
+      document.documentElement.style.removeProperty('--color-on-accent');
+      document.documentElement.style.removeProperty('--bg-sidebar');
+      document.documentElement.style.removeProperty('--sidebar-deep');
+      document.documentElement.style.removeProperty('--sidebar-deeper');
     }
+
+    // 2. UI Style, the shared applier re-applies the SAVED glass level
+    // AFTER clearing inline glass vars. (The old effect applied the glass
+    // level BEFORE this call, which removed the vars and clobbered the
+    // saved blur on every reload.)
+    const savedUiStyle = localStorage.getItem('giin_ui_style') || 'glassmorphism';
+    applyUiStyle(savedUiStyle, isDarkMode);
 
     // 3. Typography / Font Families
     const savedFontHeading = localStorage.getItem('giin_font_heading') || 'Outfit';

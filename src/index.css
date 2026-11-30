@@ -1646,12 +1646,14 @@ h1, h2, h3, h4, h5, h6 {
 
   /* Soft neumorphism: small offsets, translucent low-contrast shadows,
      one light direction (dark shadow bottom right, light shadow top
-     left). The same soft values are set inline by applyUiStyle in
-     theme.ts for --shadow-premium / -sm / -md / -inset. */
-  --shadow-neumorphic-out: 3px 3px 6px rgba(163, 177, 198, 0.45), -3px -3px 6px rgba(255, 255, 255, 0.9);
-  --shadow-neumorphic-in: inset 2px 2px 4px rgba(163, 177, 198, 0.4), inset -2px -2px 4px rgba(255, 255, 255, 0.85);
-  --shadow-neumorphic-icon-out: 2px 2px 5px rgba(163, 177, 198, 0.45), -2px -2px 5px rgba(255, 255, 255, 0.9);
-  --shadow-neumorphic-icon-in: inset 2px 2px 4px rgba(163, 177, 198, 0.4), inset -2px -2px 4px rgba(255, 255, 255, 0.85);
+     left). The light shadow is a soft grey blue, never white, so there
+     is no white glow at the edges on any surface. The same soft values
+     are set inline by applyUiStyle in theme.ts for --shadow-premium /
+     -sm / -md / -inset. */
+  --shadow-neumorphic-out: 3px 3px 6px rgba(163, 177, 198, 0.45), -3px -3px 6px rgba(226, 232, 240, 0.55);
+  --shadow-neumorphic-in: inset 2px 2px 4px rgba(163, 177, 198, 0.4), inset -2px -2px 4px rgba(226, 232, 240, 0.5);
+  --shadow-neumorphic-icon-out: 2px 2px 5px rgba(163, 177, 198, 0.45), -2px -2px 5px rgba(226, 232, 240, 0.55);
+  --shadow-neumorphic-icon-in: inset 2px 2px 4px rgba(163, 177, 198, 0.4), inset -2px -2px 4px rgba(226, 232, 240, 0.5);
 }
 
 /* Dark Mode Neumorphic Shadows override */
@@ -1699,6 +1701,20 @@ h1, h2, h3, h4, h5, h6 {
 [data-ui-style="neumorphism"] .premium-btn:active,
 [data-ui-style="neumorphism"] .premium-input:focus {
   box-shadow: var(--shadow-neumorphic-in) !important;
+}
+
+/* Sign-in page under neumorphism: the fields and the social buttons
+   stay dark and flat, exactly as on the plain sign-in page. The layer
+   restyle above would otherwise paint the inputs light (it sets a
+   light card background) and put a shadow around the fields, which
+   must never happen on sign in. The gold submit button keeps its soft
+   neumorphic shadow, since the layer effect applies on every page. */
+[data-ui-style="neumorphism"] .auth-page .premium-input,
+[data-ui-style="neumorphism"] .auth-page .premium-input:focus,
+[data-ui-style="neumorphism"] .auth-page .premium-btn-secondary {
+  box-shadow: none !important;
+  background-color: #090D16 !important;
+  border: 1px solid #1E293B !important;
 }
 
 /* Sidebar Custom Neumorphism styling */

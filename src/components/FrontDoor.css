@@ -356,6 +356,17 @@
 }
 .fd-hub.fd-ready .fd-card:hover { animation: none; opacity: 1; transform: translateY(-5px); }
 .fd-card:focus-visible { outline: 2px solid #c9a227; outline-offset: 3px; }
+
+/* Under neumorphism the hub cards take the same soft raised look as
+   the rest of the app, but with dark shadows only: a dark shadow
+   bottom right and a navy highlight top left, never white, so there is
+   no white glow at the edges on the navy hub. */
+[data-ui-style="neumorphism"] .fd-card {
+  box-shadow: 3px 3px 6px rgba(0, 0, 0, 0.45), -3px -3px 6px rgba(38, 52, 80, 0.55);
+}
+[data-ui-style="neumorphism"] .fd-card:active {
+  box-shadow: inset 2px 2px 4px rgba(0, 0, 0, 0.4), inset -2px -2px 4px rgba(38, 52, 80, 0.5);
+}
 .fd-card .fd-icon-disc {
   position: relative;
   width: clamp(76px, 20vw, 96px); height: clamp(76px, 20vw, 96px);
