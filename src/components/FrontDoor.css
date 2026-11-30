@@ -6,6 +6,9 @@
 .fd-splash {
   position: fixed;
   inset: 0;
+  width: 100%;
+  min-height: 100vh;
+  min-height: 100dvh;
   z-index: 60;
   display: flex;
   flex-direction: column;
@@ -15,6 +18,8 @@
   background: #050f22;
   color: #f4f7fc;
   transition: opacity 0.7s ease;
+  box-sizing: border-box;
+  padding: clamp(12px, 3vh, 32px) clamp(12px, 4vw, 32px);
 }
 .fd-splash.fd-is-leaving { opacity: 0; pointer-events: none; }
 .fd-splash.fd-is-hidden { display: none; }
@@ -27,11 +32,14 @@
 .fd-splash-core {
   position: relative;
   z-index: 2;
+  width: 100%;
+  max-width: min(94vw, 780px);
   display: flex;
   flex-direction: column;
   align-items: center;
   text-align: center;
-  padding: 0 24px;
+  padding: 0 clamp(8px, 3vw, 24px);
+  box-sizing: border-box;
   transition: transform 0.7s ease, opacity 0.7s ease;
 }
 .fd-splash.fd-is-leaving .fd-splash-core {
@@ -40,12 +48,22 @@
 }
 
 /* The real GiinMeet logo: gold and grey interlocking chat bubbles,
-   split into two layers so the bubbles can lock together. */
+   split into two layers so the bubbles can lock together. The stage
+   scales with the smaller of width and height, so it is never tiny on
+   a wide desktop and never overflows a phone or a short screen. */
 .fd-logo-stage {
   position: relative;
-  width: min(62vw, 272px);
+  width: min(62vw, 36dvh, 320px);
   aspect-ratio: 900 / 917;
-  margin-bottom: 26px;
+  margin-bottom: clamp(14px, 3vh, 28px);
+  flex-shrink: 0;
+}
+@media (min-width: 1024px) {
+  .fd-logo-stage { width: min(30vw, 44dvh, 420px); }
+}
+@media (max-height: 620px) {
+  .fd-logo-stage { width: min(46vw, 30dvh, 220px); margin-bottom: 10px; }
+  .fd-wordmark { font-size: clamp(1.9rem, 7vw, 3rem); }
 }
 .fd-logo-flash {
   position: absolute;
@@ -215,7 +233,8 @@
 }
 .fd-wordmark {
   font-family: "Bricolage Grotesque", "Sora", system-ui, sans-serif;
-  font-size: clamp(2.6rem, 9vw, 4rem);
+  font-size: clamp(2.4rem, 10vw, 5rem);
+  max-width: 100%;
   font-weight: 700;
   letter-spacing: 0.01em;
   line-height: 1;
@@ -237,8 +256,9 @@
   100% { opacity: 1; transform: translateY(0) scale(1) rotate(0deg); }
 }
 .fd-tagline {
-  margin-top: 16px;
-  font-size: clamp(0.98rem, 3.6vw, 1.2rem);
+  margin-top: clamp(10px, 2vh, 16px);
+  font-size: clamp(0.95rem, 3.6vw, 1.35rem);
+  max-width: 100%;
   font-weight: 500;
   color: #d9e2f0;
   display: flex;
@@ -255,9 +275,10 @@
 
 /* ============ HUB: only the six cards, nothing else ============ */
 .fd-hub {
-  max-width: 1120px;
-  margin: 0 auto;
-  padding: 36px 20px 72px;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: clamp(20px, 4vw, 48px) clamp(14px, 4vw, 32px) clamp(32px, 6vh, 72px);
   min-height: 100vh;
   min-height: 100dvh;
   display: flex;
@@ -273,15 +294,20 @@
 }
 .fd-grid {
   width: 100%;
+  max-width: min(1200px, 92vw);
+  margin: 0 auto;
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: 1fr;
   gap: 14px;
 }
-@media (min-width: 640px) {
-  .fd-grid { grid-template-columns: repeat(3, 1fr); gap: 18px; }
+@media (min-width: 520px) {
+  .fd-grid { grid-template-columns: repeat(2, 1fr); gap: 16px; }
 }
-@media (min-width: 960px) {
+@media (min-width: 900px) {
   .fd-grid { grid-template-columns: repeat(3, 1fr); gap: 20px; }
+}
+@media (min-width: 1280px) {
+  .fd-grid { gap: 24px; max-width: min(1280px, 92vw); }
 }
 .fd-card {
   position: relative;
@@ -289,8 +315,9 @@
   border: 1px solid #dde3ec;
   background: linear-gradient(180deg, #ffffff 0%, #ffffff 78%, #f7edd0 140%);
   border-radius: 24px;
-  padding: 30px 18px 26px;
+  padding: clamp(22px, 4vw, 30px) clamp(14px, 3vw, 18px) clamp(20px, 4vw, 26px);
   min-height: 238px;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -301,8 +328,11 @@
   cursor: pointer;
   font-family: inherit;
 }
-@media (max-width: 420px) {
-  .fd-card { min-height: 224px; padding: 26px 12px 22px; }
+@media (max-width: 519px) {
+  .fd-card { min-height: 0; padding: 20px 16px; }
+  .fd-card .fd-icon-disc { width: 76px; height: 76px; }
+  .fd-card .fd-icon-disc svg { width: 38px; height: 38px; }
+  .fd-card h2 { margin-top: 14px; }
 }
 .fd-hub.fd-ready .fd-card {
   animation: fd-cardIn 0.55s cubic-bezier(0.2, 0.7, 0.3, 1) forwards;
@@ -321,7 +351,7 @@
 .fd-card:focus-visible { outline: 2px solid #c9a227; outline-offset: 3px; }
 .fd-card .fd-icon-disc {
   position: relative;
-  width: 96px; height: 96px;
+  width: clamp(76px, 20vw, 96px); height: clamp(76px, 20vw, 96px);
   border-radius: 50%;
   background: radial-gradient(circle at 32% 26%, #fffbe9 0%, #f9ecc0 34%, #efd67c 68%, #e0bd3e 100%);
   border: 1px solid rgba(255, 255, 255, 0.85);
@@ -353,9 +383,7 @@
   transform: translateY(-3px) scale(1.05);
   box-shadow: 0 20px 38px rgba(201, 162, 39, 0.40), 0 6px 14px rgba(11, 31, 63, 0.12), inset 0 2px 6px rgba(255, 255, 255, 0.95), inset 0 -8px 16px rgba(154, 122, 16, 0.20);
 }
-@media (max-width: 420px) {
-  .fd-card .fd-icon-disc { width: 86px; height: 86px; }
-}
+
 @media (prefers-color-scheme: dark) {
   .fd-card {
     background: linear-gradient(180deg, #0d2142 0%, #0d2142 78%, #2a230d 140%);
@@ -372,7 +400,7 @@
 .fd-card .fd-icon-disc svg {
   position: relative;
   z-index: 1;
-  width: 48px; height: 48px;
+  width: clamp(38px, 10vw, 48px); height: clamp(38px, 10vw, 48px);
   stroke: #6f5606;
   color: #6f5606;
   fill: none;
@@ -381,14 +409,12 @@
   stroke-linejoin: round;
   filter: drop-shadow(0 2px 3px rgba(111, 86, 6, 0.28));
 }
-@media (max-width: 420px) {
-  .fd-card .fd-icon-disc svg { width: 43px; height: 43px; }
-}
+
 @media (prefers-color-scheme: dark) {
   .fd-card .fd-icon-disc svg { stroke: #f3d97a; color: #f3d97a; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.45)); }
 }
 .fd-card h2 {
-  font-size: 1.14rem;
+  font-size: clamp(1rem, 4vw, 1.2rem);
   font-weight: 700;
   margin: 20px 0 0;
   line-height: 1.22;
@@ -401,7 +427,7 @@
 /* ============ SIGN-IN LOGO: loops gently, answers hover and tap ============ */
 .fd-signin-logo {
   --fd-rx: 0deg; --fd-ry: 0deg;
-  position: relative; width: 96px; aspect-ratio: 900 / 917; margin: 6px auto 18px;
+  position: relative; width: clamp(72px, 20vw, 112px); aspect-ratio: 900 / 917; margin: 6px auto 18px;
   cursor: pointer; -webkit-tap-highlight-color: transparent; outline: none;
   perspective: 640px;
 }
@@ -598,4 +624,43 @@
   .fd-splash.fd-is-playing .fd-wordmark .fd-ch,
   .fd-splash.fd-is-playing .fd-tagline .fd-w { animation-duration: 0.25s; animation-delay: 0.05s; }
   .fd-hub.fd-ready .fd-card { animation-duration: 0.2s; animation-delay: 0s; }
+}
+
+/* Narrow phones: shorten the bubble lock-in travel so the pieces stay
+   inside the viewport at every step of the animation. */
+@media (max-width: 480px) {
+  @keyframes fd-goldLock {
+    0% { opacity: 0; transform: translate(-52vw, 34vh) scale(0.3) rotate(-44deg) rotateX(22deg); filter: blur(8px) brightness(1.35); }
+    16% { opacity: 1; }
+    36% { transform: translate(-120px, 56px) scale(0.55) rotate(-27deg) rotateX(12deg); filter: blur(4px) brightness(1.2); }
+    56% { transform: translate(-56px, 22px) scale(0.78) rotate(-13deg) rotateX(5deg); filter: blur(1.5px); }
+    68% { transform: translate(-66px, 28px) scale(0.74) rotate(-16deg) rotateX(7deg); filter: blur(2px); }
+    82% { transform: translate(8px, -5px) scale(1.05) rotate(2deg) rotateX(0deg); filter: blur(0); }
+    89% { transform: translate(-4px, 3px) scale(0.97) rotate(-0.8deg); }
+    95% { transform: translate(2px, -1px) scale(1.012) rotate(0.3deg); }
+    100% { opacity: 1; transform: translate(0, 0) scale(1) rotate(0deg) rotateX(0deg); filter: blur(0); }
+  }
+  @keyframes fd-greyLock {
+    0% { opacity: 0; transform: translate(52vw, -34vh) scale(0.3) rotate(44deg) rotateX(-22deg); filter: blur(8px) brightness(1.3); }
+    16% { opacity: 1; }
+    36% { transform: translate(120px, -56px) scale(0.55) rotate(27deg) rotateX(-12deg); filter: blur(4px) brightness(1.15); }
+    56% { transform: translate(56px, -22px) scale(0.78) rotate(13deg) rotateX(-5deg); filter: blur(1.5px); }
+    68% { transform: translate(66px, -28px) scale(0.74) rotate(16deg) rotateX(-7deg); filter: blur(2px); }
+    82% { transform: translate(-8px, 5px) scale(1.05) rotate(-2deg) rotateX(0deg); filter: blur(0); }
+    89% { transform: translate(4px, -3px) scale(0.97) rotate(0.8deg); }
+    95% { transform: translate(-2px, 1px) scale(1.012) rotate(-0.3deg); }
+    100% { opacity: 1; transform: translate(0, 0) scale(1) rotate(0deg) rotateX(0deg); filter: blur(0); }
+  }
+}
+
+/* Social sign-in row on the sign-in page: Google, Microsoft, Apple as
+   icon-only buttons in one centred horizontal line. The row is sized
+   in the Auth component with inline flex styles; these rules keep the
+   buttons square, evenly spaced, and usable on a narrow phone. */
+.fd-social-row { display: flex; flex-direction: row; justify-content: center; align-items: center; gap: 12px; width: 100%; flex-wrap: nowrap; }
+.fd-social-btn { flex: 0 0 auto; width: 54px; height: 48px; min-width: 48px; padding: 0; border-radius: 12px; display: flex; align-items: center; justify-content: center; }
+.fd-social-btn svg { width: 20px; height: 20px; flex-shrink: 0; }
+@media (max-width: 360px) {
+  .fd-social-row { gap: 10px; }
+  .fd-social-btn { width: 50px; height: 46px; }
 }

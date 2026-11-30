@@ -1496,30 +1496,38 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
           </div>
         )}
 
+        {/* Social sign-in row: Google, Microsoft, Apple as icon-only buttons
+            in one horizontal line, in that order. Each button keeps its own
+            sign-in handler and its honest not-enabled message. */}
+        {!otpSent && !emailCodeMode && resetView === 'none' && (
+          <div className="fd-social-row" role="group" aria-label="Sign in with a social account" style={{ display: 'flex', flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: '12px', width: '100%', flexWrap: 'nowrap' }}>
         {/* SSO Button (Hidden in OTP verification code entry view) */}
         {!otpSent && !emailCodeMode && resetView === 'none' && (
-          <button 
+          <button
             onClick={handleGoogleSSO}
             disabled={isLoading}
-            className="premium-btn premium-btn-secondary" 
-            style={{ 
-              width: '100%', 
-              borderColor: '#1E293B', 
-              color: 'white', 
-              justifyContent: 'center', 
+            aria-label={isLogin ? 'Sign in with Google' : 'Sign up with Google'}
+            title={isLogin ? 'Sign in with Google' : 'Sign up with Google'}
+            className="premium-btn premium-btn-secondary fd-social-btn"
+            style={{
+              width: '54px',
+              height: '48px',
+              flex: '0 0 auto',
+              borderColor: '#1E293B',
+              color: 'white',
+              justifyContent: 'center',
               textTransform: 'none',
               display: 'flex',
               alignItems: 'center',
-              gap: '0.6rem',
               backgroundColor: 'rgba(255, 255, 255, 0.03)',
-              borderRadius: '8px',
-              padding: '0.65rem 1rem',
+              borderRadius: '12px',
+              padding: '0',
               transition: 'background-color 0.2s'
             }}
             onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.08)'; }}
             onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.03)'; }}
           >
-            <svg width="18" height="18" viewBox="0 0 24 24">
+            <svg width="22" height="22" viewBox="0 0 24 24">
               <path
                 d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
                 fill="#4285F4"
@@ -1537,9 +1545,6 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
                 fill="#EA4335"
               />
             </svg>
-            <span style={{ fontWeight: 600, fontSize: '0.85rem' }}>
-              {isLogin ? 'Sign in with Google' : 'Sign up with Google'}
-            </span>
           </button>
         )}
 
@@ -1548,33 +1553,33 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
           <button
             onClick={handleMicrosoftSSO}
             disabled={isLoading}
-            className="premium-btn premium-btn-secondary"
+            aria-label={isLogin ? 'Sign in with Microsoft' : 'Sign up with Microsoft'}
+            title={isLogin ? 'Sign in with Microsoft' : 'Sign up with Microsoft'}
+            className="premium-btn premium-btn-secondary fd-social-btn"
             style={{
-              width: '100%',
+              width: '54px',
+              height: '48px',
+              flex: '0 0 auto',
               borderColor: '#1E293B',
               color: 'white',
               justifyContent: 'center',
               textTransform: 'none',
               display: 'flex',
               alignItems: 'center',
-              gap: '0.6rem',
               backgroundColor: 'rgba(255, 255, 255, 0.03)',
-              borderRadius: '8px',
-              padding: '0.65rem 1rem',
+              borderRadius: '12px',
+              padding: '0',
               transition: 'background-color 0.2s'
             }}
             onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.08)'; }}
             onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.03)'; }}
           >
-            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
               <rect x="1" y="1" width="10.5" height="10.5" fill="#F25022" />
               <rect x="12.5" y="1" width="10.5" height="10.5" fill="#7FBA00" />
               <rect x="1" y="12.5" width="10.5" height="10.5" fill="#00A4EF" />
               <rect x="12.5" y="12.5" width="10.5" height="10.5" fill="#FFB900" />
             </svg>
-            <span style={{ fontWeight: 600, fontSize: '0.85rem' }}>
-              {isLogin ? 'Sign in with Microsoft' : 'Sign up with Microsoft'}
-            </span>
           </button>
         )}
 
@@ -1583,34 +1588,37 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
           <button
             onClick={handleAppleSSO}
             disabled={isLoading}
-            className="premium-btn premium-btn-secondary"
+            aria-label={isLogin ? 'Sign in with Apple' : 'Sign up with Apple'}
+            title={isLogin ? 'Sign in with Apple' : 'Sign up with Apple'}
+            className="premium-btn premium-btn-secondary fd-social-btn"
             style={{
-              width: '100%',
+              width: '54px',
+              height: '48px',
+              flex: '0 0 auto',
               borderColor: '#1E293B',
               color: 'white',
               justifyContent: 'center',
               textTransform: 'none',
               display: 'flex',
               alignItems: 'center',
-              gap: '0.6rem',
               backgroundColor: 'rgba(255, 255, 255, 0.03)',
-              borderRadius: '8px',
-              padding: '0.65rem 1rem',
+              borderRadius: '12px',
+              padding: '0',
               transition: 'background-color 0.2s'
             }}
             onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.08)'; }}
             onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.03)'; }}
           >
-            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
               <path
                 d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.03 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2.088-.196-3.837 1.115-4.61 1.115zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.702"
                 fill="#FFFFFF"
               />
             </svg>
-            <span style={{ fontWeight: 600, fontSize: '0.85rem' }}>
-              {isLogin ? t('auth.sign_in_with_apple') : t('auth.sign_up_with_apple')}
-            </span>
           </button>
+        )}
+
+          </div>
         )}
 
         {/* Toggle between Register/Login */}
