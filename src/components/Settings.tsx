@@ -77,7 +77,7 @@ const PanelHeader = ({ icon: Icon, title, subtitle }: { icon: any; title: string
   </div>
 );
 
-// Section card: a premium grouped card inside a settings panel — icon chip,
+// Section card: a premium grouped card inside a settings panel, icon chip,
 // title + subtitle header, then the fields. Presentation only; no behaviour change.
 const SectionCard = ({ icon: Icon, title, subtitle, children }: { icon?: any; title: string; subtitle?: string; children: React.ReactNode }) => (
   <section className="stg-section">
@@ -143,7 +143,7 @@ export const Settings: React.FC<SettingsProps> = ({
   const [guestWaitroomGating, setGuestWaitroomGating] = useState(true);
 
   // Appearance, styling, & branding states
-  const [accentColor, setAccentColor] = useState(() => localStorage.getItem('giin_accent_color') || '#3B82F6');
+  const [accentColor, setAccentColor] = useState(() => localStorage.getItem('giin_accent_color') || '#FABD02');
   const [glassOpacity, setGlassOpacity] = useState(() => localStorage.getItem('giin_glass_opacity') || 'frosted');
   const [logoPreview, setLogoPreview] = useState(() => localStorage.getItem('giin_custom_logo') || '');
   const [layoutStyle, setLayoutStyle] = useState(() => localStorage.getItem('giin_layout') || 'left-docked');
@@ -156,7 +156,7 @@ export const Settings: React.FC<SettingsProps> = ({
     const v = localStorage.getItem('giin_brand_slogan');
     return !v || v === 'VIRTUALIZATION HUB' ? 'Connect, Collaborate, Virtualize' : v;
   });
-  // Phase 3 (Feature 4) — shared workspace brand: what everyone
+  // Phase 3 (Feature 4), shared workspace brand: what everyone
   // currently sees (null = no shared brand set, default GiinMeet brand
   // everywhere). Probe-gated: before giinmeet_phase3_brand.sql runs
   // this just reports "not set up" and the local controls below keep
@@ -201,7 +201,7 @@ export const Settings: React.FC<SettingsProps> = ({
     triggerToast(t('set.spatial_audio', { v1: enabled ? 'enabled' : 'disabled' }));
   };
 
-  // Fix Round 6: these two join presets were dead checkboxes — no
+  // Fix Round 6: these two join presets were dead checkboxes, no
   // state, no onChange, nothing read them. They now persist to the
   // same keys the lobby reads when a meeting is joined.
   const [muteOnJoin, setMuteOnJoin] = useState(() => localStorage.getItem('giin_mute_on_join') === 'true');
@@ -400,7 +400,7 @@ export const Settings: React.FC<SettingsProps> = ({
         const speakers = devices.filter(d => d.kind === 'audiooutput');
         setDevicesList({ cameras, mics, speakers });
         // Fix Round 6: prefer the device the user already chose (the
-        // room reads the same keys) — the old code always reset to the
+        // room reads the same keys), the old code always reset to the
         // first device, so a saved choice was silently discarded here.
         const savedCam = localStorage.getItem('giin_selected_camera') || '';
         const savedMic = localStorage.getItem('giin_selected_mic') || '';
@@ -517,7 +517,7 @@ export const Settings: React.FC<SettingsProps> = ({
     triggerToast(t('set.brand_logo_reset_to_default'));
   };
 
-  // Theme accent applier — state + persistence here, variable application
+  // Theme accent applier, state + persistence here, variable application
   // in the shared util (sets the primary AND accent families, so the
   // colour re-themes the whole platform).
   const handleAccentColor = (primary: string, hover: string) => {
@@ -556,10 +556,10 @@ export const Settings: React.FC<SettingsProps> = ({
     triggerToast(t('set.brand_identity_updated'));
   };
 
-  // Phase 3 (Feature 4) — publish the brand currently shown on
+  // Phase 3 (Feature 4), publish the brand currently shown on
   // this device (name, tagline, logo, accent from the controls below)
   // as the shared workspace brand, so every user on every device sees
-  // it. The local values are the draft — nothing is shared until
+  // it. The local values are the draft, nothing is shared until
   // Publish is pressed. Superadmin only in the UI; the RLS policy on
   // workspace_brand is the real enforcement.
   const publishSharedBrand = async () => {
@@ -669,8 +669,8 @@ export const Settings: React.FC<SettingsProps> = ({
       setMicActive(false);
     } else {
       try {
-        // Fix Round 6: the test must capture like the real call does —
-        // echo cancellation, noise suppression, gain control, mono —
+        // Fix Round 6: the test must capture like the real call does , 
+        // echo cancellation, noise suppression, gain control, mono , 
         // or a mic that sounds fine here can still feed back in the room.
         const stream = await navigator.mediaDevices.getUserMedia({
           audio: selectedMic ? { deviceId: { exact: selectedMic }, echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: { ideal: 1 } } : { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: { ideal: 1 } }
@@ -842,7 +842,10 @@ export const Settings: React.FC<SettingsProps> = ({
                   border: 'none',
                   background: isSelected ? 'var(--color-primary)' : 'transparent',
                   boxShadow: isSelected ? 'inset 3px 0 0 var(--color-accent)' : 'none',
-                  color: isSelected ? 'white' : 'var(--text-main)',
+                  /* Selected tab text follows --color-on-primary (dark navy
+                     on the gold accent), never hardcoded white: white on
+                     gold was 1.7 to 1 and unreadable. */
+                  color: isSelected ? 'var(--color-on-primary)' : 'var(--text-main)',
                   textAlign: 'left',
                   cursor: 'pointer',
                   transition: 'all var(--transition-fast)'
@@ -852,7 +855,7 @@ export const Settings: React.FC<SettingsProps> = ({
                   <Icon size={15} />
                   <span>{cat.name}</span>
                 </div>
-                <span style={{ fontSize: '0.65rem', color: isSelected ? 'rgba(255,255,255,0.7)' : 'var(--text-muted)', paddingLeft: '1.25rem' }}>{cat.desc}</span>
+                <span style={{ fontSize: '0.65rem', color: isSelected ? 'color-mix(in srgb, var(--color-on-primary) 75%, transparent)' : 'var(--text-muted)', paddingLeft: '1.25rem' }}>{cat.desc}</span>
               </button>
             );
           })}
@@ -991,7 +994,7 @@ export const Settings: React.FC<SettingsProps> = ({
               </div>
               </SectionCard>
 
-              <SectionCard icon={Zap} title={t('set.professional_skills')} subtitle="Comma-separated — shown on your profile.">
+              <SectionCard icon={Zap} title={t('set.professional_skills')} subtitle="Comma-separated, shown on your profile.">
               <div>
                 <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: '0.35rem' }}>{t('set.professional_skills_comma_separated')}</label>
                 <input 
@@ -1053,7 +1056,7 @@ export const Settings: React.FC<SettingsProps> = ({
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', maxWidth: '780px', width: '100%' }}>
               
               {/* Shared workspace brand (Phase 3, Feature 4) */}
-              <SectionCard icon={Globe} title={t('set.shared_workspace_brand')} subtitle="The logo, name, tagline and accent everyone sees — on every device, including the sign-in screen, waiting room and lobby.">
+              <SectionCard icon={Globe} title={t('set.shared_workspace_brand')} subtitle="The logo, name, tagline and accent everyone sees, on every device, including the sign-in screen, waiting room and lobby.">
                 {brandNotSetUp ? (
                   <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', lineHeight: 1.5, margin: 0 }}>
                     {t('set.shared_branding_is_not_set')}
@@ -1139,10 +1142,13 @@ export const Settings: React.FC<SettingsProps> = ({
                     justifyContent: 'center',
                     overflow: 'hidden'
                   }}>
+                    {/* The logo preview box is always near black, so the
+                        Default Logo label below is a light grey that reads
+                        on dark in both themes. */}
                     {logoPreview ? (
                       <img src={logoPreview} alt={t('set.custom_logo_preview')} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
                     ) : (
-                      <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>{t('set.default_logo')}</span>
+                      <span style={{ fontSize: '0.65rem', color: '#CBD5E1' }}>{t('set.default_logo')}</span>
                     )}
                   </div>
                   <div style={{ display: 'flex', gap: '0.5rem' }}>
@@ -1162,6 +1168,7 @@ export const Settings: React.FC<SettingsProps> = ({
               <SectionCard icon={Palette} title={t('set.theme_primary_accent')} subtitle="The accent colour used across buttons and highlights.">
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', alignItems: 'center', marginBottom: '1rem' }}>
                   {[
+                    { name: 'GiinMeet Gold', primary: '#FABD02', hover: '#e5ad02' },
                     { name: 'Azul Brant', primary: '#3B82F6', hover: '#2563EB' },
                     { name: 'Eclipse Purple', primary: '#8B5CF6', hover: '#7C3AED' },
                     { name: 'Emerald Mint', primary: '#10B981', hover: '#059669' },
@@ -1214,7 +1221,7 @@ export const Settings: React.FC<SettingsProps> = ({
               </SectionCard>
 
               {/* UI Theme Style Effect */}
-              <SectionCard icon={Zap} title={t('set.ui_styling_theme_effect')} subtitle="Choose the visual language of the whole app — tap a theme to preview it live.">
+              <SectionCard icon={Zap} title={t('set.ui_styling_theme_effect')} subtitle="Choose the visual language of the whole app, tap a theme to preview it live.">
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
                   {[
                     { id: 'glassmorphism', label: 'Glassmorphism' },
@@ -1266,7 +1273,7 @@ export const Settings: React.FC<SettingsProps> = ({
               )}
 
               {/* Premium Typography (Fonts) */}
-              <SectionCard icon={Type} title={t('set.premium_typography_fonts')} subtitle="Heading and body fonts for the whole app — including the sidebar.">
+              <SectionCard icon={Type} title={t('set.premium_typography_fonts')} subtitle="Heading and body fonts for the whole app, including the sidebar.">
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
                   {[
                     { id: 'sleek', label: t('set.sleek_sans_outfit_inter'), heading: 'Outfit', body: 'Inter' },
@@ -1591,7 +1598,7 @@ export const Settings: React.FC<SettingsProps> = ({
               </SectionCard>
 
               {/* Active Sessions Lists */}
-              <SectionCard icon={Smartphone} title={t('set.active_sessions')} subtitle="Devices signed in to your account — revoke any you do not recognise.">
+              <SectionCard icon={Smartphone} title={t('set.active_sessions')} subtitle="Devices signed in to your account, revoke any you do not recognise.">
                 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
                   {activeSessions.map(session => (
@@ -1667,7 +1674,7 @@ export const Settings: React.FC<SettingsProps> = ({
               </SectionCard>
 
               {/* Scrolling logs console */}
-              <SectionCard icon={Terminal} title={t('set.diagnostics_console')} subtitle="Live system log — errors in red, warnings in amber.">
+              <SectionCard icon={Terminal} title={t('set.diagnostics_console')} subtitle="Live system log, errors in red, warnings in amber.">
               <div style={{
                 height: '180px',
                 backgroundColor: '#05070B',
@@ -1776,7 +1783,9 @@ export const Settings: React.FC<SettingsProps> = ({
           position: 'fixed',
           bottom: '24px',
           right: '24px',
-          backgroundColor: '#10B981',
+          /* Darker emerald so white toast text reads at 4.5 to 1 or better
+             (the old #10B981 was 2.54 to 1). */
+          backgroundColor: '#047857',
           color: 'white',
           padding: '0.75rem 1.5rem',
           borderRadius: 'var(--radius-md)',

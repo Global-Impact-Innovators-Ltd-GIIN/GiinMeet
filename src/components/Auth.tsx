@@ -196,7 +196,7 @@ interface AuthProps {
   // new-password form instead of sign-in.
   initialMode?: 'recover';
   onPasswordResetDone?: () => void;
-  // Phase 3 (Feature 4) — shared workspace brand, passed from App
+  // Phase 3 (Feature 4), shared workspace brand, passed from App
   // (which loads it from the server on start). The sign-in screen
   // previously hardcoded the default logo / "Welcome to GiinMeet" and
   // never showed a custom brand at all.
@@ -215,7 +215,7 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
 
   // Password reset states. The reset email is sent by Supabase
   // (resetPasswordForEmail); delivery depends on email sending being
-  // configured in the Supabase dashboard — the UI says so honestly when
+  // configured in the Supabase dashboard, the UI says so honestly when
   // the mail does not arrive.
   // 'expired' = the reset link was already used, or it expired: Supabase
   // redirects back with error=access_denied & error_code=otp_expired in
@@ -234,7 +234,7 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
   // A recovery link lands here with type=recovery in the hash (Supabase
   // also fires PASSWORD_RECOVERY, which App turns into initialMode).
   // An expired or already-used link lands with error=access_denied &
-  // error_code=otp_expired instead — show the expired card, not the
+  // error_code=otp_expired instead, show the expired card, not the
   // new-password form (there is no session to set a password with).
   useEffect(() => {
     const hash = window.location.hash;
@@ -251,7 +251,7 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
   const friendlyAuthError = (err: any, fallback: string) => {
     const msg = String(err?.message || '');
     if (/rate limit|too many|once every/i.test(msg)) {
-      return 'Too many requests — please wait a few minutes and try again.';
+      return 'Too many requests, please wait a few minutes and try again.';
     }
     if (/session missing|no session|Auth session/i.test(msg)) {
       return 'This reset link is no longer valid. Request a new link below.';
@@ -262,7 +262,7 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
       return 'That code has expired or is wrong. Request a new code and try again.';
     }
     if (/phone.*provider|provider.*not|not configured|not enabled/i.test(msg)) {
-      return "Phone sign-in isn't set up for this project yet — try signing in with email instead.";
+      return "Phone sign-in isn't set up for this project yet, try signing in with email instead.";
     }
     if (/invalid phone|phone.*invalid|not a valid phone/i.test(msg)) {
       return "That phone number doesn't look right. Check it and try again.";
@@ -271,13 +271,13 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
     // (shouldCreateUser: false). Supabase: "User not found". Route the
     // user to sign-up instead of inventing a code that will never arrive.
     if (/user not found|no user|user.*does not exist|signups not allowed/i.test(msg)) {
-      return "We couldn't send a code to this email. Make sure it is the email you signed up with — or create an account with Sign up below.";
+      return "We couldn't send a code to this email. Make sure it is the email you signed up with, or create an account with Sign up below.";
     }
     if (/invalid.*email|email.*invalid/i.test(msg)) {
       return "That email address doesn't look right. Check it and try again.";
     }
     if (/email.*otp.*disabled|otp.*disabled|email.*not enabled/i.test(msg)) {
-      return "Email codes aren't turned on for this project yet — sign in with your password instead.";
+      return "Email codes aren't turned on for this project yet, sign in with your password instead.";
     }
     if (/expired|invalid.*link|link.*invalid|otp_expired/i.test(msg)) {
       return 'This reset link has expired or was already used. Request a new one below.';
@@ -302,7 +302,7 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
   // default forced every Rwandan user to change the country code first.
   const [countryCode, setCountryCode] = useState('+250');
   const [otpSent, setOtpSent] = useState(false);
-  // Email OTP states — same 6-box entry and resend rules as phone OTP.
+  // Email OTP states, same 6-box entry and resend rules as phone OTP.
   // emailCodeMode = the email tab is in "sign in with a code" mode;
   // emailOtpSent = the code was sent and the boxes are showing.
   // Email codes are for EXISTING accounts only (see signInWithEmailCode);
@@ -378,11 +378,11 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
 
   // Full E.164 number for Supabase. Rwandan numbers are typed with a
   // leading 0 (0788...) but E.164 must not have it (+250788..., never
-  // +2500788...) — strip it here so the code actually arrives.
+  // +2500788...), strip it here so the code actually arrives.
   const fullPhoneNumber = () => `${countryCode} ${phone.trim().replace(/^0+/, '')}`;
 
   // Dispatch SMS verification code through real Supabase phone auth. The code
-  // is sent by Supabase/Twilio as configured in the dashboard — it is never
+  // is sent by Supabase/Twilio as configured in the dashboard, it is never
   // generated here and never shown on screen.
   const handleSendOTP = async () => {
     if (!phone) return;
@@ -402,7 +402,7 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
       }, 100);
     } catch (err: any) {
       console.error('Error sending verification code:', err);
-      setValidationError(friendlyAuthError(err, 'Failed to send the verification code. Phone sign-in may not be set up yet — try signing in with email instead.'));
+      setValidationError(friendlyAuthError(err, 'Failed to send the verification code. Phone sign-in may not be set up yet, try signing in with email instead.'));
     } finally {
       setIsLoading(false);
     }
@@ -446,7 +446,7 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
       console.error('Error verifying OTP:', err);
       const msg = String(err?.message || '');
       if (/expired|invalid/i.test(msg)) {
-        // The code is dead — let the user request a fresh one immediately
+        // The code is dead, let the user request a fresh one immediately
         // instead of waiting out the resend countdown, and clear the
         // stale code from the boxes.
         setResendTimer(0);
@@ -482,7 +482,7 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
       }, 100);
     } catch (err: any) {
       console.error('Error sending email verification code:', err);
-      setValidationError(friendlyAuthError(err, 'Could not send the sign-in code. Email sending may not be set up for this project yet — sign in with your password instead.'));
+      setValidationError(friendlyAuthError(err, 'Could not send the sign-in code. Email sending may not be set up for this project yet, sign in with your password instead.'));
     } finally {
       setIsLoading(false);
     }
@@ -523,7 +523,7 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
       console.error('Error verifying email code:', err);
       const msg = String(err?.message || '');
       if (/expired|invalid/i.test(msg)) {
-        // The code is dead — let the user request a fresh one immediately
+        // The code is dead, let the user request a fresh one immediately
         // instead of waiting out the resend countdown, and clear the
         // stale code from the boxes.
         setResendTimer(0);
@@ -601,7 +601,7 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
     } catch (err: any) {
       console.error('[Auth] Google sign-in failed:', err);
       setValidationError(
-        err?.message || 'Google sign-in failed. Google may not be enabled for this project yet — use email sign-in instead.'
+        err?.message || 'Google sign-in failed. Google may not be enabled for this project yet, use email sign-in instead.'
       );
       setIsLoading(false);
     }
@@ -684,7 +684,7 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
       await giinApi.requestPasswordReset(resetEmail.trim());
       setResetView('sent');
     } catch (err: any) {
-      setValidationError(friendlyAuthError(err, 'Could not send the reset email. Email sending may not be set up for this project yet — contact the administrator.'));
+      setValidationError(friendlyAuthError(err, 'Could not send the reset email. Email sending may not be set up for this project yet, contact the administrator.'));
     } finally {
       setIsLoading(false);
     }
@@ -722,7 +722,7 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
         }
       }, 1200);
     } catch (err: any) {
-      setValidationError(friendlyAuthError(err, 'Could not set the new password. The reset link may have expired — request a new one below.'));
+      setValidationError(friendlyAuthError(err, 'Could not set the new password. The reset link may have expired, request a new one below.'));
     } finally {
       setIsLoading(false);
     }
@@ -774,38 +774,30 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
       minHeight: '100vh',
       display: 'flex',
       justifyContent: 'center',
-      background: 'linear-gradient(135deg, var(--color-primary) 0%, #0B0F19 100%)',
+      /* Flat GiinMeet navy, the same navy as the splash and hub. No
+         gradient, no dotted grid, no glow behind the card. */
+      background: '#050f22',
       padding: 'clamp(0.75rem, 3vw, 1.5rem)',
       position: 'relative',
       overflowY: 'auto',
       overflowX: 'hidden',
       boxSizing: 'border-box'
     }}>
-      {/* Decorative background grid */}
       <div style={{
-        position: 'absolute',
-        width: '120%',
-        height: '120%',
-        backgroundImage: 'radial-gradient(rgba(112, 130, 190, 0.15) 1px, transparent 1px)',
-        backgroundSize: '30px 30px',
-        transform: 'rotate(-5deg)',
-        zIndex: 1,
-        pointerEvents: 'none'
-      }} />
-
-      <div className="glass-panel" style={{
         width: '100%',
         maxWidth: '460px',
         margin: 'auto',
-        backgroundColor: 'rgba(18, 24, 38, 0.85)',
-        border: '1px solid rgba(255, 255, 255, 0.08)',
+        /* Flat dark navy panel, a touch lighter than the page, like a
+           shadow. No glass class, so no theme can restyle it, and no
+           drop shadow or glow around it. */
+        backgroundColor: '#0a1730',
+        border: '1px solid #21385e',
         padding: 'clamp(1.25rem, 5vw, 2.5rem)',
         display: 'flex',
         flexDirection: 'column',
         gap: 'clamp(0.9rem, 3vw, 1.5rem)',
         color: 'white',
         zIndex: 10,
-        boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)',
         animation: 'pop-in var(--transition-normal)'
       }}>
         {/* Branding header */}
@@ -851,7 +843,7 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
                 padding: '0.5rem',
                 borderRadius: '6px',
                 border: 'none',
-                backgroundColor: authMode === 'email' ? 'var(--color-primary)' : 'transparent',
+                backgroundColor: authMode === 'email' ? '#00205B' : 'transparent',
                 color: authMode === 'email' ? 'white' : 'var(--text-muted)',
                 fontWeight: 600,
                 cursor: 'pointer',
@@ -869,7 +861,7 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
                 padding: '0.5rem',
                 borderRadius: '6px',
                 border: 'none',
-                backgroundColor: authMode === 'phone' ? 'var(--color-primary)' : 'transparent',
+                backgroundColor: authMode === 'phone' ? '#00205B' : 'transparent',
                 color: authMode === 'phone' ? 'white' : 'var(--text-muted)',
                 fontWeight: 600,
                 cursor: 'pointer',
@@ -912,7 +904,7 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
             <button type="submit" disabled={isLoading} className="premium-btn premium-btn-accent" style={{ width: '100%', padding: '0.75rem', justifyContent: 'center', fontWeight: 700 }}>
               {isLoading ? <span>Sending…</span> : <span>{t('auth.send_reset_link')}</span>}
             </button>
-            <button type="button" onClick={() => { setResetView('none'); setValidationError(''); }} style={{ background: 'none', border: 'none', color: 'var(--color-secondary)', cursor: 'pointer', fontSize: '0.8rem' }}>
+            <button type="button" onClick={() => { setResetView('none'); setValidationError(''); }} style={{ background: 'none', border: 'none', color: '#e6c34a', cursor: 'pointer', fontSize: '0.8rem' }}>
               {t('auth.back_to_sign_in')}
             </button>
           </form>
@@ -924,10 +916,10 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
             <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', margin: 0, lineHeight: 1.5 }}>
               {t('auth.if_an_account_exists_for')} <strong style={{ color: 'white' }}>{resetEmail}</strong>{t('auth.a_password_reset_link_is')}
             </p>
-            <button type="button" onClick={() => { setResetView('request'); setValidationError(''); }} style={{ background: 'none', border: 'none', color: 'var(--color-secondary)', cursor: 'pointer', fontSize: '0.8rem' }}>
+            <button type="button" onClick={() => { setResetView('request'); setValidationError(''); }} style={{ background: 'none', border: 'none', color: '#e6c34a', cursor: 'pointer', fontSize: '0.8rem' }}>
               {t('auth.send_to_a_different_email')}
             </button>
-            <button type="button" onClick={() => { setResetView('none'); setValidationError(''); }} style={{ background: 'none', border: 'none', color: 'var(--color-secondary)', cursor: 'pointer', fontSize: '0.8rem' }}>
+            <button type="button" onClick={() => { setResetView('none'); setValidationError(''); }} style={{ background: 'none', border: 'none', color: '#e6c34a', cursor: 'pointer', fontSize: '0.8rem' }}>
               {t('auth.back_to_sign_in')}
             </button>
           </div>
@@ -942,7 +934,7 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
             <button type="button" onClick={() => { setResetView('request'); setValidationError(''); }} className="premium-btn premium-btn-accent" style={{ width: '100%', padding: '0.75rem', justifyContent: 'center', fontWeight: 700 }}>
               {t('auth.request_a_new_reset_link')}
             </button>
-            <button type="button" onClick={() => { setResetView('none'); setValidationError(''); if (onPasswordResetDone) onPasswordResetDone(); }} style={{ background: 'none', border: 'none', color: 'var(--color-secondary)', cursor: 'pointer', fontSize: '0.8rem' }}>
+            <button type="button" onClick={() => { setResetView('none'); setValidationError(''); if (onPasswordResetDone) onPasswordResetDone(); }} style={{ background: 'none', border: 'none', color: '#e6c34a', cursor: 'pointer', fontSize: '0.8rem' }}>
               {t('auth.back_to_sign_in')}
             </button>
           </div>
@@ -1003,10 +995,10 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
             <button type="submit" disabled={isLoading} className="premium-btn premium-btn-accent" style={{ width: '100%', padding: '0.75rem', justifyContent: 'center', fontWeight: 700 }}>
               {isLoading ? <span>Saving…</span> : <span>{t('auth.set_new_password')}</span>}
             </button>
-            <button type="button" onClick={() => { setResetView('request'); setValidationError(''); }} style={{ background: 'none', border: 'none', color: 'var(--color-secondary)', cursor: 'pointer', fontSize: '0.8rem' }}>
+            <button type="button" onClick={() => { setResetView('request'); setValidationError(''); }} style={{ background: 'none', border: 'none', color: '#e6c34a', cursor: 'pointer', fontSize: '0.8rem' }}>
               {t('auth.request_a_new_reset_link')}
             </button>
-            <button type="button" onClick={() => { setResetView('none'); setValidationError(''); if (onPasswordResetDone) onPasswordResetDone(); }} style={{ background: 'none', border: 'none', color: 'var(--color-secondary)', cursor: 'pointer', fontSize: '0.8rem' }}>
+            <button type="button" onClick={() => { setResetView('none'); setValidationError(''); if (onPasswordResetDone) onPasswordResetDone(); }} style={{ background: 'none', border: 'none', color: '#e6c34a', cursor: 'pointer', fontSize: '0.8rem' }}>
               {t('auth.back_to_sign_in')}
             </button>
           </form>
@@ -1057,8 +1049,8 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
                   marginTop: '0.4rem',
                   padding: '0.4rem 0.6rem',
                   borderRadius: '6px',
-                  backgroundColor: workspaceDiscovery.isPersonal ? 'rgba(112, 130, 190, 0.15)' : 'rgba(250, 189, 2, 0.12)',
-                  border: workspaceDiscovery.isPersonal ? '1px solid rgba(112, 130, 190, 0.3)' : '1px solid rgba(250, 189, 2, 0.3)',
+                  backgroundColor: 'rgba(230, 195, 74, 0.12)',
+                  border: '1px solid rgba(230, 195, 74, 0.3)',
                   color: workspaceDiscovery.isPersonal ? 'white' : 'var(--color-accent)',
                   fontSize: '0.7rem',
                   fontWeight: 600,
@@ -1067,7 +1059,7 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
                   gap: '0.3rem',
                   animation: 'pop-in 0.25s ease'
                 }}>
-                  <Sparkles size={11} color={workspaceDiscovery.isPersonal ? 'var(--color-secondary)' : 'var(--color-accent)'} />
+                  <Sparkles size={11} color={workspaceDiscovery.isPersonal ? '#e6c34a' : 'var(--color-accent)'} />
                   <span>
                     {workspaceDiscovery.isPersonal 
                       ? 'Personal Account: Routing to your GIIN Personal space'
@@ -1118,7 +1110,7 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
                   <button
                     type="button"
                     onClick={() => { setResetEmail(email); setResetView('request'); setValidationError(''); }}
-                    style={{ background: 'none', border: 'none', color: 'var(--color-secondary)', cursor: 'pointer', fontSize: '0.75rem', fontWeight: 600 }}
+                    style={{ background: 'none', border: 'none', color: '#e6c34a', cursor: 'pointer', fontSize: '0.75rem', fontWeight: 600 }}
                   >
                     {t('auth.forgot_password')}
                   </button>
@@ -1146,7 +1138,7 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
               <button
                 type="button"
                 onClick={() => { setEmailCodeMode(true); setOtpCode(['', '', '', '', '', '']); setValidationError(''); }}
-                style={{ background: 'none', border: 'none', color: 'var(--color-secondary)', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600, alignSelf: 'center' }}
+                style={{ background: 'none', border: 'none', color: '#e6c34a', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600, alignSelf: 'center' }}
               >
                 {t('auth.sign_in_with_an_email')}
               </button>
@@ -1154,7 +1146,7 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
           </form>
         )}
 
-        {/* Email code sign-in (existing accounts only — a new user registers with a password) */}
+        {/* Email code sign-in (existing accounts only, a new user registers with a password) */}
         {authMode === 'email' && resetView === 'none' && emailCodeMode && isLogin && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
             <button
@@ -1163,7 +1155,7 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
               style={{
                 background: 'none',
                 border: 'none',
-                color: 'var(--color-secondary)',
+                color: '#e6c34a',
                 cursor: 'pointer',
                 display: 'flex',
                 alignItems: 'center',
@@ -1241,7 +1233,6 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
                         fontSize: '1.3rem',
                         fontWeight: 800,
                         outline: 'none',
-                        boxShadow: 'inset 0 2px 4px rgba(0,0,0,0.5)',
                         borderColor: validationError ? '#EF4444' : '#1E293B'
                       }}
                     />
@@ -1288,7 +1279,7 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
                 <button
                   type="button"
                   onClick={() => { setEmailOtpSent(false); setOtpCode(['', '', '', '', '', '']); setValidationError(''); }}
-                  style={{ background: 'none', border: 'none', color: 'var(--color-secondary)', cursor: 'pointer', fontSize: '0.8rem' }}
+                  style={{ background: 'none', border: 'none', color: '#e6c34a', cursor: 'pointer', fontSize: '0.8rem' }}
                 >
                   {t('auth.send_to_a_different_email')}
                 </button>
@@ -1307,7 +1298,7 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
                 style={{
                   background: 'none',
                   border: 'none',
-                  color: 'var(--color-secondary)',
+                  color: '#e6c34a',
                   cursor: 'pointer',
                   display: 'flex',
                   alignItems: 'center',
@@ -1439,7 +1430,6 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
                         fontSize: '1.3rem',
                         fontWeight: 800,
                         outline: 'none',
-                        boxShadow: 'inset 0 2px 4px rgba(0,0,0,0.5)',
                         borderColor: validationError ? '#EF4444' : '#1E293B'
                       }}
                     />

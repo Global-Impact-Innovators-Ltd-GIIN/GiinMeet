@@ -73,10 +73,6 @@ function FrontDoorSplash({ onDone }: { onDone: () => void }) {
       className={`fd-splash fd-is-playing${leaving ? ' fd-is-leaving' : ''}`}
       role="dialog"
       aria-label="Welcome to GiinMeet"
-      onClick={(e) => e.preventDefault()}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ' || e.key === 'Escape') e.preventDefault();
-      }}
     >
       <div className="fd-splash-bg" aria-hidden="true" />
       <div className="fd-splash-core">
@@ -137,7 +133,8 @@ function FrontDoorHub({ onSelect }: { onSelect: (space: FrontDoorSpace) => void 
 
 /* Looping sign-in logo: the bubbles breathe and lock together on a
    loop, and on hover or tap the logo tilts toward the pointer, opens
-   wider, glows brighter, then snaps back with a pulse. */
+   wider, then snaps back. Flat, no glow: no halo, ring, flash or pulse
+   behind it, so the sign-in page stays dark and clean. */
 export function FrontDoorSigninLogo() {
   const logoRef = useRef<HTMLDivElement>(null);
   const lockTimer = useRef<number | null>(null);
@@ -209,17 +206,12 @@ export function FrontDoorSigninLogo() {
       }}
       onBlur={lockBack}
     >
-      <div className="fd-signin-logo-glow" aria-hidden="true" />
-      <div className="fd-signin-logo-flash" aria-hidden="true" />
       <div className="fd-signin-logo-tilt">
         <div className="fd-signin-logo-breathe">
           <div className="fd-signin-piece fd-signin-piece-grey" aria-hidden="true"><img src="/frontdoor-logo-grey.png" alt="" /></div>
           <div className="fd-signin-piece fd-signin-piece-gold" aria-hidden="true"><img src="/frontdoor-logo-gold.png" alt="" /></div>
         </div>
       </div>
-      <svg className="fd-signin-ring" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="47" /></svg>
-      <div className="fd-signin-pulse" aria-hidden="true" />
-      <div className="fd-signin-pulse fd-signin-pulse-2" aria-hidden="true" />
     </div>
   );
 }

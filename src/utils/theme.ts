@@ -1,4 +1,4 @@
-// GiinMeet theme helpers — SINGLE canonical copy.
+// GiinMeet theme helpers, SINGLE canonical copy.
 //
 // These were previously duplicated in App.tsx and Settings.tsx and drifted
 // apart (e.g. Settings' applyUiStyle had no minimalism/maximalism branches,
@@ -44,15 +44,9 @@ export const isLightColor = (hex: string): boolean => {
 };
 
 // ---------------------------------------------------------------------------
-// Sidebar shades derived from the accent — the sidebar itself follows the
-// chosen accent as a DEEP, rich, dark shade of the same hue (deep teal for
-// teal, deep violet for purple, deep crimson for red), the way the old
-// navy sidebar was a deep shade of blue. NOT a flat bright slab: lightness
-// is pinned to a dark band (~14% / ~9%) while hue is untouched and
-// saturation is floored at 55% so the shade stays rich and clearly of the
-// accent family — including for LIGHT accents (gold #FABD02 becomes a deep
-// bronze-gold, never a bright yellow slab), so soft-white nav text stays
-// readable on every accent.
+// Sidebar shades derived from an accent hex. Kept as a helper, but the
+// sidebar itself stays GiinMeet navy now: applyAccentColor no longer
+// applies these shades, only the active and hovered tab take the accent.
 // ---------------------------------------------------------------------------
 
 export const hexToHsl = (hex: string): { h: number; s: number; l: number } | null => {
@@ -100,38 +94,36 @@ export const deriveSidebarShades = (hex: string): { deep: string; deeper: string
 };
 
 // ---------------------------------------------------------------------------
-// Accent colour — re-themes the ENTIRE platform.
-//
-// Previously only --color-primary / --color-primary-hover /
-// --color-primary-rgb were set, so most highlights (which use
-// --color-accent, e.g. .premium-btn-accent, active nav icons, speaking
-// borders, premium badges) never changed. The chosen colour now drives
-// BOTH the primary and accent families, plus a darkened accent-hover and
-// a luminance-derived on-accent text colour (black on light accents,
-// white on dark ones) so accent buttons stay readable.
+// Accent colour, drives the ACTIVE tab, the hovered tab, and the buttons.
+// The sidebar itself stays GiinMeet navy (its --bg-sidebar comes from the
+// stylesheet), and the front door and sign-in stay navy and gold: only the
+// active pill, the hovered item, and the clicked buttons take the chosen
+// colour. The colour also drives BOTH the primary and accent families, plus
+// a darkened accent-hover and luminance-derived on-accent text colours
+// (dark navy text on light accents such as gold, white on dark ones) so
+// accent buttons stay readable. --color-on-primary is the same derived
+// colour for primary buttons, whose text used to stay white even on a
+// light gold button.
 // ---------------------------------------------------------------------------
 
 export const applyAccentColor = (primary: string, hover: string) => {
   const root = document.documentElement;
   const rgb = hexToRgb(primary);
+  const onAccent = isLightColor(primary) ? '#0B0F19' : '#FFFFFF';
   root.style.setProperty('--color-primary', primary);
   root.style.setProperty('--color-primary-hover', hover);
+  root.style.setProperty('--color-on-primary', onAccent);
   root.style.setProperty('--color-accent', primary);
   root.style.setProperty('--color-accent-hover', shadeHex(hover || primary, -10));
-  root.style.setProperty('--color-on-accent', isLightColor(primary) ? '#0B0F19' : '#FFFFFF');
+  root.style.setProperty('--color-on-accent', onAccent);
   if (rgb) {
     root.style.setProperty('--color-primary-rgb', `${rgb.r}, ${rgb.g}, ${rgb.b}`);
     root.style.setProperty('--color-accent-rgb', `${rgb.r}, ${rgb.g}, ${rgb.b}`);
   }
-  // Sidebar follows the accent: the whole sidebar — and the top navbar,
-  // which reads --bg-sidebar — takes a DEEP shade of the chosen colour.
-  // Inline vars beat the per-theme --bg-sidebar values in the stylesheet;
-  // applyUiStyle must NOT clear --bg-sidebar (see its note below), or
-  // every theme switch / reload would wipe the derived shade back to navy.
-  const shades = deriveSidebarShades(primary);
-  root.style.setProperty('--bg-sidebar', shades.deep);
-  root.style.setProperty('--sidebar-deep', shades.deep);
-  root.style.setProperty('--sidebar-deeper', shades.deeper);
+  // The sidebar keeps its navy: no --bg-sidebar / --sidebar-deep /
+  // --sidebar-deeper is set here any more, so the per-theme navy values
+  // in the stylesheet apply. Only the active and hovered tab take the
+  // accent, never the whole sidebar.
 };
 
 // ---------------------------------------------------------------------------
@@ -169,7 +161,7 @@ export const applyGlassOpacity = (level: string, isDark: boolean) => {
 // [data-ui-style="..."] rule sets in index.css) and the inline glass /
 // shadow vars the effects need. For glassmorphism it re-applies the SAVED
 // glass level (localStorage giin_glass_opacity) AFTER clearing the inline
-// vars — the old App mount effect applied the glass level BEFORE
+// vars, the old App mount effect applied the glass level BEFORE
 // applyUiStyle, which then removed the vars and clobbered the choice on
 // every reload.
 // ---------------------------------------------------------------------------
@@ -177,12 +169,9 @@ export const applyGlassOpacity = (level: string, isDark: boolean) => {
 export const applyUiStyle = (style: string, isDark: boolean) => {
   document.documentElement.setAttribute('data-ui-style', style);
   // Remove temporary inline properties to avoid clashing with the stylesheet rule sets.
-  // NOTE: --bg-sidebar is deliberately NOT cleared here. It is an
-  // accent-derived var (set by applyAccentColor from the chosen colour),
-  // not a theme var — clearing it on every theme switch / mount wiped the
-  // derived deep sidebar shade back to the stylesheet navy. The per-theme
-  // --bg-sidebar values in index.css still apply when no accent is saved
-  // (nothing inline to override them).
+  // NOTE: --bg-sidebar is never set inline any more (applyAccentColor
+  // leaves the sidebar navy), so there is nothing to clear here; the
+  // per-theme --bg-sidebar values in index.css always apply.
   document.documentElement.style.removeProperty('--bg-app');
   document.documentElement.style.removeProperty('--bg-card');
   document.documentElement.style.removeProperty('--border-color');
@@ -196,15 +185,19 @@ export const applyUiStyle = (style: string, isDark: boolean) => {
   document.documentElement.style.removeProperty('--shadow-md');
 
   if (style === 'neumorphism') {
-    const shadowDark = isDark ? '#070a10' : '#b8c2d0';
-    const shadowLight = isDark ? '#1d273c' : '#ffffff';
+    // Soft neumorphism: small offsets, low-contrast shadow colours, one
+    // light direction (dark shadow bottom right, light shadow top left),
+    // so panels read as gently raised, never as a hard glow. The matching
+    // --shadow-neumorphic-* vars in index.css use the same soft values.
+    const shadowDark = isDark ? 'rgba(0, 0, 0, 0.45)' : 'rgba(163, 177, 198, 0.45)';
+    const shadowLight = isDark ? 'rgba(38, 52, 80, 0.55)' : 'rgba(255, 255, 255, 0.9)';
     document.documentElement.style.setProperty('--glass-bg', 'var(--bg-card)');
     document.documentElement.style.setProperty('--glass-border', 'none');
     document.documentElement.style.setProperty('--glass-blur', '0px');
-    document.documentElement.style.setProperty('--shadow-premium', `8px 8px 16px ${shadowDark}, -8px -8px 16px ${shadowLight}`);
-    document.documentElement.style.setProperty('--shadow-sm', `3px 3px 6px ${shadowDark}, -3px -3px 6px ${shadowLight}`);
-    document.documentElement.style.setProperty('--shadow-md', `6px 6px 12px ${shadowDark}, -6px -6px 12px ${shadowLight}`);
-    document.documentElement.style.setProperty('--shadow-inset', `inset 4px 4px 8px ${shadowDark}, inset -4px -4px 8px ${shadowLight}`);
+    document.documentElement.style.setProperty('--shadow-premium', `3px 3px 6px ${shadowDark}, -3px -3px 6px ${shadowLight}`);
+    document.documentElement.style.setProperty('--shadow-sm', `2px 2px 4px ${shadowDark}, -2px -2px 4px ${shadowLight}`);
+    document.documentElement.style.setProperty('--shadow-md', `3px 3px 6px ${shadowDark}, -3px -3px 6px ${shadowLight}`);
+    document.documentElement.style.setProperty('--shadow-inset', `inset 2px 2px 4px ${shadowDark}, inset -2px -2px 4px ${shadowLight}`);
   } else if (style === 'cyberpunk-glow') {
     document.documentElement.style.setProperty('--glass-bg', isDark ? '#080c16' : '#f0f4ff');
     document.documentElement.style.setProperty('--glass-border', '2px solid var(--color-primary)');
@@ -233,8 +226,8 @@ export const applyUiStyle = (style: string, isDark: boolean) => {
 // ---------------------------------------------------------------------------
 // Typography. Sets --font-heading / --font-sans AND loads the webfonts.
 //
-// The old loader requested EVERY family in one css2 URL — including
-// Georgia, which is NOT a Google Font — so the whole request failed for
+// The old loader requested EVERY family in one css2 URL, including
+// Georgia, which is NOT a Google Font, so the whole request failed for
 // the 'Classic Serif' pairing (Playfair Display + Georgia) and no font
 // loaded at all. Now only families hosted on Google Fonts are requested;
 // Georgia (a system font) is served from the local stack instead. Vars
@@ -269,7 +262,7 @@ const FONT_STACKS: Record<string, string> = {
 /** Weights each family actually ships. A weight a family does not ship
     (e.g. 500/600 for Merriweather, which only has 300/400/700/900) makes
     Google Fonts reject the WHOLE css2 request, so each family requests
-    only the weights it has — see applyFont below. */
+    only the weights it has, see applyFont below. */
 const FONT_WEIGHTS: Record<string, string> = {
   'Merriweather': '400;700',
 };
@@ -280,7 +273,7 @@ const fontStack = (name: string): string =>
 export const applyFont = (fontFamilyHeading: string, fontFamilyBody: string) => {
   document.documentElement.style.setProperty('--font-heading', fontStack(fontFamilyHeading));
   document.documentElement.style.setProperty('--font-sans', fontStack(fontFamilyBody));
-  // Request only Google-hosted families — a non-Google name (e.g. Georgia)
+  // Request only Google-hosted families, a non-Google name (e.g. Georgia)
   // in the css2 URL fails the ENTIRE request, so it must be excluded.
   const webfonts = [fontFamilyHeading, fontFamilyBody].filter((f) => GOOGLE_FONT_FAMILIES.has(f));
   if (webfonts.length === 0) return;

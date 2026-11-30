@@ -9,10 +9,13 @@
   --color-accent: #FABD02;       /* Sol de Minas */
   --color-accent-rgb: 250, 189, 2;
   /* Hover shade of the accent, and the text colour that reads on it
-     (black on light accents, white on dark ones, set by applyAccentColor). */
+     (dark navy text on light accents such as gold, white on dark ones,
+     set by applyAccentColor). --color-on-primary is the same derived
+     colour for primary buttons, whose text used to stay white even on
+     a light gold button. */
   --color-accent-hover: #e5ad02;
   --color-on-accent: #000;
-  
+  --color-on-primary: #FFFFFF;
   --bg-app: #F5F6F9;             /* Nuvem Background */
   --bg-sidebar: #00205B;         /* Sidebar remains dark for contrast */
   --bg-card: #FFFFFF;
@@ -95,6 +98,8 @@
   --bg-sidebar: rgba(15, 23, 42, 0.4);
   --bg-card: rgba(30, 41, 59, 0.4);
   --border-color: rgba(255, 255, 255, 0.08);
+  --text-main: #F1F5F9;
+  --text-muted: #CBD5E1;
   --glass-bg: rgba(15, 23, 42, 0.35);
   --glass-border: rgba(255, 255, 255, 0.1);
   --glass-blur: 24px;
@@ -114,12 +119,27 @@
   border-color: var(--color-accent);
   box-shadow: 0 0 15px rgba(var(--color-accent-rgb), 0.4);
 }
+/* The selected (primary) button keeps the accent: without this the
+   glass rule above would make it look like every other button. */
+[data-ui-style="liquid-glass"] .premium-btn-primary,
+[data-ui-style="liquid-glass"] .premium-btn-accent {
+  background: var(--color-accent) !important;
+  color: var(--color-on-accent) !important;
+  border-color: transparent !important;
+}
 
 /* Bento Grid Theme */
 [data-ui-style="bento-grid"] {
   --bg-app: #080b11;
   --bg-card: #0f141f;
   --border-color: #1e293b;
+  --text-main: #F1F5F9;
+  --text-muted: #94A3B8;
+  /* Dark glass: without this the glass panels fell back to the light
+     :root --glass-bg (white 70%) while the text vars are light, so the
+     Settings Hub panel was white text on a washed out light grey. */
+  --glass-bg: rgba(15, 20, 31, 0.9);
+  --glass-border: rgba(255, 255, 255, 0.12);
   --radius-md: 12px;
   --radius-lg: 16px;
 }
@@ -146,6 +166,12 @@
   --bg-app: radial-gradient(circle at center, #1e293b 0%, #0f172a 100%);
   --bg-card: rgba(17, 24, 39, 0.85);
   --border-color: rgba(255, 255, 255, 0.05);
+  --text-main: #F1F5F9;
+  --text-muted: #94A3B8;
+  /* Dark glass, same reason as bento-grid: the glass panels must stay
+     dark under this dark theme or their light text washes out. */
+  --glass-bg: rgba(17, 24, 39, 0.9);
+  --glass-border: rgba(255, 255, 255, 0.12);
 }
 [data-ui-style="spatial-ui"] .meeting-card, 
 [data-ui-style="spatial-ui"] .app-sidebar, 
@@ -166,6 +192,12 @@
   --bg-app: #1e222b;
   --bg-card: #282c37;
   --border-color: #3e4451;
+  --text-main: #F1F5F9;
+  --text-muted: #AEB6C6;
+  /* Dark glass, same reason as bento-grid: the glass panels must stay
+     dark under this dark theme or their light text washes out. */
+  --glass-bg: rgba(40, 44, 55, 0.92);
+  --glass-border: rgba(255, 255, 255, 0.1);
 }
 [data-ui-style="skeuomorphism"] .meeting-card, 
 [data-ui-style="skeuomorphism"] .app-sidebar, 
@@ -188,6 +220,14 @@
   background: linear-gradient(145deg, #222631, #2b303c);
   box-shadow: inset 3px 3px 6px #161822, inset -3px -3px 6px #363c4c;
 }
+/* The selected (primary) button keeps the accent: without this the
+   skeuomorphic gradient above would make it look like every other button. */
+[data-ui-style="skeuomorphism"] .premium-btn-primary,
+[data-ui-style="skeuomorphism"] .premium-btn-accent {
+  background: var(--color-accent) !important;
+  color: var(--color-on-accent) !important;
+  text-shadow: none;
+}
 
 /* Minimalism Theme */
 [data-ui-style="minimalism"] {
@@ -197,8 +237,9 @@
   --border-color: #e5e5e5;
   --text-main: #111111;
   --text-muted: #737373;
-  --color-primary: #171717;
-  --color-accent: #171717;
+  /* No --color-primary / --color-accent override here: the saved accent
+     (logo gold by default) still drives the hovered tab, the active tab
+     and the clicked buttons, so gold keeps working in this theme too. */
 }
 [data-ui-style="minimalism"] .meeting-card, 
 [data-ui-style="minimalism"] .app-sidebar, 
@@ -218,14 +259,26 @@
 [data-ui-style="minimalism"] .premium-btn:hover {
   background: #404040 !important;
 }
+/* The selected (primary) and accent buttons keep the accent: without
+   this the black rule above would hide which option is selected. */
+[data-ui-style="minimalism"] .premium-btn-primary,
+[data-ui-style="minimalism"] .premium-btn-accent {
+  background: var(--color-accent) !important;
+  color: var(--color-on-accent) !important;
+}
+[data-ui-style="minimalism"] .premium-btn-primary:hover,
+[data-ui-style="minimalism"] .premium-btn-accent:hover {
+  background: var(--color-accent-hover, #e5ad02) !important;
+  color: var(--color-on-accent) !important;
+}
 /* Minimalism sidebar text: the sidebar's text is hardcoded WHITE inline
    in App.tsx, so on the forced-white sidebar background it was invisible
    (the whole sidebar "disappeared"). Force dark sidebar text here; the
-   active nav pill keeps its blue background with white text. */
+   active nav pill keeps its accent background with readable on-accent text. */
 [data-ui-style="minimalism"] .app-sidebar .sidebar-btn { color: #525252 !important; }
-[data-ui-style="minimalism"] .app-sidebar .sidebar-btn:hover { background: #f4f4f5 !important; color: #171717 !important; }
-[data-ui-style="minimalism"] .app-sidebar .sidebar-btn.active { background: var(--color-accent) !important; color: #ffffff !important; }
-[data-ui-style="minimalism"] .app-sidebar .sidebar-btn.active span { color: #ffffff !important; }
+[data-ui-style="minimalism"] .app-sidebar .sidebar-btn:hover { background: var(--color-accent) !important; color: var(--color-on-accent) !important; }
+[data-ui-style="minimalism"] .app-sidebar .sidebar-btn.active { background: var(--color-accent) !important; color: var(--color-on-accent) !important; }
+[data-ui-style="minimalism"] .app-sidebar .sidebar-btn.active span { color: var(--color-on-accent) !important; }
 [data-ui-style="minimalism"] .app-sidebar span { color: #171717 !important; }
 [data-ui-style="minimalism"] .app-sidebar .sidebar-upgrade-card { background: #f4f4f5 !important; border-color: #e5e5e5 !important; }
 [data-ui-style="minimalism"] .app-sidebar .sidebar-upgrade-card .badge { color: var(--color-on-accent) !important; }
@@ -233,13 +286,15 @@
 /* Minimalism top navbar (header-only layout): same dark-on-white fix. */
 [data-ui-style="minimalism"] .top-navbar { background: #ffffff !important; color: #171717 !important; }
 [data-ui-style="minimalism"] .top-navbar-btn { color: #525252 !important; }
-[data-ui-style="minimalism"] .top-navbar-btn:hover { color: #171717 !important; background: #f4f4f5 !important; }
-[data-ui-style="minimalism"] .top-navbar-btn.active { background: #171717 !important; color: #ffffff !important; }
+[data-ui-style="minimalism"] .top-navbar-btn:hover { color: var(--color-on-accent) !important; background: var(--color-accent) !important; }
+[data-ui-style="minimalism"] .top-navbar-btn.active { background: var(--color-accent) !important; color: var(--color-on-accent) !important; }
 
 /* Maximalism Theme, bold and loud, but READABLE: a deep violet base
-   with vivid cyan/pink accents and white text. (The old palette, hot
-   pink app background, mint sidebar, yellow cards, black text, clashed
-   everywhere and made panels unreadable.) */
+   with vivid accents and white text. (The old palette, hot pink app
+   background, mint sidebar, yellow cards, black text, clashed everywhere
+   and made panels unreadable.) The saved accent (logo gold by default)
+   is NOT overridden here, so the hovered tab, the active tab and the
+   clicked buttons still take the accent with readable on-accent text. */
 [data-ui-style="maximalism"] {
   --bg-app: #170f2e;
   --bg-sidebar: #241b4d;
@@ -247,10 +302,6 @@
   --border-color: #7c3aed;
   --text-main: #ffffff;
   --text-muted: #c4b5fd;
-  --color-primary: #22d3ee;
-  --color-accent: #f472b6;
-  --color-primary-rgb: 34, 211, 238;
-  --color-accent-rgb: 244, 114, 182;
   --glass-bg: rgba(30, 27, 75, 0.85);
   --glass-border: rgba(244, 114, 182, 0.5);
   --glass-blur: 8px;
@@ -272,12 +323,12 @@
   border: 2px solid #ffffff !important;
   box-shadow: 4px 4px 0px #0f0a24 !important;
   border-radius: 10px !important;
-  color: #170f2e !important;
+  color: var(--color-on-accent) !important;
   font-weight: 800 !important;
   text-transform: uppercase;
 }
 [data-ui-style="maximalism"] .premium-btn:hover {
-  background: var(--color-primary) !important;
+  background: var(--color-accent-hover, #e5ad02) !important;
   transform: translate(2px, 2px);
   box-shadow: 2px 2px 0px #0f0a24 !important;
 }
@@ -300,16 +351,15 @@
    ========================================================================== */
 
 /* --- Sidebar: accent colour + typography ---------------------------------
-   The sidebar follows the chosen accent: its whole background is the DEEP
-   shade derived from the accent in theme.ts (deriveSidebarShades, applied
-   by applyAccentColor as --sidebar-deep / --sidebar-deeper / --bg-sidebar),
-   with the fallbacks below keeping the old navy when no accent is saved.
-   The <aside> in App.tsx carries the same gradient inline, it beats this
-   class rule, so the two agree. Accent-tinted hover, and the active pill
-   in the accent itself with readable on-accent text (black on light
-   accents, white on dark ones).
-   Nav labels, tier card and brand text use the heading font, so a font
-   change is unmistakable in the sidebar too. */
+   The sidebar stays GiinMeet navy (the .app-sidebar gradient below and
+   the inline gradient in App.tsx both read the navy --bg-sidebar).
+   Only the hovered item and the active pill take the selected accent:
+   hover turns the item the accent colour with readable on-accent text,
+   and the active pill stays the accent colour so it clearly shows which
+   tab is open. The default accent is the GiinMeet logo gold, so hover
+   and active read as gold with dark navy text. Nav labels, tier card
+   and brand text use the heading font, so a font change is unmistakable
+   in the sidebar too. */
 .app-sidebar {
   background: linear-gradient(180deg, var(--sidebar-deep, var(--bg-sidebar)), var(--sidebar-deeper, var(--bg-sidebar)));
   font-family: var(--font-heading);
@@ -320,13 +370,13 @@
   background: transparent;
 }
 .app-sidebar .sidebar-btn:hover {
-  background: rgba(var(--color-accent-rgb), 0.14);
-  color: #ffffff;
+  background: var(--color-accent);
+  color: var(--color-on-accent);
 }
 .app-sidebar .sidebar-btn.active {
   background: var(--color-accent);
   color: var(--color-on-accent);
-  box-shadow: 0 4px 16px rgba(var(--color-accent-rgb), 0.45);
+  box-shadow: 0 2px 8px rgba(var(--color-accent-rgb), 0.25);
 }
 .app-sidebar .sidebar-btn.active svg { color: var(--color-on-accent); }
 /* Tier card picks up the accent as a solid badge.
@@ -447,7 +497,7 @@
   margin-bottom: 0.4rem;
 }
 .theme-swatch-glassmorphism { background: linear-gradient(135deg, rgba(255,255,255,.95), rgba(219,234,254,.75) 55%, rgba(237,233,254,.85)); box-shadow: inset 0 0 0 1px rgba(255,255,255,.7), 0 4px 12px rgba(0,32,91,.12); }
-.theme-swatch-neumorphism { background: #e0e5ec; border-color: transparent; box-shadow: 4px 4px 8px #b8c2d0, -4px -4px 8px #ffffff; }
+.theme-swatch-neumorphism { background: #e0e5ec; border-color: transparent; box-shadow: 2px 2px 5px rgba(163,177,198,0.5), -2px -2px 5px rgba(255,255,255,0.9); }
 .theme-swatch-cyberpunk-glow { background: linear-gradient(135deg, #05070f, #1a0b2e 60%, #0a0618); border-color: transparent; box-shadow: 0 0 12px rgba(255,0,127,.45), inset 0 0 0 1px rgba(255,0,127,.5); }
 .theme-swatch-flat-minimal { background: #ffffff; box-shadow: none; }
 .theme-swatch-liquid-glass { background: linear-gradient(135deg, rgba(15,23,42,.9), rgba(49,16,66,.85) 60%, rgba(15,23,42,.9)); border-color: transparent; box-shadow: inset 0 0 0 1px rgba(255,255,255,.25); }
@@ -504,7 +554,7 @@
   white-space: nowrap;
   transition: all var(--transition-fast);
 }
-.top-navbar-btn:hover { color: white; background: rgba(255, 255, 255, 0.08); }
+.top-navbar-btn:hover { background: var(--color-accent); color: var(--color-on-accent); }
 /* Fix 9, this was var(--color-secondary): it sits AFTER the Fix 8 accent
    rule above at the same specificity, so the hardcoded secondary won and
    the top-navbar active pill never matched the selected accent. */
@@ -739,7 +789,7 @@ h1, h2, h3, h4, h5, h6 {
 
 .premium-btn-primary {
   background-color: var(--color-primary);
-  color: var(--text-inverse);
+  color: var(--color-on-primary, var(--text-inverse));
 }
 
 .premium-btn-primary:hover {
@@ -1593,22 +1643,25 @@ h1, h2, h3, h4, h5, h6 {
   --glass-bg: var(--bg-card);
   --glass-border: none;
   --glass-blur: 0px;
-  
-  /* Light Mode Neumorphic Shadows */
-  --shadow-neumorphic-out: 6px 6px 12px #b5bcc7, -6px -6px 12px #ffffff;
-  --shadow-neumorphic-in: inset 4px 4px 8px #b5bcc7, inset -4px -4px 8px #ffffff;
-  --shadow-neumorphic-icon-out: 4px 4px 8px #b5bcc7, -4px -4px 8px #ffffff;
-  --shadow-neumorphic-icon-in: inset 3px 3px 6px #b5bcc7, inset -3px -3px 6px #ffffff;
+
+  /* Soft neumorphism: small offsets, translucent low-contrast shadows,
+     one light direction (dark shadow bottom right, light shadow top
+     left). The same soft values are set inline by applyUiStyle in
+     theme.ts for --shadow-premium / -sm / -md / -inset. */
+  --shadow-neumorphic-out: 3px 3px 6px rgba(163, 177, 198, 0.45), -3px -3px 6px rgba(255, 255, 255, 0.9);
+  --shadow-neumorphic-in: inset 2px 2px 4px rgba(163, 177, 198, 0.4), inset -2px -2px 4px rgba(255, 255, 255, 0.85);
+  --shadow-neumorphic-icon-out: 2px 2px 5px rgba(163, 177, 198, 0.45), -2px -2px 5px rgba(255, 255, 255, 0.9);
+  --shadow-neumorphic-icon-in: inset 2px 2px 4px rgba(163, 177, 198, 0.4), inset -2px -2px 4px rgba(255, 255, 255, 0.85);
 }
 
 /* Dark Mode Neumorphic Shadows override */
 [data-ui-style="neumorphism"][data-theme="dark"],
 [data-theme="dark"] [data-ui-style="neumorphism"],
 [data-ui-style="neumorphism"] [data-theme="dark"] {
-  --shadow-neumorphic-out: 6px 6px 12px #05070b, -6px -6px 12px #192237;
-  --shadow-neumorphic-in: inset 4px 4px 8px #05070b, inset -4px -4px 8px #192237;
-  --shadow-neumorphic-icon-out: 4px 4px 8px #05070b, -4px -4px 8px #192237;
-  --shadow-neumorphic-icon-in: inset 3px 3px 6px #05070b, inset -3px -3px 6px #192237;
+  --shadow-neumorphic-out: 3px 3px 6px rgba(0, 0, 0, 0.45), -3px -3px 6px rgba(38, 52, 80, 0.55);
+  --shadow-neumorphic-in: inset 2px 2px 4px rgba(0, 0, 0, 0.4), inset -2px -2px 4px rgba(38, 52, 80, 0.5);
+  --shadow-neumorphic-icon-out: 2px 2px 5px rgba(0, 0, 0, 0.45), -2px -2px 5px rgba(38, 52, 80, 0.55);
+  --shadow-neumorphic-icon-in: inset 2px 2px 4px rgba(0, 0, 0, 0.4), inset -2px -2px 4px rgba(38, 52, 80, 0.5);
 }
 
 [data-ui-style="neumorphism"] .glass-panel {
@@ -1627,19 +1680,19 @@ h1, h2, h3, h4, h5, h6 {
 
 [data-ui-style="neumorphism"] .premium-btn-primary {
   background: var(--color-primary) !important;
-  box-shadow: 4px 4px 10px rgba(0, 0, 0, 0.25), -4px -4px 10px rgba(255, 255, 255, 0.08) !important;
+  box-shadow: 2px 2px 6px rgba(0, 0, 0, 0.18), -2px -2px 6px rgba(255, 255, 255, 0.06) !important;
   border: none !important;
   transition: all var(--transition-fast) !important;
 }
 
 [data-ui-style="neumorphism"] .premium-btn-primary:hover {
   background: var(--color-primary-hover) !important;
-  box-shadow: 6px 6px 14px rgba(0, 0, 0, 0.3), -6px -6px 14px rgba(255, 255, 255, 0.12) !important;
+  box-shadow: 3px 3px 8px rgba(0, 0, 0, 0.2), -3px -3px 8px rgba(255, 255, 255, 0.08) !important;
   transform: translateY(-1px);
 }
 
 [data-ui-style="neumorphism"] .premium-btn-primary:active {
-  box-shadow: inset 4px 4px 8px rgba(0, 0, 0, 0.3), inset -4px -4px 8px rgba(255, 255, 255, 0.05) !important;
+  box-shadow: inset 2px 2px 5px rgba(0, 0, 0, 0.22), inset -2px -2px 5px rgba(255, 255, 255, 0.05) !important;
   transform: translateY(0);
 }
 
@@ -1657,8 +1710,9 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 [data-ui-style="neumorphism"] .sidebar-btn:hover {
-  background: rgba(255, 255, 255, 0.02) !important;
-  box-shadow: var(--shadow-neumorphic-icon-out) !important;
+  background: var(--color-accent) !important;
+  color: var(--color-on-accent) !important;
+  box-shadow: 0 2px 8px rgba(var(--color-accent-rgb), 0.25) !important;
   border-radius: var(--radius-md) !important;
 }
 
@@ -1672,14 +1726,13 @@ h1, h2, h3, h4, h5, h6 {
      pill it muddies the colour, colour fidelity is the point. */
   background: var(--color-accent) !important;
   color: var(--color-on-accent) !important;
-  box-shadow: 0 4px 16px rgba(var(--color-accent-rgb), 0.45) !important;
+  box-shadow: 0 2px 8px rgba(var(--color-accent-rgb), 0.25) !important;
   border-radius: var(--radius-md) !important;
   border: none !important;
 }
 
 [data-ui-style="neumorphism"] .sidebar-btn.active svg {
   color: var(--color-on-accent);
-  filter: drop-shadow(0 0 3px var(--color-accent));
 }
 
 [data-ui-style="neumorphism"] .sidebar-upgrade-card {

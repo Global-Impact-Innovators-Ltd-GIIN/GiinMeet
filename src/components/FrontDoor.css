@@ -273,7 +273,14 @@
 }
 @keyframes fd-wIn { to { opacity: 1; transform: translateY(0); } }
 
-/* ============ HUB: only the six cards, nothing else ============ */
+/* ============ HUB: only the six cards, nothing else ============
+   The hub is always GiinMeet navy, on every device and in every system
+   theme, and the card names are always white. The old rules let the
+   browser decide: in dark mode the hub went navy, but a <button> takes
+   its text colour from the browser ButtonText (black), and the card
+   heading inherited that black, so the names were black on navy and
+   unreadable. White is set explicitly on the card and the heading now,
+   so no browser default can darken them. */
 .fd-hub {
   width: 100%;
   max-width: none;
@@ -283,15 +290,12 @@
   min-height: 100dvh;
   display: flex;
   align-items: center;
-  background: #f4f6fa;
-  color: #0b1f3f;
+  background: #071426;
+  color: #ffffff;
   font-family: "Sora", system-ui, -apple-system, "Segoe UI", sans-serif;
   box-sizing: border-box;
 }
 .fd-hub *, .fd-hub *::before, .fd-hub *::after { box-sizing: border-box; }
-@media (prefers-color-scheme: dark) {
-  .fd-hub { background: #071426; color: #f0f4fb; }
-}
 .fd-grid {
   width: 100%;
   max-width: min(1200px, 92vw);
@@ -312,8 +316,9 @@
 .fd-card {
   position: relative;
   text-align: center;
-  border: 1px solid #dde3ec;
-  background: linear-gradient(180deg, #ffffff 0%, #ffffff 78%, #f7edd0 140%);
+  border: 1px solid #21385e;
+  background: linear-gradient(180deg, #0d2142 0%, #0d2142 78%, #2a230d 140%);
+  color: #ffffff;
   border-radius: 24px;
   padding: clamp(22px, 4vw, 30px) clamp(14px, 3vw, 18px) clamp(20px, 4vw, 26px);
   min-height: 238px;
@@ -323,9 +328,11 @@
   align-items: center;
   justify-content: center;
   gap: 0;
-  box-shadow: 0 14px 34px rgba(11, 31, 63, 0.09), 0 2px 8px rgba(11, 31, 63, 0.05);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.35), 0 2px 8px rgba(0, 0, 0, 0.2);
   transition: border-color 0.25s ease, transform 0.25s ease, box-shadow 0.25s ease;
   cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
   font-family: inherit;
 }
 @media (max-width: 519px) {
@@ -345,7 +352,7 @@
 .fd-card:hover {
   border-color: rgba(201, 162, 39, 0.75);
   transform: translateY(-5px);
-  box-shadow: 0 22px 44px rgba(11, 31, 63, 0.13), 0 6px 18px rgba(201, 162, 39, 0.16);
+  box-shadow: 0 22px 44px rgba(0, 0, 0, 0.45), 0 6px 18px rgba(201, 162, 39, 0.16);
 }
 .fd-hub.fd-ready .fd-card:hover { animation: none; opacity: 1; transform: translateY(-5px); }
 .fd-card:focus-visible { outline: 2px solid #c9a227; outline-offset: 3px; }
@@ -353,14 +360,14 @@
   position: relative;
   width: clamp(76px, 20vw, 96px); height: clamp(76px, 20vw, 96px);
   border-radius: 50%;
-  background: radial-gradient(circle at 32% 26%, #fffbe9 0%, #f9ecc0 34%, #efd67c 68%, #e0bd3e 100%);
-  border: 1px solid rgba(255, 255, 255, 0.85);
+  background: radial-gradient(circle at 32% 26%, #4a3d12 0%, #6b5716 38%, #8a6f1a 72%, #a8861f 100%);
+  border: 1px solid rgba(230, 195, 74, 0.45);
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
   margin: 0 auto;
-  box-shadow: 0 14px 30px rgba(201, 162, 39, 0.32), 0 4px 10px rgba(11, 31, 63, 0.10), inset 0 2px 6px rgba(255, 255, 255, 0.9), inset 0 -8px 16px rgba(154, 122, 16, 0.18);
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(230, 195, 74, 0.12), inset 0 2px 6px rgba(255, 244, 200, 0.22), inset 0 -8px 16px rgba(0, 0, 0, 0.30);
   transition: transform 0.25s ease, box-shadow 0.25s ease;
 }
 .fd-card .fd-icon-disc::before {
@@ -376,42 +383,25 @@
   position: absolute;
   inset: 7px;
   border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.65);
+  border: 1px solid rgba(255, 244, 200, 0.28);
   pointer-events: none;
 }
 .fd-card:hover .fd-icon-disc {
   transform: translateY(-3px) scale(1.05);
-  box-shadow: 0 20px 38px rgba(201, 162, 39, 0.40), 0 6px 14px rgba(11, 31, 63, 0.12), inset 0 2px 6px rgba(255, 255, 255, 0.95), inset 0 -8px 16px rgba(154, 122, 16, 0.20);
+  box-shadow: 0 20px 38px rgba(201, 162, 39, 0.40), 0 6px 14px rgba(0, 0, 0, 0.35), inset 0 2px 6px rgba(255, 244, 200, 0.25), inset 0 -8px 16px rgba(0, 0, 0, 0.30);
 }
 
-@media (prefers-color-scheme: dark) {
-  .fd-card {
-    background: linear-gradient(180deg, #0d2142 0%, #0d2142 78%, #2a230d 140%);
-    border-color: #21385e;
-    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.35), 0 2px 8px rgba(0, 0, 0, 0.2);
-  }
-  .fd-card .fd-icon-disc {
-    background: radial-gradient(circle at 32% 26%, #4a3d12 0%, #6b5716 38%, #8a6f1a 72%, #a8861f 100%);
-    border-color: rgba(230, 195, 74, 0.45);
-    box-shadow: 0 14px 30px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(230, 195, 74, 0.12), inset 0 2px 6px rgba(255, 244, 200, 0.22), inset 0 -8px 16px rgba(0, 0, 0, 0.30);
-  }
-  .fd-card .fd-icon-disc::after { border-color: rgba(255, 244, 200, 0.28); }
-}
 .fd-card .fd-icon-disc svg {
   position: relative;
   z-index: 1;
   width: clamp(38px, 10vw, 48px); height: clamp(38px, 10vw, 48px);
-  stroke: #6f5606;
-  color: #6f5606;
+  stroke: #f3d97a;
+  color: #f3d97a;
   fill: none;
   stroke-width: 1.7;
   stroke-linecap: round;
   stroke-linejoin: round;
-  filter: drop-shadow(0 2px 3px rgba(111, 86, 6, 0.28));
-}
-
-@media (prefers-color-scheme: dark) {
-  .fd-card .fd-icon-disc svg { stroke: #f3d97a; color: #f3d97a; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.45)); }
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.45));
 }
 .fd-card h2 {
   font-size: clamp(1rem, 4vw, 1.2rem);
@@ -419,9 +409,14 @@
   margin: 20px 0 0;
   line-height: 1.22;
   letter-spacing: -0.01em;
-  color: inherit;
+  color: #ffffff;
   text-align: center;
   width: 100%;
+}
+/* A card description, if one is ever added, is white too: never dark
+   text on the navy card. The six cards today carry names only. */
+.fd-card p, .fd-card .fd-desc {
+  color: #ffffff;
 }
 
 /* ============ SIGN-IN LOGO: loops gently, answers hover and tap ============ */
@@ -432,32 +427,6 @@
   perspective: 640px;
 }
 .fd-signin-logo:focus-visible { outline: 2px solid #c9a227; outline-offset: 8px; border-radius: 50%; }
-.fd-signin-logo-glow {
-  position: absolute; inset: -26%; border-radius: 50%;
-  background: radial-gradient(circle, rgba(201,162,39,0.30) 0%, rgba(230,195,74,0.14) 42%, rgba(230,195,74,0) 68%);
-  opacity: 0.55; pointer-events: none;
-  animation: fd-signinGlowLoop 5.6s ease-in-out infinite;
-  transition: opacity 0.45s ease, transform 0.45s ease;
-}
-@keyframes fd-signinGlowLoop {
-  0%, 100% { opacity: 0.48; transform: scale(0.96); }
-  30% { opacity: 0.68; transform: scale(1.04); }
-  58% { opacity: 0.55; transform: scale(1); }
-  68% { opacity: 0.38; transform: scale(0.92); }
-  82% { opacity: 1; transform: scale(1.14); }
-  90% { opacity: 0.72; transform: scale(1.02); }
-}
-.fd-signin-logo-flash {
-  position: absolute; inset: -30%; border-radius: 50%;
-  background: radial-gradient(circle, rgba(255,244,200,0.95) 0%, rgba(230,195,74,0.50) 34%, rgba(230,195,74,0) 68%);
-  opacity: 0; pointer-events: none;
-  animation: fd-signinFlashLoop 5.6s ease-out infinite;
-}
-@keyframes fd-signinFlashLoop {
-  0%, 78%, 100% { opacity: 0; transform: scale(0.3); }
-  84% { opacity: 0.55; }
-  92% { opacity: 0; transform: scale(1.18); }
-}
 .fd-signin-logo-tilt {
   position: absolute; inset: 0;
   transform: rotateX(var(--fd-rx)) rotateY(var(--fd-ry));
@@ -501,36 +470,6 @@
   88% { transform: translate(0.9px, -0.5px) scale(0.99) rotate(0.3deg); }
   94% { transform: translate(-0.4px, 0.2px) scale(1.008) rotate(0.1deg); }
 }
-.fd-signin-ring {
-  position: absolute; inset: -8%; width: 116%; height: 116%;
-  transform: rotate(-90deg); pointer-events: none;
-}
-.fd-signin-ring circle {
-  fill: none; stroke: #e6c34a; stroke-width: 1.7; stroke-linecap: round;
-  stroke-dasharray: 296; stroke-dashoffset: 296; opacity: 0;
-  filter: drop-shadow(0 0 5px rgba(230,195,74,0.8));
-  animation: fd-signinRingLoop 5.6s cubic-bezier(0.4, 0, 0.3, 1) infinite;
-}
-@keyframes fd-signinRingLoop {
-  0%, 79% { stroke-dashoffset: 296; opacity: 0; }
-  83% { opacity: 0.9; }
-  96%, 100% { stroke-dashoffset: 0; opacity: 0; }
-}
-.fd-signin-pulse {
-  position: absolute; inset: 5%; border-radius: 50%;
-  border: 2px solid rgba(230,195,74,0.70); opacity: 0; pointer-events: none;
-  animation: fd-signinPulseLoop 5.6s cubic-bezier(0.2, 0.7, 0.3, 1) infinite;
-}
-.fd-signin-pulse-2 { inset: 1%; border-color: rgba(230,195,74,0.42); animation-delay: 0.14s; }
-@keyframes fd-signinPulseLoop {
-  0%, 79%, 100% { transform: scale(0.74); opacity: 0; }
-  83% { opacity: 0.65; }
-  96% { transform: scale(1.24); opacity: 0; }
-}
-.fd-signin-logo:hover .fd-signin-logo-glow,
-.fd-signin-logo:focus-visible .fd-signin-logo-glow,
-.fd-signin-logo.fd-is-hovering .fd-signin-logo-glow,
-.fd-signin-logo.fd-is-tapped .fd-signin-logo-glow { opacity: 1; transform: scale(1.22); }
 .fd-signin-logo:hover .fd-signin-logo-breathe,
 .fd-signin-logo:focus-visible .fd-signin-logo-breathe,
 .fd-signin-logo.fd-is-hovering .fd-signin-logo-breathe,
@@ -579,37 +518,9 @@
   84% { transform: translate(-0.6px, 0.3px) scale(1.015) rotate(-0.15deg); }
   100% { transform: translate(0,0) scale(1) rotate(0deg); }
 }
-.fd-signin-logo.fd-is-locking .fd-signin-logo-flash { animation: fd-signinFlashLock 0.85s ease-out both; }
-@keyframes fd-signinFlashLock {
-  0% { opacity: 0; transform: scale(0.3); }
-  28% { opacity: 0.9; }
-  100% { opacity: 0; transform: scale(1.35); }
-}
-.fd-signin-logo.fd-is-locking .fd-signin-ring circle { animation: fd-signinRingLock 0.85s cubic-bezier(0.4, 0, 0.3, 1) both; }
-@keyframes fd-signinRingLock {
-  0% { stroke-dashoffset: 296; opacity: 0; }
-  14% { opacity: 1; }
-  78% { opacity: 1; }
-  100% { stroke-dashoffset: 0; opacity: 0; }
-}
-.fd-signin-logo.fd-is-locking .fd-signin-pulse { animation: fd-signinPulseLock 0.9s cubic-bezier(0.2, 0.7, 0.3, 1) both; }
-.fd-signin-logo.fd-is-locking .fd-signin-pulse-2 { animation: fd-signinPulseLock 1.05s cubic-bezier(0.2, 0.7, 0.3, 1) 0.12s both; }
-@keyframes fd-signinPulseLock {
-  0% { transform: scale(0.72); opacity: 0; }
-  20% { opacity: 0.9; }
-  100% { transform: scale(1.32); opacity: 0; }
-}
-.fd-signin-logo.fd-is-locking .fd-signin-logo-glow { animation: fd-signinGlowLock 0.85s ease-out both; }
-@keyframes fd-signinGlowLock {
-  0% { opacity: 1; transform: scale(1.18); }
-  38% { opacity: 1; transform: scale(1.28); }
-  100% { opacity: 0.55; transform: scale(1); }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .fd-splash { transition: opacity 0.3s ease; }
   .fd-logo-glow, .fd-logo-ring, .fd-logo-pulse, .fd-logo-flash, .fd-logo-trail { display: none; }
-  .fd-signin-logo-glow, .fd-signin-logo-flash, .fd-signin-ring, .fd-signin-pulse { display: none; }
   .fd-signin-logo-breathe, .fd-signin-piece-gold, .fd-signin-piece-grey,
   .fd-signin-logo.fd-is-locking .fd-signin-logo-breathe,
   .fd-signin-logo.fd-is-locking .fd-signin-piece-gold,

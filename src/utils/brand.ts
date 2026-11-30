@@ -1,9 +1,9 @@
-// Phase 3 (Feature 4) — custom branding: the SHARED workspace brand.
+// Phase 3 (Feature 4), custom branding: the SHARED workspace brand.
 //
 // Until now branding was localStorage-only: Settings wrote
 // giin_custom_logo / giin_brand_name / giin_brand_slogan on ONE device
 // and App / MeetingRoom read them back on THAT device only. A second
-// user — or the same user on a fresh device — always saw the default
+// user, or the same user on a fresh device, always saw the default
 // GiinMeet brand, and the sign-in screen, waiting room and lobby never
 // read the local keys at all, so they never showed a custom brand even
 // on the device that set it.
@@ -11,25 +11,25 @@
 // This module is the missing shared half. One row in the
 // `workspace_brand` table (giinmeet_phase3_brand.sql) holds the logo,
 // name, slogan and accent the workspace admin set. Every client loads
-// it on app start (signed in or not — guests need it for the sign-in,
+// it on app start (signed in or not, guests need it for the sign-in,
 // waiting-room and lobby screens) and syncs it INTO the same
 // localStorage keys Settings already writes, firing the same
 // giin_logo_changed / giin_branding_changed events. Every existing
-// reader — App header, Settings inputs — then
+// reader, App header, Settings inputs, then
 // shows the shared brand with no change to those readers. If the table
 // does not exist yet (SQL not run) or no brand row is set, everything
 // falls back honestly to the default GiinMeet brand; nothing ever
 // renders a broken image or an empty name.
 //
 // The logo is stored as a data URL in the workspace_brand.logo_url
-// column — the same base64 string Settings already produces from the
-// file picker — so no Storage bucket is needed and no bucket has to be
+// column, the same base64 string Settings already produces from the
+// file picker, so no Storage bucket is needed and no bucket has to be
 // created for this feature. (The existing chat-files bucket is NOT
 // reused: it is chat-scoped and its policies do not fit a public brand
 // asset.)
 //
 // Writes are superadmin-only, enforced server-side by RLS on the
-// DB role (profiles.is_superadmin — giinmeet_superadmin.sql replaced
+// DB role (profiles.is_superadmin, giinmeet_superadmin.sql replaced
 // the old hardcoded-email policy). The client also gates the publish
 // UI to the superadmin; the RLS policy is the real enforcement, the
 // UI gate is display only.
@@ -53,8 +53,8 @@ export interface WorkspaceBrand {
 export const DEFAULT_BRAND_NAME = 'GiinMeet';
 export const DEFAULT_BRAND_SLOGAN = 'Connect, Collaborate, Virtualize';
 export const DEFAULT_BRAND_LOGO = '/logo.png';
-export const DEFAULT_BRAND_ACCENT = '#3B82F6';
-export const DEFAULT_BRAND_ACCENT_HOVER = '#2563EB';
+export const DEFAULT_BRAND_ACCENT = '#FABD02';
+export const DEFAULT_BRAND_ACCENT_HOVER = '#e5ad02';
 
 /** Minimal shape of the Supabase client this module needs. */
 export type BrandDbClient = {
@@ -62,7 +62,7 @@ export type BrandDbClient = {
 };
 
 export const BRAND_NOT_SET_UP_MESSAGE =
-  'Shared branding is not set up yet — run giinmeet_phase3_brand.sql in the Supabase SQL Editor first.';
+  'Shared branding is not set up yet, run giinmeet_phase3_brand.sql in the Supabase SQL Editor first.';
 
 // ---- Local readers -----------------------------------------------------
 // Single source of truth for components that cannot take brand props
@@ -99,7 +99,7 @@ export function getLocalLogoUrl(): string {
 
 // ---- Server reads/writes ----------------------------------------------
 // Probe once per session whether the workspace_brand table exists. A
-// missing table errors the select, which is the signal — never a crash.
+// missing table errors the select, which is the signal, never a crash.
 // Same probe pattern as the teams / link-expiry / reminder probes.
 let brandSupportedCache: boolean | null = null;
 export async function probeBrandSupport(client: BrandDbClient): Promise<boolean> {
@@ -215,7 +215,7 @@ export function applySharedBrand(brand: WorkspaceBrand): void {
 
 // Load the shared brand once (app start, signed in or not) and apply
 // it. Returns the brand, or null when the table is missing / no brand
-// is set — in both cases the caller keeps the default brand.
+// is set, in both cases the caller keeps the default brand.
 export async function loadAndApplySharedBrand(client: BrandDbClient): Promise<WorkspaceBrand | null> {
   if (!(await probeBrandSupport(client))) return null;
   const brand = await loadWorkspaceBrand(client);

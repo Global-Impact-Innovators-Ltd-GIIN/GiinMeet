@@ -270,7 +270,11 @@ function App() {
 
   const handlePinSignOut = async () => {
     try { sessionStorage.removeItem('giinmeet_pin_verified'); } catch { /* ignore */ }
-    try { await supabase.auth.signOut(); } catch (err) { console.warn('Signout issue:', err); }
+    // Sign out locally first and reload at once. The server sign-out
+    // runs in the background and is never awaited: awaiting it left the
+    // user stuck signed in whenever the network was slow, so the local
+    // sign-out below never ran.
+    supabase.auth.signOut().catch((err) => console.warn('Signout issue:', err));
     localStorage.clear();
     window.location.reload();
   };
@@ -1586,35 +1590,49 @@ function App() {
   }, []);
 
   // Effect to apply custom accent colors, glassmorphism, fonts, border-radii & UI styles dynamically
+  // Signed in only. While signed out the splash, hub and sign-in stay
+  // fixed GiinMeet navy and gold: a saved accent or a saved UI style
+  // (for example neumorphism) must never restyle the front door or the
+  // sign-in page, so while there is no user the data-ui-style attribute
+  // and every inline variable the appliers set are removed and the
+  // stylesheet defaults apply. This effect re-runs when the session
+  // resolves (its deps are [user, isDarkMode]), so signing in applies
+  // the saved theme and signing out drops it again.
   useEffect(() => {
-    // 1. Accent color, the shared applier sets the primary AND accent
-    // variable families, so the saved colour re-themes the whole platform
-    // (buttons, links, highlights, active states), not just a few spots.
-    const savedAccent = localStorage.getItem('giin_accent_color');
-    const savedHover = localStorage.getItem('giin_accent_hover');
-    if (savedAccent && savedHover) {
-      applyAccentColor(savedAccent, savedHover);
-    } else {
-      document.documentElement.style.removeProperty('--color-primary');
-      document.documentElement.style.removeProperty('--color-primary-hover');
-      document.documentElement.style.removeProperty('--color-primary-rgb');
-      document.documentElement.style.removeProperty('--color-accent');
-      document.documentElement.style.removeProperty('--color-accent-rgb');
-      document.documentElement.style.removeProperty('--color-accent-hover');
-      document.documentElement.style.removeProperty('--color-on-accent');
-      // No saved accent: drop the derived sidebar shades too, so the
-      // per-theme --bg-sidebar values in the stylesheet apply again.
-      document.documentElement.style.removeProperty('--bg-sidebar');
-      document.documentElement.style.removeProperty('--sidebar-deep');
-      document.documentElement.style.removeProperty('--sidebar-deeper');
-    }
+    if (user) {
+      // 1. Accent color, the shared applier sets the primary AND accent
+      // variable families, so the saved colour marks the active tab, the
+      // hovered tab and the buttons. The sidebar itself stays navy.
+      const savedAccent = localStorage.getItem('giin_accent_color');
+      const savedHover = localStorage.getItem('giin_accent_hover');
+      if (savedAccent && savedHover) {
+        applyAccentColor(savedAccent, savedHover);
+      } else {
+        document.documentElement.style.removeProperty('--color-primary');
+        document.documentElement.style.removeProperty('--color-primary-hover');
+        document.documentElement.style.removeProperty('--color-primary-rgb');
+        document.documentElement.style.removeProperty('--color-on-primary');
+        document.documentElement.style.removeProperty('--color-accent');
+        document.documentElement.style.removeProperty('--color-accent-rgb');
+        document.documentElement.style.removeProperty('--color-accent-hover');
+        document.documentElement.style.removeProperty('--color-on-accent');
+        document.documentElement.style.removeProperty('--bg-sidebar');
+        document.documentElement.style.removeProperty('--sidebar-deep');
+        document.documentElement.style.removeProperty('--sidebar-deeper');
+      }
 
-    // 2. UI Style, the shared applier re-applies the SAVED glass level
-    // AFTER clearing inline glass vars. (The old effect applied the glass
-    // level BEFORE this call, which removed the vars and clobbered the
-    // saved blur on every reload.)
-    const savedUiStyle = localStorage.getItem('giin_ui_style') || 'glassmorphism';
-    applyUiStyle(savedUiStyle, isDarkMode);
+      // 2. UI Style, the shared applier re-applies the SAVED glass level
+      // AFTER clearing inline glass vars. (The old effect applied the glass
+      // level BEFORE this call, which removed the vars and clobbered the
+      // saved blur on every reload.)
+      const savedUiStyle = localStorage.getItem('giin_ui_style') || 'glassmorphism';
+      applyUiStyle(savedUiStyle, isDarkMode);
+    } else {
+      document.documentElement.removeAttribute('data-ui-style');
+      for (const prop of ['--color-primary', '--color-primary-hover', '--color-primary-rgb', '--color-on-primary', '--color-accent', '--color-accent-rgb', '--color-accent-hover', '--color-on-accent', '--bg-sidebar', '--sidebar-deep', '--sidebar-deeper', '--bg-app', '--bg-card', '--border-color', '--radius-md', '--radius-lg', '--glass-bg', '--glass-border', '--glass-blur', '--shadow-premium', '--shadow-sm', '--shadow-md', '--shadow-inset']) {
+        document.documentElement.style.removeProperty(prop);
+      }
+    }
 
     // 3. Typography / Font Families
     const savedFontHeading = localStorage.getItem('giin_font_heading') || 'Outfit';
@@ -2946,13 +2964,12 @@ function App() {
       {currentView !== 'meeting' && (layoutStyle === 'left-docked' || isMobileNavOpen) && (
         <aside className={`sidebar-desktop app-sidebar${isMobileNavOpen ? ' sidebar-mobile-open' : ''}`} style={{
         width: isSidebarCollapsed ? '72px' : '260px',
-        /* Fix 9, the sidebar itself follows the selected accent: a deep
-           gradient of the derived shades (theme.ts deriveSidebarShades,
-           applied by applyAccentColor). The old
+        /* The sidebar stays GiinMeet navy: a deep navy gradient from the
+           stylesheet --bg-sidebar. Only the active and hovered tab take
+           the selected accent colour, never the whole sidebar. The old
            backgroundColor: 'var(--bg-sidebar)' painted flat navy and
-           silently overrode the .app-sidebar class gradient. The var()
-           fallbacks keep the old navy when no accent is saved. (Themes
-           that force their own sidebar background with !important ,
+           silently overrode the .app-sidebar class gradient. (Themes
+           that force their own sidebar background with !important,
            minimalism white, maximalism violet, still win, by design.) */
         background: 'linear-gradient(180deg, var(--sidebar-deep, var(--bg-sidebar)), var(--sidebar-deeper, var(--bg-sidebar)))',
         display: 'flex',
@@ -4061,7 +4078,7 @@ function App() {
                 </Tooltip>
 
                 {showNotifDropdown && (
-                  <div className="glass-panel notif-dropdown" style={{
+                  <div className="notif-dropdown" style={{
                     position: 'absolute',
                     top: '40px',
                     right: 0,
@@ -4154,7 +4171,7 @@ function App() {
                 </div>
 
                 {showProfileDropdown && (
-                  <div className="glass-panel" style={{
+                  <div style={{
                     position: 'absolute',
                     top: '45px',
                     right: 0,
@@ -4215,13 +4232,16 @@ function App() {
                     </button>
                     <hr style={{ border: 'none', borderBottom: '1px solid var(--border-color)', margin: '0.25rem 0' }} />
                     <button 
-                      onClick={async () => {
-                        try {
-                          await supabase.auth.signOut();
-                        } catch (err) {
-                          console.warn('Signout issue:', err);
-                        }
+                      onClick={() => {
+                        setShowProfileDropdown(false);
                         try { sessionStorage.removeItem('giinmeet_pin_verified'); } catch { /* ignore */ }
+                        // Sign out locally first and reload at once, so the
+                        // splash shows again straight away. The server
+                        // sign-out runs in the background and is never
+                        // awaited: awaiting it left the user stuck signed
+                        // in whenever the network was slow, so the local
+                        // sign-out below never ran.
+                        supabase.auth.signOut().catch((err) => console.warn('Signout issue:', err));
                         localStorage.clear();
                         window.location.reload();
                       }}
