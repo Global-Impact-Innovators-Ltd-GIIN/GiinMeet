@@ -956,7 +956,7 @@ export const Settings: React.FC<SettingsProps> = ({
               </div>
               </SectionCard>
 
-              <SectionCard icon={Smartphone} title={t('set.contact_details')} subtitle="Where we reach you — shown in full, never clipped.">
+              <SectionCard icon={Smartphone} title={t('set.contact_details')} subtitle="Where we reach you, shown in full, never clipped.">
               <div>
                 <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: '0.35rem' }}>{t('set.email_address')}</label>
                 <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="premium-input" required />
@@ -1074,7 +1074,7 @@ export const Settings: React.FC<SettingsProps> = ({
                   </div>
                 ) : (
                   <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', lineHeight: 1.5, margin: 0 }}>
-                    No shared brand is set — everyone currently sees the default GiinMeet brand. {isSuperadmin ? 'Edit the brand below, then publish it to share it with everyone.' : 'Only the workspace admin can publish one.'}
+                    No shared brand is set, so everyone sees the default GiinMeet brand. {isSuperadmin ? 'Edit the brand below, then publish it to share it with everyone.' : 'Only the workspace admin can publish one.'}
                   </p>
                 )}
                 {isSuperadmin && !brandNotSetUp && brandSetupKnown && (

@@ -1,10 +1,11 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, type ReactNode } from 'react';
 import { 
   Home, MessageSquare, Users, Settings as SettingsIcon, HelpCircle, 
   CreditCard, Bell, LogOut, Sun, Moon, CheckCircle2, ChevronDown, User, Shield, Wallet, Banknote,
   Phone, PhoneOff, ChevronLeft, ChevronRight, Library, BookOpen, CalendarDays, Menu, X, Briefcase, GraduationCap, Megaphone, CircleDot, Volume2, Sparkles
 } from 'lucide-react';
 import { Dashboard } from './components/Dashboard';
+import { Tooltip } from './components/Tooltip';
 import { Teams } from './components/Teams';
 import { Channels } from './components/Channels';
 import { Communities } from './components/Communities';
@@ -232,6 +233,116 @@ function App() {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
     return localStorage.getItem('giin_sidebar_collapsed') === 'true';
   });
+
+  // Side panel nesting: related entries sit under a collapsible group
+  // header (Messages, Learn, Work, Money, Manage). Dashboard stays a
+  // top-level entry, one tap away. A group opens when its header is
+  // tapped, and the group holding the current view opens itself, so the
+  // active entry is never hidden inside a closed group. Open and closed
+  // state lives in sessionStorage, so it lasts for the session and
+  // starts fresh on the next sign-in. When the sidebar is collapsed to
+  // icons, the groups stay out of the way and every entry shows as an
+  // icon, one tap away.
+  const NAV_GROUP_VIEWS: Record<string, string[]> = {
+    messages: ['chats', 'calls', 'channels', 'communities', 'status', 'voicerooms', 'contacts'],
+    learn: ['library', 'lessons', 'highlights', 'tests'],
+    work: ['teams', 'interviews', 'schedule'],
+    money: ['wallet', 'payouts'],
+    manage: ['settings', 'help'],
+  };
+  const NAV_GROUP_IDS = ['messages', 'learn', 'work', 'money', 'manage'];
+  const [openNavGroups, setOpenNavGroups] = useState<Record<string, boolean>>(() => {
+    try {
+      const raw = sessionStorage.getItem('giin_nav_groups_open');
+      if (raw) {
+        const parsed = JSON.parse(raw) as Record<string, boolean>;
+        return { messages: true, learn: true, work: true, money: true, manage: true, ...parsed };
+      }
+    } catch (e) {
+      // A bad stored value falls back to all groups open.
+    }
+    return { messages: true, learn: true, work: true, money: true, manage: true };
+  });
+  const toggleNavGroup = (groupId: string) => {
+    setOpenNavGroups((prev) => {
+      const next = { ...prev, [groupId]: !(prev[groupId] ?? true) };
+      try {
+        sessionStorage.setItem('giin_nav_groups_open', JSON.stringify(next));
+      } catch (e) {
+        // Storage is best effort, the in-memory choice still applies.
+      }
+      return next;
+    });
+  };
+  useEffect(() => {
+    // The group holding the current view opens itself, so the active
+    // entry is always visible, even after a manual collapse.
+    const groupId = NAV_GROUP_IDS.find((id) => (NAV_GROUP_VIEWS[id] || []).includes(currentView));
+    if (!groupId) return;
+    setOpenNavGroups((prev) => {
+      if (prev[groupId] !== false) return prev;
+      const next = { ...prev, [groupId]: true };
+      try {
+        sessionStorage.setItem('giin_nav_groups_open', JSON.stringify(next));
+      } catch (e) {
+        // Storage is best effort, the in-memory choice still applies.
+      }
+      return next;
+    });
+  }, [currentView]);
+
+  // One group header row: label, icon and a chevron that points down
+  // when the group is open and right when it is closed. Tapping it
+  // only toggles the group; the stopPropagation keeps the mobile
+  // drawer open, because the nav closes the drawer on any tap.
+  const renderNavGroupHeader = (groupId: string, labelKey: string, icon: ReactNode) => {
+    const isOpen = openNavGroups[groupId] !== false;
+    const hasActiveChild = (NAV_GROUP_VIEWS[groupId] || []).includes(currentView);
+    return (
+      <Tooltip label={t(labelKey)} tapMode="activate" style={{ display: 'block', width: '100%' }}>
+      <button
+        type="button"
+        aria-expanded={isOpen}
+        onClick={(e) => {
+          e.stopPropagation();
+          toggleNavGroup(groupId);
+        }}
+        className="sidebar-btn"
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '0.75rem',
+          padding: '0.75rem 1rem',
+          borderRadius: 'var(--radius-md)',
+          border: 'none',
+          cursor: 'pointer',
+          textAlign: 'left',
+          fontWeight: hasActiveChild ? 700 : 600,
+          fontSize: '0.8rem',
+          letterSpacing: '0.04em',
+          textTransform: 'uppercase',
+          width: '100%',
+          transition: 'all var(--transition-fast)',
+        }}
+        aria-label={t(labelKey)}
+      >
+        <span style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+          {icon}
+          <span>{t(labelKey)}</span>
+        </span>
+        <ChevronDown
+          size={14}
+          style={{
+            flexShrink: 0,
+            transition: 'transform var(--transition-fast)',
+            transform: isOpen ? 'rotate(0deg)' : 'rotate(-90deg)',
+          }}
+        />
+      </button>
+      </Tooltip>
+    );
+  };
 
   // Mobile navigation drawer: on a phone the left sidebar is hidden, so
   // a hamburger button in the header opens it as a slide-over drawer.
@@ -2909,6 +3020,7 @@ function App() {
               drawer, so the chosen view opens straight away. */}
           <nav onClick={() => setIsMobileNavOpen(false)} style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
             {/* Dashboard Link */}
+            <Tooltip label={t('nav.dashboard')} tapMode="activate" style={{ display: 'block', width: '100%' }}>
             <button 
               onClick={() => {
                 setTargetContactId(null);
@@ -2930,38 +3042,24 @@ function App() {
                 width: '100%',
                 transition: 'all var(--transition-fast)'
               }}
-              title={t('nav.dashboard')}
+              aria-label={t('nav.dashboard')}
             >
               <Home size={18} />
               {!isSidebarCollapsed && <span>{t('nav.dashboard')}</span>}
             </button>
-
-            {/* Teams Link */}
-            <button
-              onClick={() => setCurrentView('teams')}
-              className={`sidebar-btn ${currentView === 'teams' ? 'active' : ''}`}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: isSidebarCollapsed ? 'center' : 'flex-start',
-                gap: isSidebarCollapsed ? '0' : '0.75rem',
-                padding: isSidebarCollapsed ? '0.75rem 0' : '0.75rem 1rem',
-                borderRadius: 'var(--radius-md)',
-                border: 'none',
-                cursor: 'pointer',
-                textAlign: 'left',
-                fontWeight: currentView === 'teams' ? 600 : 400,
-                fontSize: '0.95rem',
-                width: '100%',
-                transition: 'all var(--transition-fast)'
-              }}
-              title={t('app.team_workspaces')}
-            >
-              <Users size={18} />
-              {!isSidebarCollapsed && <span>{t('nav.teams')}</span>}
-            </button>
-
+            </Tooltip>
+            {/* Messages group: every way to reach a person, under one header. */}
+            {!isSidebarCollapsed && renderNavGroupHeader('messages', 'nav.group.messages', <MessageSquare size={16} />)}
+            <div style={{
+              display: (isSidebarCollapsed || openNavGroups.messages !== false) ? 'flex' : 'none',
+              flexDirection: 'column',
+              gap: '0.5rem',
+              paddingLeft: isSidebarCollapsed ? '0' : '0.75rem',
+              marginLeft: isSidebarCollapsed ? '0' : '0.5rem',
+              borderLeft: isSidebarCollapsed ? 'none' : '1px solid rgba(255,255,255,0.10)',
+            }}>
             {/* Chats Link */}
+            <Tooltip label={t('nav.chats')} tapMode="activate" style={{ display: 'block', width: '100%' }}>
             <button 
               onClick={() => setCurrentView('chats')}
               className={`sidebar-btn ${currentView === 'chats' ? 'active' : ''}`}
@@ -2979,7 +3077,7 @@ function App() {
                 width: '100%',
                 transition: 'all var(--transition-fast)'
               }}
-              title={t('nav.chats')}
+              aria-label={t('nav.chats')}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: isSidebarCollapsed ? '0' : '0.75rem', position: 'relative' }}>
                 <MessageSquare size={18} />
@@ -3017,8 +3115,9 @@ function App() {
                 </span>
               )}
             </button>
-
+            </Tooltip>
             {/* Calls Link */}
+            <Tooltip label={t('nav.calls')} tapMode="activate" style={{ display: 'block', width: '100%' }}>
             <button 
               onClick={() => setCurrentView('calls')}
               className={`sidebar-btn ${currentView === 'calls' ? 'active' : ''}`}
@@ -3036,15 +3135,16 @@ function App() {
                 width: '100%',
                 transition: 'all var(--transition-fast)'
               }}
-              title={t('nav.calls')}
+              aria-label={t('nav.calls')}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: isSidebarCollapsed ? '0' : '0.75rem', position: 'relative' }}>
                 <Phone size={18} />
                 {!isSidebarCollapsed && <span>{t('nav.calls')}</span>}
               </div>
             </button>
-
+            </Tooltip>
             {/* Wave C: Channels, Communities, Status, Voice rooms. */}
+            <Tooltip label={t('nav.channels')} tapMode="activate" style={{ display: 'block', width: '100%' }}>
             <button
               onClick={() => setCurrentView('channels')}
               className={`sidebar-btn ${currentView === 'channels' ? 'active' : ''}`}
@@ -3063,12 +3163,13 @@ function App() {
                 width: '100%',
                 transition: 'all var(--transition-fast)'
               }}
-              title={t('nav.channels')}
+              aria-label={t('nav.channels')}
             >
               <Megaphone size={18} />
               {!isSidebarCollapsed && <span>{t('nav.channels')}</span>}
             </button>
-
+            </Tooltip>
+            <Tooltip label={t('nav.communities')} tapMode="activate" style={{ display: 'block', width: '100%' }}>
             <button
               onClick={() => setCurrentView('communities')}
               className={`sidebar-btn ${currentView === 'communities' ? 'active' : ''}`}
@@ -3087,12 +3188,13 @@ function App() {
                 width: '100%',
                 transition: 'all var(--transition-fast)'
               }}
-              title={t('nav.communities')}
+              aria-label={t('nav.communities')}
             >
               <Users size={18} />
               {!isSidebarCollapsed && <span>{t('nav.communities')}</span>}
             </button>
-
+            </Tooltip>
+            <Tooltip label={t('nav.status')} tapMode="activate" style={{ display: 'block', width: '100%' }}>
             <button
               onClick={() => setCurrentView('status')}
               className={`sidebar-btn ${currentView === 'status' ? 'active' : ''}`}
@@ -3111,12 +3213,13 @@ function App() {
                 width: '100%',
                 transition: 'all var(--transition-fast)'
               }}
-              title={t('nav.status')}
+              aria-label={t('nav.status')}
             >
               <CircleDot size={18} />
               {!isSidebarCollapsed && <span>{t('nav.status')}</span>}
             </button>
-
+            </Tooltip>
+            <Tooltip label={t('nav.voicerooms')} tapMode="activate" style={{ display: 'block', width: '100%' }}>
             <button
               onClick={() => setCurrentView('voicerooms')}
               className={`sidebar-btn ${currentView === 'voicerooms' ? 'active' : ''}`}
@@ -3135,13 +3238,14 @@ function App() {
                 width: '100%',
                 transition: 'all var(--transition-fast)'
               }}
-              title={t('nav.voicerooms')}
+              aria-label={t('nav.voicerooms')}
             >
               <Volume2 size={18} />
               {!isSidebarCollapsed && <span>{t('nav.voicerooms')}</span>}
             </button>
-
+            </Tooltip>
             {/* Contacts Link */}
+            <Tooltip label={t('nav.contacts')} tapMode="activate" style={{ display: 'block', width: '100%' }}>
             <button 
               onClick={() => setCurrentView('contacts')}
               className={`sidebar-btn ${currentView === 'contacts' ? 'active' : ''}`}
@@ -3160,13 +3264,25 @@ function App() {
                 width: '100%',
                 transition: 'all var(--transition-fast)'
               }}
-              title={t('nav.contacts')}
+              aria-label={t('nav.contacts')}
             >
               <Users size={18} />
               {!isSidebarCollapsed && <span>{t('nav.contacts')}</span>}
             </button>
-
+            </Tooltip>
+            </div>
+            {/* Learn group: everything a meeting or lesson produces, to revisit and study. */}
+            {!isSidebarCollapsed && renderNavGroupHeader('learn', 'nav.group.learn', <BookOpen size={16} />)}
+            <div style={{
+              display: (isSidebarCollapsed || openNavGroups.learn !== false) ? 'flex' : 'none',
+              flexDirection: 'column',
+              gap: '0.5rem',
+              paddingLeft: isSidebarCollapsed ? '0' : '0.75rem',
+              marginLeft: isSidebarCollapsed ? '0' : '0.5rem',
+              borderLeft: isSidebarCollapsed ? 'none' : '1px solid rgba(255,255,255,0.10)',
+            }}>
             {/* Phase C2a (9): Library, the side-panel home for everything a meeting produces. */}
+            <Tooltip label={t('nav.library')} tapMode="activate" style={{ display: 'block', width: '100%' }}>
             <button
               onClick={() => setCurrentView('library')}
               className={`sidebar-btn ${currentView === 'library' ? 'active' : ''}`}
@@ -3185,13 +3301,14 @@ function App() {
                 width: '100%',
                 transition: 'all var(--transition-fast)'
               }}
-              title={t('nav.library')}
+              aria-label={t('nav.library')}
             >
               <Library size={18} />
               {!isSidebarCollapsed && <span>{t('nav.library')}</span>}
             </button>
-
+            </Tooltip>
             {/* Parity Wave D (New 32): Lesson library, next to Library. */}
+            <Tooltip label={t('nav.lessons')} tapMode="activate" style={{ display: 'block', width: '100%' }}>
             <button
               onClick={() => setCurrentView('lessons')}
               className={`sidebar-btn ${currentView === 'lessons' ? 'active' : ''}`}
@@ -3210,13 +3327,14 @@ function App() {
                 width: '100%',
                 transition: 'all var(--transition-fast)'
               }}
-              title={t('nav.lessons')}
+              aria-label={t('nav.lessons')}
             >
               <BookOpen size={18} />
               {!isSidebarCollapsed && <span>{t('nav.lessons')}</span>}
             </button>
-
+            </Tooltip>
             {/* Parity Wave G (New 9): Highlights, best moments marked in a meeting. */}
+            <Tooltip label={t('nav.highlights')} tapMode="activate" style={{ display: 'block', width: '100%' }}>
             <button
               onClick={() => setCurrentView('highlights')}
               className={`sidebar-btn ${currentView === 'highlights' ? 'active' : ''}`}
@@ -3235,66 +3353,15 @@ function App() {
                 width: '100%',
                 transition: 'all var(--transition-fast)'
               }}
-              title={t('nav.highlights')}
+              aria-label={t('nav.highlights')}
             >
               <Sparkles size={18} />
               {!isSidebarCollapsed && <span>{t('nav.highlights')}</span>}
             </button>
-
-            {/* Phase C2a (10): Schedule, all meetings past and coming in one view. */}
-            <button
-              onClick={() => setCurrentView('schedule')}
-              className={`sidebar-btn ${currentView === 'schedule' ? 'active' : ''}`}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: isSidebarCollapsed ? 'center' : 'flex-start',
-                gap: isSidebarCollapsed ? '0' : '0.75rem',
-                padding: isSidebarCollapsed ? '0.75rem 0' : '0.75rem 1rem',
-                borderRadius: 'var(--radius-md)',
-                border: 'none',
-                cursor: 'pointer',
-                textAlign: 'left',
-                fontWeight: currentView === 'schedule' ? 600 : 400,
-                fontSize: '0.95rem',
-                width: '100%',
-                transition: 'all var(--transition-fast)'
-              }}
-              title={t('nav.schedule')}
-            >
-              <CalendarDays size={18} />
-              {!isSidebarCollapsed && <span>{t('nav.schedule')}</span>}
-            </button>
-
-            {/* Live Interview Mode: Interviews, beside Schedule, so a
-                signed-in host can reach the interviews list from the
-                side panel instead of only from the dashboard card. */}
-            <button
-              onClick={() => setCurrentView('interviews')}
-              className={`sidebar-btn ${currentView === 'interviews' ? 'active' : ''}`}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: isSidebarCollapsed ? 'center' : 'flex-start',
-                gap: isSidebarCollapsed ? '0' : '0.75rem',
-                padding: isSidebarCollapsed ? '0.75rem 0' : '0.75rem 1rem',
-                borderRadius: 'var(--radius-md)',
-                border: 'none',
-                cursor: 'pointer',
-                textAlign: 'left',
-                fontWeight: currentView === 'interviews' ? 600 : 400,
-                fontSize: '0.95rem',
-                width: '100%',
-                transition: 'all var(--transition-fast)'
-              }}
-              title={t('interview.interviews')}
-            >
-              <Briefcase size={18} />
-              {!isSidebarCollapsed && <span>{t('interview.interviews')}</span>}
-            </button>
-
+            </Tooltip>
             {/* Online Tests: side-panel entry, next to Interviews,
                 the same pattern as Library, Schedule and Interviews. */}
+            <Tooltip label={t('nav.tests')} tapMode="activate" style={{ display: 'block', width: '100%' }}>
             <button
               onClick={() => setCurrentView('tests')}
               className={`sidebar-btn ${currentView === 'tests' ? 'active' : ''}`}
@@ -3313,15 +3380,118 @@ function App() {
                 width: '100%',
                 transition: 'all var(--transition-fast)'
               }}
-              title={t('nav.tests')}
+              aria-label={t('nav.tests')}
             >
               <GraduationCap size={18} />
               {!isSidebarCollapsed && <span>{t('nav.tests')}</span>}
             </button>
-
+            </Tooltip>
+            </div>
+            {/* Work group: the teams, interviews and diary that organise the working week. */}
+            {!isSidebarCollapsed && renderNavGroupHeader('work', 'nav.group.work', <Briefcase size={16} />)}
+            <div style={{
+              display: (isSidebarCollapsed || openNavGroups.work !== false) ? 'flex' : 'none',
+              flexDirection: 'column',
+              gap: '0.5rem',
+              paddingLeft: isSidebarCollapsed ? '0' : '0.75rem',
+              marginLeft: isSidebarCollapsed ? '0' : '0.5rem',
+              borderLeft: isSidebarCollapsed ? 'none' : '1px solid rgba(255,255,255,0.10)',
+            }}>
+            {/* Teams Link */}
+            <Tooltip label={t('nav.teams')} tapMode="activate" style={{ display: 'block', width: '100%' }}>
+            <button
+              onClick={() => setCurrentView('teams')}
+              className={`sidebar-btn ${currentView === 'teams' ? 'active' : ''}`}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: isSidebarCollapsed ? 'center' : 'flex-start',
+                gap: isSidebarCollapsed ? '0' : '0.75rem',
+                padding: isSidebarCollapsed ? '0.75rem 0' : '0.75rem 1rem',
+                borderRadius: 'var(--radius-md)',
+                border: 'none',
+                cursor: 'pointer',
+                textAlign: 'left',
+                fontWeight: currentView === 'teams' ? 600 : 400,
+                fontSize: '0.95rem',
+                width: '100%',
+                transition: 'all var(--transition-fast)'
+              }}
+              aria-label={t('nav.teams')}
+            >
+              <Users size={18} />
+              {!isSidebarCollapsed && <span>{t('nav.teams')}</span>}
+            </button>
+            </Tooltip>
+            {/* Live Interview Mode: Interviews, beside Schedule, so a
+                signed-in host can reach the interviews list from the
+                side panel instead of only from the dashboard card. */}
+            <Tooltip label={t('interview.interviews')} tapMode="activate" style={{ display: 'block', width: '100%' }}>
+            <button
+              onClick={() => setCurrentView('interviews')}
+              className={`sidebar-btn ${currentView === 'interviews' ? 'active' : ''}`}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: isSidebarCollapsed ? 'center' : 'flex-start',
+                gap: isSidebarCollapsed ? '0' : '0.75rem',
+                padding: isSidebarCollapsed ? '0.75rem 0' : '0.75rem 1rem',
+                borderRadius: 'var(--radius-md)',
+                border: 'none',
+                cursor: 'pointer',
+                textAlign: 'left',
+                fontWeight: currentView === 'interviews' ? 600 : 400,
+                fontSize: '0.95rem',
+                width: '100%',
+                transition: 'all var(--transition-fast)'
+              }}
+              aria-label={t('interview.interviews')}
+            >
+              <Briefcase size={18} />
+              {!isSidebarCollapsed && <span>{t('interview.interviews')}</span>}
+            </button>
+            </Tooltip>
+            {/* Phase C2a (10): Schedule, all meetings past and coming in one view. */}
+            <Tooltip label={t('nav.schedule')} tapMode="activate" style={{ display: 'block', width: '100%' }}>
+            <button
+              onClick={() => setCurrentView('schedule')}
+              className={`sidebar-btn ${currentView === 'schedule' ? 'active' : ''}`}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: isSidebarCollapsed ? 'center' : 'flex-start',
+                gap: isSidebarCollapsed ? '0' : '0.75rem',
+                padding: isSidebarCollapsed ? '0.75rem 0' : '0.75rem 1rem',
+                borderRadius: 'var(--radius-md)',
+                border: 'none',
+                cursor: 'pointer',
+                textAlign: 'left',
+                fontWeight: currentView === 'schedule' ? 600 : 400,
+                fontSize: '0.95rem',
+                width: '100%',
+                transition: 'all var(--transition-fast)'
+              }}
+              aria-label={t('nav.schedule')}
+            >
+              <CalendarDays size={18} />
+              {!isSidebarCollapsed && <span>{t('nav.schedule')}</span>}
+            </button>
+            </Tooltip>
+            </div>
+            {/* Money group: the wallet and payouts, in one place. */}
+            {!isSidebarCollapsed && renderNavGroupHeader('money', 'nav.group.money', <Wallet size={16} />)}
+            <div style={{
+              display: (isSidebarCollapsed || openNavGroups.money !== false) ? 'flex' : 'none',
+              flexDirection: 'column',
+              gap: '0.5rem',
+              paddingLeft: isSidebarCollapsed ? '0' : '0.75rem',
+              marginLeft: isSidebarCollapsed ? '0' : '0.5rem',
+              borderLeft: isSidebarCollapsed ? 'none' : '1px solid rgba(255,255,255,0.10)',
+            }}>
             {/* Parity Wave E (New 36, 37): Wallet and Payouts, beside
                 Interviews, so a signed-in host can reach them from the
                 side panel instead of only from the dashboard. */}
+            <Tooltip label={t('nav.wallet')} tapMode="activate" style={{ display: 'block', width: '100%' }}>
             <button
               onClick={() => setCurrentView('wallet')}
               className={`sidebar-btn ${currentView === 'wallet' ? 'active' : ''}`}
@@ -3340,12 +3510,13 @@ function App() {
                 width: '100%',
                 transition: 'all var(--transition-fast)'
               }}
-              title={t('nav.wallet')}
+              aria-label={t('nav.wallet')}
             >
               <Wallet size={18} />
               {!isSidebarCollapsed && <span>{t('nav.wallet')}</span>}
             </button>
-
+            </Tooltip>
+            <Tooltip label={t('nav.payouts')} tapMode="activate" style={{ display: 'block', width: '100%' }}>
             <button
               onClick={() => setCurrentView('payouts')}
               className={`sidebar-btn ${currentView === 'payouts' ? 'active' : ''}`}
@@ -3364,13 +3535,51 @@ function App() {
                 width: '100%',
                 transition: 'all var(--transition-fast)'
               }}
-              title={t('nav.payouts')}
+              aria-label={t('nav.payouts')}
             >
               <Banknote size={18} />
               {!isSidebarCollapsed && <span>{t('nav.payouts')}</span>}
             </button>
-
+            </Tooltip>
+            </div>
+            {/* Manage group: settings, help and the superadmin portal. */}
+            {!isSidebarCollapsed && renderNavGroupHeader('manage', 'nav.group.manage', <SettingsIcon size={16} />)}
+            <div style={{
+              display: (isSidebarCollapsed || openNavGroups.manage !== false) ? 'flex' : 'none',
+              flexDirection: 'column',
+              gap: '0.5rem',
+              paddingLeft: isSidebarCollapsed ? '0' : '0.75rem',
+              marginLeft: isSidebarCollapsed ? '0' : '0.5rem',
+              borderLeft: isSidebarCollapsed ? 'none' : '1px solid rgba(255,255,255,0.10)',
+            }}>
+            {/* Settings Link */}
+            <Tooltip label={t('nav.settings')} tapMode="activate" style={{ display: 'block', width: '100%' }}>
+            <button 
+              onClick={() => setCurrentView('settings')}
+              className={`sidebar-btn ${currentView === 'settings' ? 'active' : ''}`}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: isSidebarCollapsed ? 'center' : 'flex-start',
+                gap: isSidebarCollapsed ? '0' : '0.75rem',
+                padding: isSidebarCollapsed ? '0.75rem 0' : '0.75rem 1rem',
+                borderRadius: 'var(--radius-md)',
+                border: 'none',
+                cursor: 'pointer',
+                textAlign: 'left',
+                fontWeight: currentView === 'settings' ? 600 : 400,
+                fontSize: '0.95rem',
+                width: '100%',
+                transition: 'all var(--transition-fast)'
+              }}
+              aria-label={t('nav.settings')}
+            >
+              <SettingsIcon size={18} />
+              {!isSidebarCollapsed && <span>{t('nav.settings')}</span>}
+            </button>
+            </Tooltip>
             {/* Help Center Link */}
+            <Tooltip label={t('nav.help')} tapMode="activate" style={{ display: 'block', width: '100%' }}>
             <button 
               onClick={() => setCurrentView('help')}
               className={`sidebar-btn ${currentView === 'help' ? 'active' : ''}`}
@@ -3389,14 +3598,15 @@ function App() {
                 width: '100%',
                 transition: 'all var(--transition-fast)'
               }}
-              title={t('app.help_support')}
+              aria-label={t('nav.help')}
             >
               <HelpCircle size={18} />
               {!isSidebarCollapsed && <span>{t('nav.help')}</span>}
             </button>
-
+            </Tooltip>
             {/* Superadmin Portal Link */}
             {user?.is_superadmin && (
+              <Tooltip label={t('app.superadmin_portal')} tapMode="activate" style={{ display: 'block', width: '100%' }}>
               <button 
                 onClick={() => { window.location.href = '/superadmin'; }}
                 className="sidebar-btn"
@@ -3417,36 +3627,14 @@ function App() {
                   width: '100%',
                   transition: 'all var(--transition-fast)'
                 }}
+              aria-label={t('app.superadmin_portal')}
               >
                 <Shield size={18} color="rgba(255,255,255,0.6)" />
                 {!isSidebarCollapsed && <span>{t('app.superadmin_portal')}</span>}
               </button>
+              </Tooltip>
             )}
-
-            {/* Settings Link */}
-            <button 
-              onClick={() => setCurrentView('settings')}
-              className={`sidebar-btn ${currentView === 'settings' ? 'active' : ''}`}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: isSidebarCollapsed ? 'center' : 'flex-start',
-                gap: isSidebarCollapsed ? '0' : '0.75rem',
-                padding: isSidebarCollapsed ? '0.75rem 0' : '0.75rem 1rem',
-                borderRadius: 'var(--radius-md)',
-                border: 'none',
-                cursor: 'pointer',
-                textAlign: 'left',
-                fontWeight: currentView === 'settings' ? 600 : 400,
-                fontSize: '0.95rem',
-                width: '100%',
-                transition: 'all var(--transition-fast)'
-              }}
-              title={t('nav.settings')}
-            >
-              <SettingsIcon size={18} />
-              {!isSidebarCollapsed && <span>{t('nav.settings')}</span>}
-            </button>
+            </div>
           </nav>
         </div>
 
@@ -3528,65 +3716,101 @@ function App() {
           <nav className="top-navbar" aria-label={t('app.main_navigation')}>
             <div className="top-navbar-brand">
               <img src={logoUrl} alt={t('app.giinmeet_logo_2')} />
-              <span>{brandName}</span>
+              <span className="hide-mobile-text">{brandName}</span>
             </div>
             <div className="top-navbar-links">
-              <button onClick={() => setCurrentView('dashboard')} className={`top-navbar-btn ${currentView === 'dashboard' ? 'active' : ''}`}>
-                <Home size={16} /> {t('nav.dashboard')}
+              <Tooltip label={t('nav.dashboard')} tapMode="activate">
+              <button onClick={() => setCurrentView('dashboard')} className={`top-navbar-btn ${currentView === 'dashboard' ? 'active' : ''}`} aria-label={t('nav.dashboard')}>
+                <Home size={16} /> <span className="hide-mobile-text">{t('nav.dashboard')}</span>
               </button>
-              <button onClick={() => setCurrentView('teams')} className={`top-navbar-btn ${currentView === 'teams' ? 'active' : ''}`}>
-                <Users size={16} /> {t('nav.teams')}
+              </Tooltip>
+              <Tooltip label={t('nav.teams')} tapMode="activate">
+              <button onClick={() => setCurrentView('teams')} className={`top-navbar-btn ${currentView === 'teams' ? 'active' : ''}`} aria-label={t('nav.teams')}>
+                <Users size={16} /> <span className="hide-mobile-text">{t('nav.teams')}</span>
               </button>
-              <button onClick={() => setCurrentView('chats')} className={`top-navbar-btn ${currentView === 'chats' ? 'active' : ''}`}>
-                <MessageSquare size={16} /> {t('nav.chats')}
+              </Tooltip>
+              <Tooltip label={t('nav.chats')} tapMode="activate">
+              <button onClick={() => setCurrentView('chats')} className={`top-navbar-btn ${currentView === 'chats' ? 'active' : ''}`} aria-label={t('nav.chats')}>
+                <MessageSquare size={16} /> <span className="hide-mobile-text">{t('nav.chats')}</span>
               </button>
-              <button onClick={() => setCurrentView('calls')} className={`top-navbar-btn ${currentView === 'calls' ? 'active' : ''}`}>
-                <Phone size={16} /> {t('nav.calls')}
+              </Tooltip>
+              <Tooltip label={t('nav.calls')} tapMode="activate">
+              <button onClick={() => setCurrentView('calls')} className={`top-navbar-btn ${currentView === 'calls' ? 'active' : ''}`} aria-label={t('nav.calls')}>
+                <Phone size={16} /> <span className="hide-mobile-text">{t('nav.calls')}</span>
               </button>
-              <button onClick={() => setCurrentView('channels')} className={`top-navbar-btn ${currentView === 'channels' ? 'active' : ''}`}>
-                <Megaphone size={16} /> {t('nav.channels')}
+              </Tooltip>
+              <Tooltip label={t('nav.channels')} tapMode="activate">
+              <button onClick={() => setCurrentView('channels')} className={`top-navbar-btn ${currentView === 'channels' ? 'active' : ''}`} aria-label={t('nav.channels')}>
+                <Megaphone size={16} /> <span className="hide-mobile-text">{t('nav.channels')}</span>
               </button>
-              <button onClick={() => setCurrentView('communities')} className={`top-navbar-btn ${currentView === 'communities' ? 'active' : ''}`}>
-                <Users size={16} /> {t('nav.communities')}
+              </Tooltip>
+              <Tooltip label={t('nav.communities')} tapMode="activate">
+              <button onClick={() => setCurrentView('communities')} className={`top-navbar-btn ${currentView === 'communities' ? 'active' : ''}`} aria-label={t('nav.communities')}>
+                <Users size={16} /> <span className="hide-mobile-text">{t('nav.communities')}</span>
               </button>
-              <button onClick={() => setCurrentView('status')} className={`top-navbar-btn ${currentView === 'status' ? 'active' : ''}`}>
-                <CircleDot size={16} /> {t('nav.status')}
+              </Tooltip>
+              <Tooltip label={t('nav.status')} tapMode="activate">
+              <button onClick={() => setCurrentView('status')} className={`top-navbar-btn ${currentView === 'status' ? 'active' : ''}`} aria-label={t('nav.status')}>
+                <CircleDot size={16} /> <span className="hide-mobile-text">{t('nav.status')}</span>
               </button>
-              <button onClick={() => setCurrentView('voicerooms')} className={`top-navbar-btn ${currentView === 'voicerooms' ? 'active' : ''}`}>
-                <Volume2 size={16} /> {t('nav.voicerooms')}
+              </Tooltip>
+              <Tooltip label={t('nav.voicerooms')} tapMode="activate">
+              <button onClick={() => setCurrentView('voicerooms')} className={`top-navbar-btn ${currentView === 'voicerooms' ? 'active' : ''}`} aria-label={t('nav.voicerooms')}>
+                <Volume2 size={16} /> <span className="hide-mobile-text">{t('nav.voicerooms')}</span>
               </button>
-              <button onClick={() => setCurrentView('contacts')} className={`top-navbar-btn ${currentView === 'contacts' ? 'active' : ''}`}>
-                <Users size={16} /> {t('nav.contacts')}
+              </Tooltip>
+              <Tooltip label={t('nav.contacts')} tapMode="activate">
+              <button onClick={() => setCurrentView('contacts')} className={`top-navbar-btn ${currentView === 'contacts' ? 'active' : ''}`} aria-label={t('nav.contacts')}>
+                <Users size={16} /> <span className="hide-mobile-text">{t('nav.contacts')}</span>
               </button>
-              <button onClick={() => setCurrentView('library')} className={`top-navbar-btn ${currentView === 'library' ? 'active' : ''}`}>
-                <Library size={16} /> {t('nav.library')}
+              </Tooltip>
+              <Tooltip label={t('nav.library')} tapMode="activate">
+              <button onClick={() => setCurrentView('library')} className={`top-navbar-btn ${currentView === 'library' ? 'active' : ''}`} aria-label={t('nav.library')}>
+                <Library size={16} /> <span className="hide-mobile-text">{t('nav.library')}</span>
               </button>
-              <button onClick={() => setCurrentView('lessons')} className={`top-navbar-btn ${currentView === 'lessons' ? 'active' : ''}`}>
-                <BookOpen size={16} /> {t('nav.lessons')}
+              </Tooltip>
+              <Tooltip label={t('nav.lessons')} tapMode="activate">
+              <button onClick={() => setCurrentView('lessons')} className={`top-navbar-btn ${currentView === 'lessons' ? 'active' : ''}`} aria-label={t('nav.lessons')}>
+                <BookOpen size={16} /> <span className="hide-mobile-text">{t('nav.lessons')}</span>
               </button>
-              <button onClick={() => setCurrentView('highlights')} className={`top-navbar-btn ${currentView === 'highlights' ? 'active' : ''}`}>
-                <Sparkles size={16} /> {t('nav.highlights')}
+              </Tooltip>
+              <Tooltip label={t('nav.highlights')} tapMode="activate">
+              <button onClick={() => setCurrentView('highlights')} className={`top-navbar-btn ${currentView === 'highlights' ? 'active' : ''}`} aria-label={t('nav.highlights')}>
+                <Sparkles size={16} /> <span className="hide-mobile-text">{t('nav.highlights')}</span>
               </button>
-              <button onClick={() => setCurrentView('schedule')} className={`top-navbar-btn ${currentView === 'schedule' ? 'active' : ''}`}>
-                <CalendarDays size={16} /> {t('nav.schedule')}
+              </Tooltip>
+              <Tooltip label={t('nav.schedule')} tapMode="activate">
+              <button onClick={() => setCurrentView('schedule')} className={`top-navbar-btn ${currentView === 'schedule' ? 'active' : ''}`} aria-label={t('nav.schedule')}>
+                <CalendarDays size={16} /> <span className="hide-mobile-text">{t('nav.schedule')}</span>
               </button>
-              <button onClick={() => setCurrentView('interviews')} className={`top-navbar-btn ${currentView === 'interviews' ? 'active' : ''}`}>
-                <Briefcase size={16} /> {t('interview.interviews')}
+              </Tooltip>
+              <Tooltip label={t('interview.interviews')} tapMode="activate">
+              <button onClick={() => setCurrentView('interviews')} className={`top-navbar-btn ${currentView === 'interviews' ? 'active' : ''}`} aria-label={t('interview.interviews')}>
+                <Briefcase size={16} /> <span className="hide-mobile-text">{t('interview.interviews')}</span>
               </button>
-              <button onClick={() => setCurrentView('tests')} className={`top-navbar-btn ${currentView === 'tests' ? 'active' : ''}`}>
-                <GraduationCap size={16} /> {t('nav.tests')}
+              </Tooltip>
+              <Tooltip label={t('nav.tests')} tapMode="activate">
+              <button onClick={() => setCurrentView('tests')} className={`top-navbar-btn ${currentView === 'tests' ? 'active' : ''}`} aria-label={t('nav.tests')}>
+                <GraduationCap size={16} /> <span className="hide-mobile-text">{t('nav.tests')}</span>
               </button>
-              <button onClick={() => setCurrentView('help')} className={`top-navbar-btn ${currentView === 'help' ? 'active' : ''}`}>
-                <HelpCircle size={16} /> {t('nav.help')}
+              </Tooltip>
+              <Tooltip label={t('nav.help')} tapMode="activate">
+              <button onClick={() => setCurrentView('help')} className={`top-navbar-btn ${currentView === 'help' ? 'active' : ''}`} aria-label={t('nav.help')}>
+                <HelpCircle size={16} /> <span className="hide-mobile-text">{t('nav.help')}</span>
               </button>
+              </Tooltip>
               {user?.is_superadmin && (
-                <button onClick={() => { window.location.href = '/superadmin'; }} className="top-navbar-btn">
-                  <Shield size={16} /> {t('app.superadmin_portal')}
+                <Tooltip label={t('app.superadmin_portal')} tapMode="activate">
+                <button onClick={() => { window.location.href = '/superadmin'; }} className="top-navbar-btn" aria-label={t('app.superadmin_portal')}>
+                  <Shield size={16} /> <span className="hide-mobile-text">{t('app.superadmin_portal')}</span>
                 </button>
+                </Tooltip>
               )}
-              <button onClick={() => setCurrentView('settings')} className={`top-navbar-btn ${currentView === 'settings' ? 'active' : ''}`}>
-                <SettingsIcon size={16} /> {t('nav.settings')}
+              <Tooltip label={t('nav.settings')} tapMode="activate">
+              <button onClick={() => setCurrentView('settings')} className={`top-navbar-btn ${currentView === 'settings' ? 'active' : ''}`} aria-label={t('nav.settings')}>
+                <SettingsIcon size={16} /> <span className="hide-mobile-text">{t('nav.settings')}</span>
               </button>
+              </Tooltip>
             </div>
           </nav>
         )}
@@ -3604,10 +3828,11 @@ function App() {
             flexShrink: 0,
             zIndex: 40
           }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', minWidth: 0, flex: '1 1 auto' }}>
               {/* Mobile menu button: opens the side panel as a drawer.
                   Hidden on desktop, shown on a phone. It also expands
                   the sidebar, so the drawer shows full labels. */}
+              <Tooltip label={t('app.open_menu')} tapMode="activate">
               <button
                 type="button"
                 className="mobile-menu-btn"
@@ -3617,7 +3842,6 @@ function App() {
                   setIsMobileNavOpen(true);
                 }}
                 aria-label={t('app.open_menu')}
-                title={t('app.open_menu')}
                 style={{
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -3633,6 +3857,7 @@ function App() {
               >
                 <Menu size={22} />
               </button>
+              </Tooltip>
 
               {/* Mobile Branding Header */}
               <div 
@@ -3690,6 +3915,7 @@ function App() {
               <LanguageSwitcher />
 
               {/* Theme quick toggler */}
+              <Tooltip label={t('app.toggle_theme')} tapMode="activate">
               <button 
                 onClick={handleToggleTheme}
                 className="header-icon-btn theme-toggle-btn"
@@ -3701,12 +3927,15 @@ function App() {
                   display: 'flex',
                   alignItems: 'center'
                 }}
+              aria-label={t('app.toggle_theme')}
               >
                 {isDarkMode ? <Sun size={20} color="var(--color-accent)" /> : <Moon size={20} color="var(--color-primary)" />}
               </button>
+              </Tooltip>
 
               {/* Notification Dropper */}
               <div ref={notifRef} style={{ position: 'relative' }}>
+                <Tooltip label={t('app.alerts_notifications')} tapMode="activate">
                 <button 
                   onClick={() => {
                     setShowNotifDropdown(!showNotifDropdown);
@@ -3723,6 +3952,7 @@ function App() {
                     alignItems: 'center',
                     position: 'relative'
                   }}
+                aria-label={t('app.alerts_notifications')}
                 >
                   <Bell size={20} />
                   {unreadNotifCount > 0 && (
@@ -3746,9 +3976,10 @@ function App() {
                     </span>
                   )}
                 </button>
+                </Tooltip>
 
                 {showNotifDropdown && (
-                  <div className="glass-panel" style={{
+                  <div className="glass-panel notif-dropdown" style={{
                     position: 'absolute',
                     top: '40px',
                     right: 0,
@@ -3837,7 +4068,7 @@ function App() {
                       userName.split(' ').map(n => n[0]).join('')
                     )}
                   </div>
-                  <ChevronDown size={14} color="var(--text-muted)" />
+                  <span className="hide-mobile-text"><ChevronDown size={14} color="var(--text-muted)" /></span>
                 </div>
 
                 {showProfileDropdown && (
@@ -4248,6 +4479,7 @@ function App() {
       }}>
         <button 
           onClick={() => { setTargetContactId(null); setCurrentView('dashboard'); }}
+          aria-label={t('nav.dashboard')}
           style={{
             display: 'flex',
             flexDirection: 'column',
@@ -4272,6 +4504,7 @@ function App() {
 
         <button 
           onClick={() => setCurrentView('teams')}
+          aria-label={t('nav.teams')}
           style={{
             display: 'flex',
             flexDirection: 'column',
@@ -4296,6 +4529,7 @@ function App() {
 
         <button 
           onClick={() => setCurrentView('chats')}
+          aria-label={t('nav.chats')}
           style={{
             display: 'flex',
             flexDirection: 'column',
@@ -4340,6 +4574,7 @@ function App() {
         </button>
         <button 
           onClick={() => setCurrentView('calls')}
+          aria-label={t('nav.calls')}
           style={{
             display: 'flex',
             flexDirection: 'column',
@@ -4365,6 +4600,7 @@ function App() {
 
         <button 
           onClick={() => setCurrentView('contacts')}
+          aria-label={t('nav.contacts')}
           style={{
             display: 'flex',
             flexDirection: 'column',
@@ -4389,6 +4625,7 @@ function App() {
 
         <button
           onClick={() => setCurrentView('library')}
+          aria-label={t('nav.library')}
           style={{
             display: 'flex',
             flexDirection: 'column',
@@ -4413,6 +4650,7 @@ function App() {
 
         <button
           onClick={() => setCurrentView('schedule')}
+          aria-label={t('nav.schedule')}
           style={{
             display: 'flex',
             flexDirection: 'column',
@@ -4437,6 +4675,7 @@ function App() {
 
         <button 
           onClick={() => setCurrentView('settings')}
+          aria-label={t('nav.settings')}
           style={{
             display: 'flex',
             flexDirection: 'column',

@@ -906,6 +906,10 @@ h1, h2, h3, h4, h5, h6 {
   .mobile-brand-container {
     display: flex !important;
   }
+  .mobile-brand-container img {
+    width: 40px !important;
+    height: 40px !important;
+  }
 
   .grid-2 {
     grid-template-columns: 1fr !important;
@@ -960,8 +964,35 @@ h1, h2, h3, h4, h5, h6 {
     z-index: 110;
   }
   
+  /* Homepage bottom task bar on a phone: one slidable row, about
+     five items visible, the rest reached by sliding. The buttons
+     keep their 64px floor so nothing is squeezed or clustered. */
   .bottom-nav-mobile {
     display: flex !important;
+    justify-content: flex-start !important;
+    overflow-x: auto !important;
+    scrollbar-width: none;
+    mask-image: linear-gradient(to right, black 88%, transparent 100%);
+    -webkit-mask-image: linear-gradient(to right, black 88%, transparent 100%);
+  }
+  .bottom-nav-mobile::-webkit-scrollbar { display: none; }
+  .bottom-nav-mobile > button {
+    flex: 0 0 auto !important;
+    min-width: 64px !important;
+  }
+
+  /* Top navbar on a phone: icon-only buttons (labels hide under
+     640px), a slimmer bar, and a fade at the right edge so the far
+     end reads as more to slide to, not as something cut off. */
+  .top-navbar {
+    padding: 0 0.5rem !important;
+    gap: 0.5rem !important;
+    height: 52px !important;
+    mask-image: linear-gradient(to right, black 88%, transparent 100%);
+    -webkit-mask-image: linear-gradient(to right, black 88%, transparent 100%);
+  }
+  .top-navbar-btn {
+    padding: 0.5rem !important;
   }
   
   main {
@@ -969,7 +1000,7 @@ h1, h2, h3, h4, h5, h6 {
   }
   
   header {
-    padding: 0 1.25rem !important;
+    padding: 0 0.75rem !important;
   }
   
   header h2 {
@@ -1071,17 +1102,25 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 @media (max-width: 768px) {
-  /* One compact row: the video owns the screen. The left row (meeting
-     ID, connection words, timer) collapses to nothing but the REC pill
-     when recording; the timer and connection dot live in the slim top
-     strip instead. Centre holds mute, video, share and More; right
-     holds participants, chat and leave. */
+  /* Meeting control bar on a phone: one horizontally slidable row.
+     The video owns the screen, so about five controls fit and stay
+     visible (mute, video, share, raise hand, More) and every other
+     control slides into view; nothing is squeezed, clustered,
+     wrapped or cut off. The left row (meeting ID, connection words,
+     timer) collapses away; the timer and connection dot live in the
+     slim top strip instead. The More menu and the hand-raise sheet
+     are position fixed, so the scroll container never clips them. */
   .meeting-toolbar {
     flex-wrap: nowrap !important;
-    justify-content: space-between !important;
+    justify-content: flex-start !important;
+    overflow-x: auto !important;
+    scrollbar-width: none;
+    mask-image: linear-gradient(to right, black 88%, transparent 100%);
+    -webkit-mask-image: linear-gradient(to right, black 88%, transparent 100%);
     gap: 0.5rem !important;
     padding: 0.5rem 0.75rem calc(0.5rem + env(safe-area-inset-bottom)) !important;
   }
+  .meeting-toolbar::-webkit-scrollbar { display: none; }
 
   .meeting-toolbar-left {
     width: auto !important;
@@ -1095,8 +1134,8 @@ h1, h2, h3, h4, h5, h6 {
 
   .meeting-toolbar-center {
     width: auto !important;
-    flex: 1 1 auto;
-    justify-content: center !important;
+    flex: 0 0 auto !important;
+    justify-content: flex-start !important;
     flex-wrap: nowrap !important;
     gap: 0.4rem !important;
     order: 1;
@@ -1121,10 +1160,12 @@ h1, h2, h3, h4, h5, h6 {
      proper touch target on phones. */
   .meeting-toolbar-right button {
     height: 40px !important;
+    flex-shrink: 0 !important;
   }
 
   .meeting-toolbar-right {
     width: auto !important;
+    flex-shrink: 0 !important;
     justify-content: flex-end !important;
     gap: 0.4rem !important;
     order: 2;
@@ -1250,10 +1291,10 @@ h1, h2, h3, h4, h5, h6 {
 /* Mobile meeting UI fixes (2026-11-14): 44px panel close targets, and a
    room header that truncates instead of clipping off-screen. */
 
-/* Phone-only room meta (connection dot + timer in the slim top strip).
-   Hidden on desktop, shown by the phone media query below. */
+/* Room meta (connection dot + timer in the slim top strip). Shown on
+   all screens now; the phone media query keeps it inline-flex. */
 .mobile-room-meta {
-  display: none;
+  display: inline-flex;
 }
 .panel-close-btn {
   width: 44px !important;
@@ -1906,12 +1947,17 @@ h1, h2, h3, h4, h5, h6 {
 /* Responsive header navbar */
 .header-title {
   font-size: 1.25rem;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .header-actions {
   display: flex;
   align-items: center;
   gap: 1.5rem;
+  flex-shrink: 0;
 }
 
 @media (max-width: 640px) {
@@ -2110,17 +2156,17 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 @media (max-width: 480px) and (orientation: portrait) {
-  /* 1. Top bar, two clean lines: LIVE + title get the full width on
-     line one and truncate with an ellipsis; timer, count, minimise
-     and invite sit on a slim second line, right aligned. Nothing
-     is clipped. */
+  /* 1. Top bar, one clean strip: LIVE badge, title, timer, count,
+     minimise, maximise and invite on a single row, the title
+     truncating with an ellipsis. Nothing is clipped or wrapped. */
   .meeting-topbar {
-    flex-wrap: wrap !important;
+    flex-wrap: nowrap !important;
     row-gap: 0.35rem !important;
     padding: 0.5rem max(0.75rem, env(safe-area-inset-left)) 0.45rem max(0.75rem, env(safe-area-inset-right)) !important;
   }
   .meeting-topbar-title-wrap {
-    flex: 1 1 100% !important;
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
   }
   .meeting-topbar-title {
     font-size: 1rem !important;
@@ -2222,5 +2268,21 @@ h1, h2, h3, h4, h5, h6 {
   .meeting-toolbar-right button {
     height: 34px !important;
     padding: 0 0.5rem !important;
+  }
+}
+
+/* Notification dropdown on a narrow phone: a full-width sheet pinned
+   just below the header, so it never overflows the left edge. In the
+   header-only layout the header bottom sits at 126px, so top 76px
+   overlaps the header row slightly; in the sidebar layout it sits
+   just below the 70px header. */
+@media (max-width: 480px) {
+  .notif-dropdown {
+    position: fixed !important;
+    top: 76px !important;
+    left: 0.75rem !important;
+    right: 0.75rem !important;
+    width: auto !important;
+    max-width: none !important;
   }
 }
