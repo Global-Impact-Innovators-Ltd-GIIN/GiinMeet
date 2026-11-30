@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { parseDurationMinutes } from './utils/tiers';
+import { saveOfflineNotes } from './utils/offline';
 
 // Supabase configuration. No credentials are hardcoded here: the app fails
 // loudly at startup when NEXT_PUBLIC_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_ANON_KEY are
@@ -1869,7 +1870,15 @@ export const giinApi = {
   // wrote it. Never throws, callers show the honest reason instead.
   getMeetingNotes: async (meetingId: string) => {
     try {
-      return await giinApi.c2bFetch('/api/library/notes', meetingId);
+      const result: any = await giinApi.c2bFetch('/api/library/notes', meetingId);
+      // Offline reading: notes that loaded while online are saved on
+      // this device, so the Offline panel can show them with no
+      // connection. A failed load leaves the saved copy untouched.
+      if (result?.ok && Array.isArray(result.notes)) {
+        const title = typeof result.meetingTitle === 'string' ? result.meetingTitle : '';
+        saveOfflineNotes(meetingId, title, result.notes);
+      }
+      return result;
     } catch (e: any) {
       return { ok: false, reason: String(e?.message || e) };
     }
@@ -4700,7 +4709,40 @@ export const giinApi = {
     } catch (e: any) {
       return { ok: false, reason: String(e?.message || e) };
     }
-  }
+  },
+
+  // Parity Wave K, New 42: two-step verification with a PIN.
+  // Server copy when giinmeet_parity_security.sql has run; until
+  // then the route answers NOT_CONFIGURED and the setup screen says
+  // so. Never throws: the caller shows the honest reason instead.
+  // The PIN itself is never stored here and never logged.
+  getPinStatus: async () => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
+      const res = await fetch(`/api/security/pin?accessToken=${encodeURIComponent(session.access_token)}`);
+      const data = await res.json().catch(() => ({}));
+      return data || { ok: false, reason: 'BAD_RESPONSE' };
+    } catch (e: any) {
+      return { ok: false, reason: String(e?.message || e) };
+    }
+  },
+
+  pinAction: async (action: string, fields: Record<string, unknown> = {}) => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
+      const res = await fetch('/api/security/pin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, accessToken: session.access_token, ...fields }),
+      });
+      const data = await res.json().catch(() => ({}));
+      return data || { ok: false, reason: 'BAD_RESPONSE' };
+    } catch (e: any) {
+      return { ok: false, reason: String(e?.message || e) };
+    }
+  },
 };
 
 // Helper to remove a white background from an opaque logo and return a transparent base64 URL.

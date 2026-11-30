@@ -35,6 +35,7 @@ import { getLocalBrandName } from '../utils/brand';
 import { AssignmentsPanel } from './AssignmentsPanel';
 import { encryptMessage, decryptMessage } from '../services/e2ee';
 import { LANGUAGES, t } from '../i18n';
+import { enqueueOfflineMessage, flushOutbox, isOnlineNow, listOutbox, reportRequestFailed, saveChatSnapshotForThread } from '../utils/offline';
 
 export interface MessageReaction {
   emoji: string;
@@ -51,7 +52,20 @@ export interface Message {
   reactions?: MessageReaction[];
   translation?: string;
   whisperToId?: string | null;
+  // Parity Wave K, New 43: a message written offline waits in the
+  // outbox (queued) until it sends, or failed when a send after
+  // reconnect did not go through.
+  queued?: boolean;
+  failed?: boolean;
 }
+
+// Parity Wave K, New 43: a send that fails because the network is
+// gone (not a server refusal) is queued in the outbox instead of
+// being dropped, so the message waits and sends on reconnect.
+const isNetworkError = (err: any): boolean => {
+  const msg = String(err?.message || err || '').toLowerCase();
+  return msg.includes('failed to fetch') || msg.includes('networkerror') || msg.includes('network error') || msg.includes('network request failed') || msg.includes('load failed');
+};
 
 const CodeBlock: React.FC<{ code: string; language: string }> = ({ code, language }) => {
   const [copied, setCopied] = useState(false);
@@ -1571,8 +1585,23 @@ export const Chats: React.FC<ChatsProps> = ({
             };
           }))).filter(Boolean) as Message[];
           
-          setThreads(prev => 
-            prev.map(t => t.id === activeThreadId ? { ...t, messages: decryptedMessages } : t)
+          // Parity Wave K, New 43: save this thread for offline
+          // reading, and re-attach any of its messages still
+          // waiting in the outbox (they are not on the server yet).
+          saveChatSnapshotForThread(activeThreadId, threads.find((th) => th.id === activeThreadId)?.name || activeThreadId, decryptedMessages);
+          const waiting = listOutbox()
+            .filter((item) => item.threadId === activeThreadId)
+            .map((item): Message => ({
+              id: item.id,
+              sender: item.senderName,
+              text: item.displayText,
+              time: new Date(item.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+              self: true,
+              queued: item.status !== 'failed',
+              failed: item.status === 'failed',
+            }));
+          setThreads(prev =>
+            prev.map(t => t.id === activeThreadId ? { ...t, messages: [...decryptedMessages, ...waiting] } : t)
           );
         }
       } catch (err) {
@@ -1590,6 +1619,37 @@ export const Chats: React.FC<ChatsProps> = ({
     const o = getGroupDisplayOverride(activeThreadRaw.id);
     return { ...activeThreadRaw, name: o.name || activeThreadRaw.name, avatar: o.photoUrl || activeThreadRaw.avatar };
   })() : activeThreadRaw;
+
+  // Parity Wave K, New 43: send messages that waited offline,
+  // in the order they were written, when the connection comes
+  // back. A sent message keeps its place in the thread with the
+  // waiting mark cleared; a failed one is marked failed with its
+  // reason kept in the outbox for the Offline panel.
+  useEffect(() => {
+    let cancelled = false;
+    const flushQueued = async () => {
+      if (!isOnlineNow()) return;
+      const result = await flushOutbox(async (item) => {
+        await giinApi.sendMessage({
+          thread_id: item.threadId,
+          sender_name: item.senderName,
+          text: item.text,
+          user_id: item.userId || undefined,
+        });
+      });
+      if (cancelled) return;
+      if (result.sentIds.length > 0) {
+        setThreads(prev => prev.map(th => ({ ...th, messages: th.messages.map(m => result.sentIds.includes(m.id) ? { ...m, queued: false, failed: false } : m) })));
+      }
+      if (result.failedIds.length > 0) {
+        setThreads(prev => prev.map(th => ({ ...th, messages: th.messages.map(m => result.failedIds.includes(m.id) ? { ...m, queued: false, failed: true } : m) })));
+      }
+    };
+    flushQueued();
+    window.addEventListener('online', flushQueued);
+    return () => { cancelled = true; window.removeEventListener('online', flushQueued); };
+  }, []);
+
 
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1622,6 +1682,15 @@ export const Chats: React.FC<ChatsProps> = ({
       whisperToId = whisperTargetUserId;
     }
 
+    // The exact text the server gets (encrypted for DMs and
+    // whispers) is worked out before the optimistic copy, so the
+    // outbox can replay the real send when the message is written
+    // offline. Parity Wave K, New 43.
+    let dbText = textToSend;
+    if (activeThreadId.startsWith('dm_')) {
+      dbText = await encryptMessage(textToSend, activeThreadId);
+    }
+    const offlineNow = !isOnlineNow();
     // Generate unique random string for message ID (used locally before database saves)
     const localId = Math.random().toString(36).substr(2, 9);
     const newMsg: Message = {
@@ -1630,7 +1699,8 @@ export const Chats: React.FC<ChatsProps> = ({
       text: textToSend,
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       self: true,
-      whisperToId
+      whisperToId,
+      queued: offlineNow,
     };
 
     setThreads(prev => 
@@ -1642,12 +1712,25 @@ export const Chats: React.FC<ChatsProps> = ({
       })
     );
 
+    // Offline: keep the message visible as waiting to send and
+    // queue it in the outbox. It sends on reconnect, in order.
+    if (offlineNow) {
+      enqueueOfflineMessage({
+        id: localId,
+        threadId: activeThreadId,
+        threadTitle: activeThread?.name || activeThreadId,
+        text: dbText,
+        displayText: currentText,
+        senderName: user?.name || 'You',
+        userId: user?.id || undefined,
+        createdAt: new Date().toISOString(),
+      });
+      setWhisperTargetUserId('');
+      return;
+    }
+
     // Save user message to Supabase
     try {
-      let dbText = textToSend;
-      if (activeThreadId.startsWith('dm_')) {
-        dbText = await encryptMessage(textToSend, activeThreadId);
-      }
       await giinApi.sendMessage({
         thread_id: activeThreadId,
         sender_name: user?.name || 'You',
@@ -1658,8 +1741,34 @@ export const Chats: React.FC<ChatsProps> = ({
       setReplyTo(null);
     } catch (err: any) {
       console.error('Failed to send user message to database:', err);
-      // The message was never saved: remove the optimistic copy so it is not
-      // shown as sent, and tell the user why.
+      // A network failure mid-send is queued, not dropped: the
+      // message stays visible as waiting to send and the outbox
+      // sends it on reconnect. Any other failure keeps the old
+      // behaviour: remove the optimistic copy and say why.
+      if (isNetworkError(err) || !isOnlineNow()) {
+        reportRequestFailed();
+        enqueueOfflineMessage({
+          id: localId,
+          threadId: activeThreadId,
+          threadTitle: activeThread?.name || activeThreadId,
+          text: dbText,
+          displayText: currentText,
+          senderName: user?.name || 'You',
+          userId: user?.id || undefined,
+          createdAt: new Date().toISOString(),
+        });
+        setThreads(prev =>
+          prev.map(t => {
+            if (t.id === activeThreadId) {
+              return { ...t, messages: t.messages.map(m => m.id === localId ? { ...m, queued: true, failed: false } : m) };
+            }
+            return t;
+          })
+        );
+        setSendError(t('offline.send_error_hint'));
+        setWhisperTargetUserId('');
+        return;
+      }
       setThreads(prev =>
         prev.map(t => {
           if (t.id === activeThreadId) {
@@ -2978,6 +3087,23 @@ export const Chats: React.FC<ChatsProps> = ({
                       </div>
                     )}
                   </div>
+
+                  {/* Parity Wave K, New 43: waiting to send. */}
+                  {(m.queued || m.failed) && (
+                    <span style={{
+                      marginTop: '0.25rem',
+                      fontSize: '0.65rem',
+                      fontWeight: 700,
+                      padding: '2px 8px',
+                      borderRadius: '9999px',
+                      backgroundColor: m.failed ? 'rgba(239,68,68,0.12)' : 'rgba(250,189,2,0.15)',
+                      color: m.failed ? '#B91C1C' : '#92400E',
+                      border: m.failed ? '1px solid rgba(239,68,68,0.35)' : '1px solid rgba(250,189,2,0.45)',
+                      alignSelf: m.self ? 'flex-end' : 'flex-start',
+                    }}>
+                      {m.failed ? t('offline.send_failed') : t('offline.waiting_to_send')}
+                    </span>
+                  )}
 
                   {/* Reaction Count Badges */}
                   {m.reactions && m.reactions.length > 0 && (
@@ -4729,6 +4855,23 @@ export const Chats: React.FC<ChatsProps> = ({
                           </div>
                         )}
                       </div>
+
+                      {/* Parity Wave K, New 43: waiting to send. */}
+                      {(m.queued || m.failed) && (
+                        <span style={{
+                          marginTop: '0.2rem',
+                          fontSize: '0.65rem',
+                          fontWeight: 700,
+                          padding: '2px 8px',
+                          borderRadius: '9999px',
+                          backgroundColor: m.failed ? 'rgba(239,68,68,0.12)' : 'rgba(250,189,2,0.15)',
+                          color: m.failed ? '#B91C1C' : '#92400E',
+                          border: m.failed ? '1px solid rgba(239,68,68,0.35)' : '1px solid rgba(250,189,2,0.45)',
+                          alignSelf: m.self ? 'flex-end' : 'flex-start',
+                        }}>
+                          {m.failed ? t('offline.send_failed') : t('offline.waiting_to_send')}
+                        </span>
+                      )}
 
                       {m.reactions && m.reactions.length > 0 && (
                         <div style={{ display: 'flex', gap: '0.2rem', marginTop: '0.2rem' }}>

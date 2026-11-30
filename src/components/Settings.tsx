@@ -9,6 +9,7 @@ import { supabase } from '../supabaseClient';
 import { applyAccentColor, applyBorderRadius, applyFont, applyGlassOpacity, applyUiStyle } from '../utils/theme';
 import { probeBrandSupport, loadWorkspaceBrand, saveWorkspaceBrand, resetWorkspaceBrand, DEFAULT_BRAND_NAME, DEFAULT_BRAND_SLOGAN, DEFAULT_BRAND_ACCENT, DEFAULT_BRAND_ACCENT_HOVER, type WorkspaceBrand } from '../utils/brand';
 import { OrganisationsPanel } from './OrganisationsPanel';
+import { SecuritySettings } from './SecuritySettings';
 import { ApiDeveloperPanel } from './ApiDeveloperPanel';
 import { IntegrationsPanel } from './IntegrationsPanel';
 import type { PlanTier } from '../utils/tiers';
@@ -1579,6 +1580,10 @@ export const Settings: React.FC<SettingsProps> = ({
         {activeCategory === 'security' && (
           <div>
             <PanelHeader icon={Shield} title={t('set.connection_security_active_logins')} subtitle="Review how your calls and messages are protected, and manage active device sessions." />
+            
+            {/* Parity Wave K: the Security settings screen, two-step
+                PIN plus the existing settings in one place. */}
+            <SecuritySettings onNavigate={onNavigate} />
             
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', maxWidth: '780px', width: '100%' }}>
               <SectionCard icon={Shield} title={t('set.protection_overview')} subtitle="How your calls and messages are protected.">
