@@ -20,6 +20,7 @@ import { ShieldCheck, ChevronDown, ChevronUp, Loader2, CheckCircle2, IdCard, Mai
 import { giinApi } from '../supabaseClient';
 import { t } from '../i18n';
 import { ScreenshotWarningCard, ScreenshotHonestNote } from './ScreenshotProtection';
+import { InterviewSlotPicker } from './InterviewSlotPicker';
 
 export interface InterviewConsentInfo {
   id: string;
@@ -126,6 +127,22 @@ export const InterviewConsent: React.FC<InterviewConsentProps> = ({
             {t('interview.this_interview_last_about', { v1: interview.durationMinutes })}
           </p>
         </div>
+
+        {/* Parity Wave J, New 29: the candidate picks their own time
+            from the times the interviewer offered, before consenting.
+            Only offered times are shown; the interview moves to the
+            pick. Interviews that already started show no picker. */}
+        {interview.status === 'scheduled' && (
+          <InterviewSlotPicker
+            interviewId={interview.id}
+            interviewTitle={interview.title}
+            roleTitle={interview.roleTitle}
+            durationMinutes={interview.durationMinutes}
+            mode="candidate"
+            token={token}
+            candidateName={candidateName}
+          />
+        )}
 
         <div style={{ padding: '1rem', borderRadius: '8px', border: '1px solid var(--border-color)', backgroundColor: 'var(--bg-app)', display: 'flex', flexDirection: 'column', gap: '0.5rem', fontSize: '0.9rem', color: 'var(--text-main)', lineHeight: 1.5 }}>
           <p style={{ margin: 0 }}>{t('interview.this_interview_is_monitored')}</p>

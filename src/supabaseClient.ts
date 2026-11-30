@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { parseDurationMinutes } from './utils/tiers';
+import { saveOfflineNotes } from './utils/offline';
 
 // Supabase configuration. No credentials are hardcoded here: the app fails
 // loudly at startup when NEXT_PUBLIC_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_ANON_KEY are
@@ -1869,7 +1870,15 @@ export const giinApi = {
   // wrote it. Never throws, callers show the honest reason instead.
   getMeetingNotes: async (meetingId: string) => {
     try {
-      return await giinApi.c2bFetch('/api/library/notes', meetingId);
+      const result: any = await giinApi.c2bFetch('/api/library/notes', meetingId);
+      // Offline reading: notes that loaded while online are saved on
+      // this device, so the Offline panel can show them with no
+      // connection. A failed load leaves the saved copy untouched.
+      if (result?.ok && Array.isArray(result.notes)) {
+        const title = typeof result.meetingTitle === 'string' ? result.meetingTitle : '';
+        saveOfflineNotes(meetingId, title, result.notes);
+      }
+      return result;
     } catch (e: any) {
       return { ok: false, reason: String(e?.message || e) };
     }
@@ -3060,6 +3069,36 @@ export const giinApi = {
       return session?.access_token;
     } catch (e) {
       return undefined;
+    }
+  },
+
+  // Parity Wave J, New 29: interview slot self-scheduling. Never
+  // throws: a missing setup answers NOT_CONFIGURED and the caller
+  // falls back to the on-device copy.
+  interviewSlotsGet: async (interviewId: string, opts: { token?: string; accessToken?: string } = {}) => {
+    try {
+      const params = new URLSearchParams({ interviewId });
+      if (opts.token) params.set('token', opts.token);
+      if (opts.accessToken) params.set('accessToken', opts.accessToken);
+      const res = await fetch(`/api/interviews/slots?${params.toString()}`);
+      const data = await res.json().catch(() => ({}));
+      return data || { ok: false, reason: 'BAD_RESPONSE' };
+    } catch (e: any) {
+      return { ok: false, reason: String(e?.message || e) };
+    }
+  },
+
+  interviewSlotsPost: async (action: string, payload: Record<string, unknown> = {}) => {
+    try {
+      const res = await fetch('/api/interviews/slots', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, ...payload }),
+      });
+      const data = await res.json().catch(() => ({}));
+      return data || { ok: false, reason: 'BAD_RESPONSE' };
+    } catch (e: any) {
+      return { ok: false, reason: String(e?.message || e) };
     }
   },
 
@@ -4611,7 +4650,99 @@ export const giinApi = {
       team_id: teamId,
     });
     return { ...saved, team_id: teamId };
-  }
+  },
+  // Parity Wave I, chat settings, group settings and member profiles.
+  // Server copy when giinmeet_parity_group_settings.sql has run; until
+  // then the caller falls back to the on-device copy and says so. Never
+  // throws: the caller shows the honest reason instead.
+  listChatSettings: async () => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
+      const res = await fetch(`/api/chat-settings?accessToken=${encodeURIComponent(session.access_token)}`);
+      const data = await res.json().catch(() => ({}));
+      return data || { ok: false, reason: 'BAD_RESPONSE' };
+    } catch (e: any) {
+      return { ok: false, reason: String(e?.message || e) };
+    }
+  },
+
+  saveChatSettings: async (threadId: string, notifyMode: string) => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
+      const res = await fetch('/api/chat-settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ threadId, notifyMode, accessToken: session.access_token }),
+      });
+      const data = await res.json().catch(() => ({}));
+      return data || { ok: false, reason: 'BAD_RESPONSE' };
+    } catch (e: any) {
+      return { ok: false, reason: String(e?.message || e) };
+    }
+  },
+
+  getGroupSettings: async (groupId: string) => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
+      const res = await fetch(`/api/groups/settings?accessToken=${encodeURIComponent(session.access_token)}&groupId=${encodeURIComponent(groupId)}`);
+      const data = await res.json().catch(() => ({}));
+      return data || { ok: false, reason: 'BAD_RESPONSE' };
+    } catch (e: any) {
+      return { ok: false, reason: String(e?.message || e) };
+    }
+  },
+
+  groupSettingsAction: async (groupId: string, action: string, fields: Record<string, unknown> = {}) => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
+      const res = await fetch('/api/groups/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ groupId, action, ...fields, accessToken: session.access_token }),
+      });
+      const data = await res.json().catch(() => ({}));
+      return data || { ok: false, reason: 'BAD_RESPONSE' };
+    } catch (e: any) {
+      return { ok: false, reason: String(e?.message || e) };
+    }
+  },
+
+  // Parity Wave K, New 42: two-step verification with a PIN.
+  // Server copy when giinmeet_parity_security.sql has run; until
+  // then the route answers NOT_CONFIGURED and the setup screen says
+  // so. Never throws: the caller shows the honest reason instead.
+  // The PIN itself is never stored here and never logged.
+  getPinStatus: async () => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
+      const res = await fetch(`/api/security/pin?accessToken=${encodeURIComponent(session.access_token)}`);
+      const data = await res.json().catch(() => ({}));
+      return data || { ok: false, reason: 'BAD_RESPONSE' };
+    } catch (e: any) {
+      return { ok: false, reason: String(e?.message || e) };
+    }
+  },
+
+  pinAction: async (action: string, fields: Record<string, unknown> = {}) => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
+      const res = await fetch('/api/security/pin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, accessToken: session.access_token, ...fields }),
+      });
+      const data = await res.json().catch(() => ({}));
+      return data || { ok: false, reason: 'BAD_RESPONSE' };
+    } catch (e: any) {
+      return { ok: false, reason: String(e?.message || e) };
+    }
+  },
 };
 
 // Helper to remove a white background from an opaque logo and return a transparent base64 URL.

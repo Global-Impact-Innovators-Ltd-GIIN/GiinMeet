@@ -25,6 +25,7 @@ import { countLocalHighlightsForMeeting, formatHighlightClock, markLocalHighligh
 import TranslatedCaption from './TranslatedCaption';
 import { DocumentViewerPanel, InterpretationPanel, SignInterpreterPanel, RemoteControlPanel, OrgBadge, VoiceNoteButton, TranslatedChatText, PrivateNote, LANG_LABEL, type InterpretationState, type SignInterpreterState, type RemoteControlStatus } from './C2bTools';
 import { MeetingNotesPanel } from './MeetingNotesPanel';
+import { MemberProfilePanel } from './MemberProfilePanel';
 import { isNoiseSuppressionSupported, loadRnnoiseBinary, readNoiseSuppressionPreference, saveNoiseSuppressionPreference, NOISE_SUPPRESSION_WORKLET_URL, type NoiseSuppressionStatus } from '../utils/noiseSuppression';
 import { useInterviewMonitor, type InterviewFlagEvent } from '../hooks/useInterviewMonitor';
 import { InterviewPanel } from './InterviewPanel';
@@ -590,6 +591,9 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [isAnnotating, setIsAnnotating] = useState(false);
   const [activePanel, setActivePanel] = useState<'none' | 'chat' | 'participants' | 'workspace' | 'host-settings' | 'polls' | 'filters' | 'soundboard' | 'info' | 'transcript' | 'interview' | 'stream' | 'greenroom'>('none');
+  // Parity Wave I: the participant whose member profile screen is open.
+  const [profileParticipant, setProfileParticipant] = useState<Participant | null>(null);
+  const [profileBusy, setProfileBusy] = useState(false);
   // Phase 4 (B10), chat center tabs: Chat, Q and A, Files, Polls.
   // The chat panel and the polls panel share one tab bar, so the
   // side panel is a single chat center instead of separate places.
@@ -1493,6 +1497,62 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   useEffect(() => {
     if (activePanel === 'participants') loadRemovedParticipants();
   }, [activePanel, loadRemovedParticipants]);
+
+  // Parity Wave I: the member profile screen wires the existing admin
+  // actions (mute, remove, co-host/moderator promotion); nothing here
+  // is rebuilt, the profile only calls the same giinApi paths as the
+  // participants list buttons.
+  const handleProfileSetRole = async (p: Participant, role: 'CoHost' | 'Moderator' | 'Participant') => {
+    setProfileBusy(true);
+    try {
+      const { error } = await giinApi.setParticipantRole(meetingId, p.id, role);
+      if (error) {
+        triggerToast(t(role === 'Participant' ? 'room.could_not_remove_s_role' : role === 'CoHost' ? 'room.could_not_make_a_co' : 'room.could_not_make_a_moderator', { v1: p.name }));
+        return;
+      }
+      if (role === 'CoHost') {
+        setCoHostKeys(prev => { const next = new Set(prev); next.add(p.id); if (p.userId) next.add(p.userId); return next; });
+        triggerToast(t('room.is_now_a_co_host', { v1: p.name }));
+      } else if (role === 'Moderator') {
+        setModeratorKeys(prev => { const next = new Set(prev); next.add(p.id); if (p.userId) next.add(p.userId); return next; });
+        triggerToast(t('room.is_now_a_moderator_and', { v1: p.name }));
+      } else {
+        setCoHostKeys(prev => { const next = new Set(prev); next.delete(p.id); if (p.userId) next.delete(p.userId); return next; });
+        setModeratorKeys(prev => { const next = new Set(prev); next.delete(p.id); if (p.userId) next.delete(p.userId); return next; });
+        triggerToast(t('room.is_a_participant_again', { v1: p.name }));
+      }
+    } finally {
+      setProfileBusy(false);
+    }
+  };
+
+  const handleProfileMute = async (p: Participant) => {
+    setProfileBusy(true);
+    try {
+      await giinApi.controlMeeting(meetingId, 'mute-participant', { targetUserId: p.userId || undefined, targetRowId: p.id });
+    } catch (err: any) {
+      triggerToast(err?.message || t('room.could_not_mute_please_try', { v1: p.name }));
+    } finally {
+      setProfileBusy(false);
+    }
+  };
+
+  const handleProfileRemove = async (p: Participant) => {
+    if (busyControlKey) return;
+    setBusyControlKey(p.id);
+    setProfileBusy(true);
+    try {
+      await giinApi.controlMeeting(meetingId, 'remove-participant', { targetUserId: p.userId || undefined, targetRowId: p.id });
+      cleanupPeer(p.userId || p.id);
+      loadRemovedParticipants();
+      setProfileParticipant(null);
+    } catch (err: any) {
+      triggerToast(err?.message || t('room.could_not_remove_from_the', { v1: p.name }));
+    } finally {
+      setBusyControlKey(null);
+      setProfileBusy(false);
+    }
+  };
   const [admittedKeys, setAdmittedKeys] = useState<Set<string>>(() => {
     try {
       const saved = localStorage.getItem(`admitted_keys_${meetingId}`);
@@ -12523,7 +12583,21 @@ ${interviewCode}`);
               )}
               {/* Host */}
               <div className="flex-between">
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                <div
+                  style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', cursor: 'pointer' }}
+                  onClick={() => setProfileParticipant({
+                    id: myParticipantRowId || myKey,
+                    userId: currentUser?.id,
+                    name: currentUser?.name || t('room.you'),
+                    avatar: getParticipantInitials(currentUser?.name || 'You'),
+                    role: isAdmin ? 'Host' : isCoHost ? 'CoHost' : isModerator ? 'Moderator' : 'Participant',
+                    isMuted,
+                    isSpeaking,
+                    isVideoOn,
+                    avatarBg: 'var(--color-accent)',
+                  })}
+                  title={t('memberprof.profile')}
+                >
                   <div style={{ width: '32px', height: '32px', borderRadius: '50%', backgroundColor: 'var(--color-accent)', color: 'black', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 600, fontSize: '0.85rem' }}>
                     Y
                   </div>
@@ -12540,7 +12614,11 @@ ${interviewCode}`);
               {/* Other participants */}
               {participants.map(p => (
                 <div key={p.id} className="flex-between" style={{ padding: '0.5rem 0', borderBottom: '1px solid rgba(255,255,255,0.02)', flexWrap: 'wrap', rowGap: '0.5rem' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', minWidth: 0, flex: '1 1 140px' }}>
+                  <div
+                    style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', minWidth: 0, flex: '1 1 140px', cursor: 'pointer' }}
+                    onClick={() => setProfileParticipant(p)}
+                    title={t('memberprof.profile')}
+                  >
                     <div style={{ width: '32px', height: '32px', borderRadius: '50%', backgroundColor: p.avatarBg, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 600, fontSize: '0.85rem', color: 'white', flexShrink: 0 }}>
                       {p.avatar}
                     </div>
@@ -12770,6 +12848,35 @@ ${interviewCode}`);
             </div>
           </div>
         )}
+        {/* Parity Wave I: member profile screen inside a meeting. Tap a
+            participant to see their profile with role and status; the
+            admin actions call the same giinApi paths as the list. */}
+        {profileParticipant && (() => {
+          const p = profileParticipant;
+          const isSelf = p.id === (myParticipantRowId || myKey) || (!!currentUser?.id && p.userId === currentUser.id);
+          return (
+            <MemberProfilePanel
+              contextLabel={meetingTitle}
+              memberName={p.name}
+              memberAvatarBg={p.avatarBg}
+              roleLabel={displayRoleLabel(p.role)}
+              isSelf={isSelf}
+              statusLines={[
+                { label: t('memberprof.role'), value: displayRoleLabel(p.role) },
+                { label: t('memberprof.microphone'), value: p.isMuted ? t('memberprof.microphone_muted') : t('memberprof.microphone_live') },
+                { label: t('memberprof.speaking'), value: p.isSpeaking ? t('memberprof.yes') : t('memberprof.no') },
+              ]}
+              onWhisper={isSelf ? undefined : () => { setWhisperRecipient(p.userId || p.id); setActivePanel('chat'); setProfileParticipant(null); }}
+              participantMuted={p.isMuted}
+              onMuteParticipant={canModerate && !isSelf ? () => handleProfileMute(p) : undefined}
+              onSetRole={isAdmin && !isSelf ? (role) => handleProfileSetRole(p, role) : undefined}
+              onRemove={canModerate && !isSelf && (isAdmin || (p.role !== 'Admin' && p.role !== 'CoHost' && p.role !== 'Moderator')) ? () => handleProfileRemove(p) : undefined}
+              onBlock={isAdmin && p.userId && p.userId !== currentUser?.id ? () => { handleBlockParticipant(p); setProfileParticipant(null); } : undefined}
+              busy={profileBusy}
+              onClose={() => setProfileParticipant(null)}
+            />
+          );
+        })()}
         {activePanel === 'host-settings' && (isAdmin || canModerate) && (
           <div className="meeting-side-panel" style={{
             width: '300px',

@@ -4,7 +4,8 @@ import {
   Video, CheckCheck, ArrowLeft, MessageSquare, Globe, Languages, Copy, Check, Sparkles,
   Volume2, VolumeX, BarChart2, FolderOpen, Info, FileText, Image, File,
   ExternalLink, Minimize2, Paintbrush, Calendar, Phone, Users, Lock, Plus, ChevronDown, ClipboardList,
-  Reply, Forward, Pin, Star, EyeOff, Pencil, Clock, MapPin, CalendarPlus, Link2, Eye, X
+  Reply, Forward, Pin, Star, EyeOff, Pencil, Clock, MapPin, CalendarPlus, Link2, Eye, X,
+  Settings, BellOff
 } from 'lucide-react';
 import { CallPeoplePicker } from './CallPeoplePicker';
 import { giinApi, supabase, buildGoogleCalendarUrl, downloadICS } from '../supabaseClient';
@@ -21,11 +22,20 @@ import {
   parseContact, buildEventPayload, parseEvent, buildViewOncePayload, parseViewOnce, plainMessageText,
 } from '../utils/chatRichness';
 import type { RichStore, RichTask, RichFlag, RichScheduled } from '../utils/chatRichness';
+import { ChatSettingsPanel } from './ChatSettingsPanel';
+import { GroupSettingsPanel } from './GroupSettingsPanel';
+import { MemberProfilePanel } from './MemberProfilePanel';
+import {
+  extractSharedFiles, getGroupDisplayOverride, groupRoleOf, isThreadMuted,
+  mergeServerThreadSettings, setThreadNotifyMode,
+  THREAD_SETTINGS_CHANGED_EVENT, type GroupRole,
+} from '../utils/chatSettings';
 import { useClickOutside, useClickOutsideMany } from '../hooks/useClickOutside';
 import { getLocalBrandName } from '../utils/brand';
 import { AssignmentsPanel } from './AssignmentsPanel';
 import { encryptMessage, decryptMessage } from '../services/e2ee';
 import { LANGUAGES, t } from '../i18n';
+import { enqueueOfflineMessage, flushOutbox, isOnlineNow, listOutbox, reportRequestFailed, saveChatSnapshotForThread } from '../utils/offline';
 
 export interface MessageReaction {
   emoji: string;
@@ -42,7 +52,20 @@ export interface Message {
   reactions?: MessageReaction[];
   translation?: string;
   whisperToId?: string | null;
+  // Parity Wave K, New 43: a message written offline waits in the
+  // outbox (queued) until it sends, or failed when a send after
+  // reconnect did not go through.
+  queued?: boolean;
+  failed?: boolean;
 }
+
+// Parity Wave K, New 43: a send that fails because the network is
+// gone (not a server refusal) is queued in the outbox instead of
+// being dropped, so the message waits and sends on reconnect.
+const isNetworkError = (err: any): boolean => {
+  const msg = String(err?.message || err || '').toLowerCase();
+  return msg.includes('failed to fetch') || msg.includes('networkerror') || msg.includes('network error') || msg.includes('network request failed') || msg.includes('load failed');
+};
 
 const CodeBlock: React.FC<{ code: string; language: string }> = ({ code, language }) => {
   const [copied, setCopied] = useState(false);
@@ -590,6 +613,19 @@ export const Chats: React.FC<ChatsProps> = ({
   // Whispering & Mentions states
   const [whisperTargetUserId, setWhisperTargetUserId] = useState<string>('');
   const [activeGroupMembers, setActiveGroupMembers] = useState<any[]>([]);
+  // Parity Wave I: chat settings, group settings, member profiles.
+  const [showChatSettings, setShowChatSettings] = useState(false);
+  const [showGroupSettings, setShowGroupSettings] = useState(false);
+  const [profileMember, setProfileMember] = useState<any | null>(null);
+  const [groupCreatorId, setGroupCreatorId] = useState('');
+  const [groupRoles, setGroupRoles] = useState<Record<string, GroupRole>>({});
+  const [groupMembersVersion, setGroupMembersVersion] = useState(0);
+  const [mutedThreads, setMutedThreads] = useState<Record<string, boolean>>({});
+  const threadsRef = useRef(threads);
+  threadsRef.current = threads;
+  // Inside the thread list map the name `t` is the thread, so the muted
+  // tooltip text is translated once here, outside the map.
+  const mutedThreadTitle = t('chatset.notify_muted');
   const [showMentionDropdown, setShowMentionDropdown] = useState(false);
   // Click-outside-to-close for the composer popovers. The desktop input
   // tray holds the emoji picker and the mention list (and the plus and
@@ -1315,6 +1351,32 @@ export const Chats: React.FC<ChatsProps> = ({
     setShowConversationMobile(true);
   };
 
+  // Parity Wave I: open a group member's profile (from the member
+  // list or from a message sender name). The role comes from the
+  // group_members role column when the setup has run; until then the
+  // creator is the only role the app can prove.
+  const openMemberProfile = (member: any) => {
+    const role = groupRoleOf(
+      groupRoles[member.id] ? { role: groupRoles[member.id] } : null,
+      groupCreatorId,
+      member.id,
+    );
+    setProfileMember({ ...member, role });
+  };
+
+  const openMemberProfileByName = (senderName: string) => {
+    const found = activeGroupMembers.find((m: any) => m.name === senderName);
+    if (found) openMemberProfile(found);
+  };
+
+  const dmThreadIdFor = (memberId: string) => (user ? 'dm_' + [user.id, memberId].sort().join('_') : '');
+
+  const myGroupRole: GroupRole = groupRoleOf(
+    user && groupRoles[user.id] ? { role: groupRoles[user.id] } : null,
+    groupCreatorId,
+    user?.id,
+  );
+
   // Generate invitation link for non-registered contacts
   const handleCopyInviteLink = () => {
     const inviteLink = `${window.location.origin}/#/join`;
@@ -1399,6 +1461,8 @@ export const Chats: React.FC<ChatsProps> = ({
       if (!activeThreadId || !activeThreadId.startsWith('group_')) {
         setActiveGroupMembers([]);
         setWhisperTargetUserId('');
+        setGroupCreatorId('');
+        setGroupRoles({});
         return;
       }
       const groupId = activeThreadId.substring(6);
@@ -1420,6 +1484,22 @@ export const Chats: React.FC<ChatsProps> = ({
             
           if (profileErr) throw profileErr;
           setActiveGroupMembers(profiles || []);
+          // Parity Wave I: group creator and admin roles for the member
+          // profile and the group settings screen. The role column
+          // arrives with giinmeet_parity_group_settings.sql; until then
+          // the read fails quietly and everyone reads as a member.
+          try {
+            const { data: groupRow } = await supabase.from('groups').select('creator_id').eq('id', groupId).maybeSingle();
+            if (groupRow?.creator_id) setGroupCreatorId(groupRow.creator_id);
+            const { data: roleRows } = await supabase.from('group_members').select('user_id,role').eq('group_id', groupId);
+            if (roleRows) {
+              const roles: Record<string, GroupRole> = {};
+              for (const r of roleRows as any[]) roles[r.user_id] = r.role === 'admin' ? 'admin' : 'member';
+              setGroupRoles(roles);
+            }
+          } catch {
+            // Roles stay empty; members still list, admin actions hide.
+          }
         } else {
           setActiveGroupMembers([]);
         }
@@ -1429,7 +1509,33 @@ export const Chats: React.FC<ChatsProps> = ({
       }
     };
     fetchGroupMembers();
-  }, [activeThreadId]);
+  }, [activeThreadId, groupMembersVersion]);
+
+  // Parity Wave I: keep the muted-thread map fresh (local copy plus
+  // the server copy when the setup has run) so a muted thread shows
+  // its muted marker and stays silent as soon as the setting changes.
+  const refreshMuted = () => {
+    const next: Record<string, boolean> = {};
+    for (const th of threadsRef.current) next[th.id] = isThreadMuted(th.id);
+    setMutedThreads(next);
+  };
+
+  useEffect(() => {
+    refreshMuted();
+  }, [threads]);
+
+  useEffect(() => {
+    const handler = () => refreshMuted();
+    window.addEventListener(THREAD_SETTINGS_CHANGED_EVENT, handler);
+    giinApi.listChatSettings().then((res: any) => {
+      if (res?.ok && Array.isArray(res.settings)) {
+        mergeServerThreadSettings(res.settings);
+        refreshMuted();
+      }
+    }).catch(() => { /* local copy still applies */ });
+    return () => window.removeEventListener(THREAD_SETTINGS_CHANGED_EVENT, handler);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Auto scroll to bottom
   const scrollToBottom = () => {
@@ -1479,8 +1585,23 @@ export const Chats: React.FC<ChatsProps> = ({
             };
           }))).filter(Boolean) as Message[];
           
-          setThreads(prev => 
-            prev.map(t => t.id === activeThreadId ? { ...t, messages: decryptedMessages } : t)
+          // Parity Wave K, New 43: save this thread for offline
+          // reading, and re-attach any of its messages still
+          // waiting in the outbox (they are not on the server yet).
+          saveChatSnapshotForThread(activeThreadId, threads.find((th) => th.id === activeThreadId)?.name || activeThreadId, decryptedMessages);
+          const waiting = listOutbox()
+            .filter((item) => item.threadId === activeThreadId)
+            .map((item): Message => ({
+              id: item.id,
+              sender: item.senderName,
+              text: item.displayText,
+              time: new Date(item.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+              self: true,
+              queued: item.status !== 'failed',
+              failed: item.status === 'failed',
+            }));
+          setThreads(prev =>
+            prev.map(t => t.id === activeThreadId ? { ...t, messages: [...decryptedMessages, ...waiting] } : t)
           );
         }
       } catch (err) {
@@ -1491,7 +1612,44 @@ export const Chats: React.FC<ChatsProps> = ({
     loadMessages();
   }, [activeThreadId, user]);
 
-  const activeThread = threads.find(t => t.id === activeThreadId) || threads[0];
+  const activeThreadRaw = threads.find(t => t.id === activeThreadId) || threads[0];
+  // Parity Wave I: a renamed group or a new group photo saved on this
+  // device (before the setup runs) shows here until the server copy loads.
+  const activeThread = activeThreadRaw ? (() => {
+    const o = getGroupDisplayOverride(activeThreadRaw.id);
+    return { ...activeThreadRaw, name: o.name || activeThreadRaw.name, avatar: o.photoUrl || activeThreadRaw.avatar };
+  })() : activeThreadRaw;
+
+  // Parity Wave K, New 43: send messages that waited offline,
+  // in the order they were written, when the connection comes
+  // back. A sent message keeps its place in the thread with the
+  // waiting mark cleared; a failed one is marked failed with its
+  // reason kept in the outbox for the Offline panel.
+  useEffect(() => {
+    let cancelled = false;
+    const flushQueued = async () => {
+      if (!isOnlineNow()) return;
+      const result = await flushOutbox(async (item) => {
+        await giinApi.sendMessage({
+          thread_id: item.threadId,
+          sender_name: item.senderName,
+          text: item.text,
+          user_id: item.userId || undefined,
+        });
+      });
+      if (cancelled) return;
+      if (result.sentIds.length > 0) {
+        setThreads(prev => prev.map(th => ({ ...th, messages: th.messages.map(m => result.sentIds.includes(m.id) ? { ...m, queued: false, failed: false } : m) })));
+      }
+      if (result.failedIds.length > 0) {
+        setThreads(prev => prev.map(th => ({ ...th, messages: th.messages.map(m => result.failedIds.includes(m.id) ? { ...m, queued: false, failed: true } : m) })));
+      }
+    };
+    flushQueued();
+    window.addEventListener('online', flushQueued);
+    return () => { cancelled = true; window.removeEventListener('online', flushQueued); };
+  }, []);
+
 
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1524,6 +1682,15 @@ export const Chats: React.FC<ChatsProps> = ({
       whisperToId = whisperTargetUserId;
     }
 
+    // The exact text the server gets (encrypted for DMs and
+    // whispers) is worked out before the optimistic copy, so the
+    // outbox can replay the real send when the message is written
+    // offline. Parity Wave K, New 43.
+    let dbText = textToSend;
+    if (activeThreadId.startsWith('dm_')) {
+      dbText = await encryptMessage(textToSend, activeThreadId);
+    }
+    const offlineNow = !isOnlineNow();
     // Generate unique random string for message ID (used locally before database saves)
     const localId = Math.random().toString(36).substr(2, 9);
     const newMsg: Message = {
@@ -1532,7 +1699,8 @@ export const Chats: React.FC<ChatsProps> = ({
       text: textToSend,
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       self: true,
-      whisperToId
+      whisperToId,
+      queued: offlineNow,
     };
 
     setThreads(prev => 
@@ -1544,12 +1712,25 @@ export const Chats: React.FC<ChatsProps> = ({
       })
     );
 
+    // Offline: keep the message visible as waiting to send and
+    // queue it in the outbox. It sends on reconnect, in order.
+    if (offlineNow) {
+      enqueueOfflineMessage({
+        id: localId,
+        threadId: activeThreadId,
+        threadTitle: activeThread?.name || activeThreadId,
+        text: dbText,
+        displayText: currentText,
+        senderName: user?.name || 'You',
+        userId: user?.id || undefined,
+        createdAt: new Date().toISOString(),
+      });
+      setWhisperTargetUserId('');
+      return;
+    }
+
     // Save user message to Supabase
     try {
-      let dbText = textToSend;
-      if (activeThreadId.startsWith('dm_')) {
-        dbText = await encryptMessage(textToSend, activeThreadId);
-      }
       await giinApi.sendMessage({
         thread_id: activeThreadId,
         sender_name: user?.name || 'You',
@@ -1560,8 +1741,34 @@ export const Chats: React.FC<ChatsProps> = ({
       setReplyTo(null);
     } catch (err: any) {
       console.error('Failed to send user message to database:', err);
-      // The message was never saved: remove the optimistic copy so it is not
-      // shown as sent, and tell the user why.
+      // A network failure mid-send is queued, not dropped: the
+      // message stays visible as waiting to send and the outbox
+      // sends it on reconnect. Any other failure keeps the old
+      // behaviour: remove the optimistic copy and say why.
+      if (isNetworkError(err) || !isOnlineNow()) {
+        reportRequestFailed();
+        enqueueOfflineMessage({
+          id: localId,
+          threadId: activeThreadId,
+          threadTitle: activeThread?.name || activeThreadId,
+          text: dbText,
+          displayText: currentText,
+          senderName: user?.name || 'You',
+          userId: user?.id || undefined,
+          createdAt: new Date().toISOString(),
+        });
+        setThreads(prev =>
+          prev.map(t => {
+            if (t.id === activeThreadId) {
+              return { ...t, messages: t.messages.map(m => m.id === localId ? { ...m, queued: true, failed: false } : m) };
+            }
+            return t;
+          })
+        );
+        setSendError(t('offline.send_error_hint'));
+        setWhisperTargetUserId('');
+        return;
+      }
       setThreads(prev =>
         prev.map(t => {
           if (t.id === activeThreadId) {
@@ -2294,6 +2501,9 @@ export const Chats: React.FC<ChatsProps> = ({
             const lastMsg = t.messages[t.messages.length - 1];
             const typingUsers = getTypingUsersInThread(t.id);
             const isTyping = typingUsers.length > 0;
+            const displayOverride = getGroupDisplayOverride(t.id);
+            const displayName = displayOverride.name || t.name;
+            const displayAvatar = displayOverride.photoUrl || t.avatar;
             
             return (
               <div 
@@ -2328,17 +2538,18 @@ export const Chats: React.FC<ChatsProps> = ({
                   overflow: 'hidden',
                   flexShrink: 0
                 }}>
-                  {t.avatar && (t.avatar.startsWith('http') || t.avatar.startsWith('data:image')) ? (
-                    <img src={t.avatar} alt={t.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                  {displayAvatar && (displayAvatar.startsWith('http') || displayAvatar.startsWith('data:image')) ? (
+                    <img src={displayAvatar} alt={displayName} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                   ) : (
-                    t.avatar
+                    displayAvatar
                   )}
                 </div>
 
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div className="flex-between" style={{ marginBottom: '0.15rem' }}>
-                    <span style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-main)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                      {t.name}
+                    <span style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-main)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{displayName}</span>
+                      {mutedThreads[t.id] ? <span title={mutedThreadTitle} style={{ display: 'flex' }}><BellOff size={13} color="var(--text-muted)" /></span> : null}
                     </span>
                     <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
                       {lastMsg ? lastMsg.time : ''}
@@ -2444,7 +2655,7 @@ export const Chats: React.FC<ChatsProps> = ({
                   )}
                 </div>
                 <div>
-                  <h3 style={{ fontSize: '1.05rem', fontFamily: 'var(--font-heading)' }}>{activeThread.name}</h3>
+                  <h3 style={{ fontSize: '1.05rem', fontFamily: 'var(--font-heading)', display: 'flex', alignItems: 'center', gap: '6px' }}>{activeThread.name} {mutedThreads[activeThread.id] ? <span title={mutedThreadTitle} style={{ display: 'flex' }}><BellOff size={15} color="var(--text-muted)" /></span> : null}</h3>
                   <span style={{ fontSize: '0.75rem', color: '#10B981', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
                     <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#10B981' }} />
                     <span>{activeThread.isGroup ? 'Group Active' : 'Online'}</span>
@@ -2535,6 +2746,21 @@ export const Chats: React.FC<ChatsProps> = ({
                   }}
                 >
                   {isPoppedOut ? <Minimize2 size={18} /> : <ExternalLink size={18} />}
+                </button>
+                <button
+                  onClick={() => setShowChatSettings(true)}
+                  title={t('chatset.title')}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    color: showChatSettings ? 'var(--color-primary)' : 'var(--text-muted)',
+                    cursor: 'pointer',
+                    transition: 'color 0.2s',
+                    display: 'flex',
+                    alignItems: 'center'
+                  }}
+                >
+                  <Settings size={20} />
                 </button>
                 <button 
                   onClick={() => setShowRightPanel(!showRightPanel)}
@@ -2757,9 +2983,20 @@ export const Chats: React.FC<ChatsProps> = ({
                   )}
 
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '0.2rem' }}>
-                    <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-main)' }}>
-                      {m.sender}
-                    </span>
+                    {activeThread.isGroup && !m.self ? (
+                      <button
+                        type="button"
+                        onClick={() => openMemberProfileByName(m.sender)}
+                        title={t('memberprof.profile')}
+                        style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-main)' }}
+                      >
+                        {m.sender}
+                      </button>
+                    ) : (
+                      <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-main)' }}>
+                        {m.sender}
+                      </span>
+                    )}
                     {meta?.pinned && <Pin size={11} style={{ color: 'var(--color-primary)' }} />}
                     {meta?.starred && <Star size={11} style={{ color: '#FABD02' }} />}
                     <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>
@@ -2850,6 +3087,23 @@ export const Chats: React.FC<ChatsProps> = ({
                       </div>
                     )}
                   </div>
+
+                  {/* Parity Wave K, New 43: waiting to send. */}
+                  {(m.queued || m.failed) && (
+                    <span style={{
+                      marginTop: '0.25rem',
+                      fontSize: '0.65rem',
+                      fontWeight: 700,
+                      padding: '2px 8px',
+                      borderRadius: '9999px',
+                      backgroundColor: m.failed ? 'rgba(239,68,68,0.12)' : 'rgba(250,189,2,0.15)',
+                      color: m.failed ? '#B91C1C' : '#92400E',
+                      border: m.failed ? '1px solid rgba(239,68,68,0.35)' : '1px solid rgba(250,189,2,0.45)',
+                      alignSelf: m.self ? 'flex-end' : 'flex-start',
+                    }}>
+                      {m.failed ? t('offline.send_failed') : t('offline.waiting_to_send')}
+                    </span>
+                  )}
 
                   {/* Reaction Count Badges */}
                   {m.reactions && m.reactions.length > 0 && (
@@ -3687,6 +3941,26 @@ export const Chats: React.FC<ChatsProps> = ({
               <Video size={12} />
               <span>{t('chat.start_meet')}</span>
             </button>
+            <div style={{ display: 'flex', gap: '0.5rem', width: '100%', marginTop: '0.25rem' }}>
+              <button
+                onClick={() => setShowChatSettings(true)}
+                className="premium-btn premium-btn-secondary"
+                style={{ flex: 1, padding: '0.35rem 0.5rem', fontSize: '0.75rem', justifyContent: 'center' }}
+              >
+                <Settings size={12} />
+                <span>{t('chatset.title')}</span>
+              </button>
+              {activeThread.isGroup && (
+                <button
+                  onClick={() => setShowGroupSettings(true)}
+                  className="premium-btn premium-btn-secondary"
+                  style={{ flex: 1, padding: '0.35rem 0.5rem', fontSize: '0.75rem', justifyContent: 'center' }}
+                >
+                  <Users size={12} />
+                  <span>{t('groupset.title')}</span>
+                </button>
+              )}
+            </div>
           </div>
 
           {activeThread.isGroup && (
@@ -3753,9 +4027,14 @@ export const Chats: React.FC<ChatsProps> = ({
                           member.name.split(' ').map((n: string) => n[0]).join('').toUpperCase()
                         )}
                       </div>
-                      <span style={{ fontSize: '0.8rem', fontWeight: 500, color: 'var(--text-main)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={member.name}>
+                      <button
+                        type="button"
+                        onClick={() => openMemberProfile(member)}
+                        title={t('memberprof.profile')}
+                        style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: '0.8rem', fontWeight: 500, color: 'var(--text-main)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textAlign: 'left' }}
+                      >
                         {member.name} {member.id === user?.id ? '(You)' : ''}
-                      </span>
+                      </button>
                     </div>
 
                     {member.id !== user?.id && (
@@ -4577,6 +4856,23 @@ export const Chats: React.FC<ChatsProps> = ({
                         )}
                       </div>
 
+                      {/* Parity Wave K, New 43: waiting to send. */}
+                      {(m.queued || m.failed) && (
+                        <span style={{
+                          marginTop: '0.2rem',
+                          fontSize: '0.65rem',
+                          fontWeight: 700,
+                          padding: '2px 8px',
+                          borderRadius: '9999px',
+                          backgroundColor: m.failed ? 'rgba(239,68,68,0.12)' : 'rgba(250,189,2,0.15)',
+                          color: m.failed ? '#B91C1C' : '#92400E',
+                          border: m.failed ? '1px solid rgba(239,68,68,0.35)' : '1px solid rgba(250,189,2,0.45)',
+                          alignSelf: m.self ? 'flex-end' : 'flex-start',
+                        }}>
+                          {m.failed ? t('offline.send_failed') : t('offline.waiting_to_send')}
+                        </span>
+                      )}
+
                       {m.reactions && m.reactions.length > 0 && (
                         <div style={{ display: 'flex', gap: '0.2rem', marginTop: '0.2rem' }}>
                           {m.reactions.map((r, rIdx) => (
@@ -5224,6 +5520,78 @@ export const Chats: React.FC<ChatsProps> = ({
         }}>
           {toastMessage}
         </div>
+      )}
+
+      {/* Parity Wave I: chat settings, group settings, member profile. */}
+      {showChatSettings && activeThread && (
+        <ChatSettingsPanel
+          threadId={activeThread.id}
+          threadName={activeThread.name}
+          isGroup={activeThread.isGroup}
+          onClose={() => setShowChatSettings(false)}
+          onOpenGroupSettings={activeThread.isGroup ? () => { setShowChatSettings(false); setShowGroupSettings(true); } : undefined}
+          onChanged={() => refreshMuted()}
+        />
+      )}
+      {showGroupSettings && activeThread && activeThread.isGroup && (
+        <GroupSettingsPanel
+          threadId={activeThread.id}
+          groupId={activeThread.id.substring(6)}
+          threadName={activeThread.name}
+          members={activeGroupMembers}
+          user={user}
+          onClose={() => setShowGroupSettings(false)}
+          onGroupChanged={(patch) => {
+            setThreads(prev => prev.map(th => th.id === activeThread.id ? { ...th, name: patch.name || th.name, avatar: patch.photoUrl || th.avatar } : th));
+          }}
+          onMembersChanged={() => setGroupMembersVersion(v => v + 1)}
+          onOpenMemberProfile={(m) => { setShowGroupSettings(false); setProfileMember(m); }}
+        />
+      )}
+      {profileMember && activeThread && (
+        <MemberProfilePanel
+          contextLabel={activeThread.name}
+          memberName={profileMember.name}
+          memberAvatarUrl={profileMember.avatar_url || ''}
+          roleLabel={t(profileMember.role === 'creator' ? 'groupset.role_creator' : profileMember.role === 'admin' ? 'groupset.role_admin' : 'groupset.role_member')}
+          isSelf={profileMember.id === user?.id}
+          email={profileMember.email}
+          joinedLabel={profileMember.joinedAt ? t('memberprof.member_since', { v1: new Date(profileMember.joinedAt).toLocaleDateString() }) : undefined}
+          statusLines={[]}
+          sharedFiles={extractSharedFiles(activeThread.messages).filter(f => f.sender === profileMember.name)}
+          onMessage={() => { const m = profileMember; setProfileMember(null); handleStartChatWithContact(m); }}
+          onVoiceCall={() => { const m = profileMember; const dmId = dmThreadIdFor(m.id); setProfileMember(null); handleStartChatWithContact(m); if (dmId) onStartMeeting(t('chat.voice_call', { v1: m.name }), dmId, false); }}
+          onVideoCall={() => { const m = profileMember; const dmId = dmThreadIdFor(m.id); setProfileMember(null); handleStartChatWithContact(m); if (dmId) onStartMeeting(t('chat.video_meet', { v1: m.name }), dmId, true); }}
+          personMuted={dmThreadIdFor(profileMember.id) ? isThreadMuted(dmThreadIdFor(profileMember.id)) : false}
+          onToggleMutePerson={() => {
+            const dmId = dmThreadIdFor(profileMember.id);
+            if (!dmId) return;
+            const next = isThreadMuted(dmId) ? 'all' : 'muted';
+            setThreadNotifyMode(dmId, next, false);
+            giinApi.saveChatSettings(dmId, next).then((res: any) => {
+              if (res?.ok) setThreadNotifyMode(dmId, next, true);
+            }).catch(() => { /* local copy still applies */ });
+            refreshMuted();
+          }}
+          canAdmin={myGroupRole === 'admin' || myGroupRole === 'creator'}
+          targetIsAdmin={profileMember.role === 'admin'}
+          onMakeAdmin={async () => {
+            const res: any = await giinApi.groupSettingsAction(activeThread.id.substring(6), 'set-role', { userId: profileMember.id, role: 'admin' });
+            if (res?.ok) { setProfileMember({ ...profileMember, role: 'admin' }); setGroupMembersVersion(v => v + 1); }
+            else { setToastMessage(res?.message || t('groupset.could_not_change_role')); setTimeout(() => setToastMessage(''), 3000); }
+          }}
+          onRemoveAdmin={async () => {
+            const res: any = await giinApi.groupSettingsAction(activeThread.id.substring(6), 'set-role', { userId: profileMember.id, role: 'member' });
+            if (res?.ok) { setProfileMember({ ...profileMember, role: 'member' }); setGroupMembersVersion(v => v + 1); }
+            else { setToastMessage(res?.message || t('groupset.could_not_change_role')); setTimeout(() => setToastMessage(''), 3000); }
+          }}
+          onRemove={async () => {
+            const res: any = await giinApi.groupSettingsAction(activeThread.id.substring(6), 'remove-member', { userId: profileMember.id });
+            if (res?.ok) { setProfileMember(null); setGroupMembersVersion(v => v + 1); setToastMessage(t('groupset.member_removed')); setTimeout(() => setToastMessage(''), 3000); }
+            else { setToastMessage(res?.message || t('groupset.could_not_remove_member')); setTimeout(() => setToastMessage(''), 3000); }
+          }}
+          onClose={() => setProfileMember(null)}
+        />
       )}
 
       {/* Slide-down In-App Notification Banner */}

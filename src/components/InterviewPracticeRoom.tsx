@@ -25,9 +25,10 @@
 // microphone cannot work on this device can still join, and the note
 // under the button tells them to tell the interviewers.
 import React, { useEffect, useRef, useState } from 'react';
-import { Video, VideoOff, Mic, MicOff, Maximize, Minimize, CheckCircle2, XCircle, Loader2, ArrowRight, ArrowLeft, RefreshCw } from 'lucide-react';
+import { Video, VideoOff, Mic, MicOff, Maximize, Minimize, CheckCircle2, XCircle, Loader2, ArrowRight, ArrowLeft, RefreshCw, Bot } from 'lucide-react';
 import { t } from '../i18n';
 import { CameraLightCheck } from './CameraLightCheck';
+import { AiPracticeInterviewer } from './AiPracticeInterviewer';
 import type { LightStatus } from './CameraLightCheck';
 
 type CheckStatus = 'checking' | 'pass' | 'fail';
@@ -61,6 +62,10 @@ export const InterviewPracticeRoom: React.FC<InterviewPracticeRoomProps> = ({
   const [fullscreenOn, setFullscreenOn] = useState(false);
   const [fullscreenSupported, setFullscreenSupported] = useState(true);
   const [runId, setRunId] = useState(0);
+  // Parity Wave J, New 28: the AI practice interviewer lives beside
+  // the device checks, in the same practice room. The AI screen is an
+  // honest NOT_CONNECTED state until an AI service key exists.
+  const [practiceMode, setPracticeMode] = useState<'devices' | 'ai'>('devices');
   // Phase 5 (C9): lighting is measured from the camera image; framing
   // is a guided self-check (there is no face-detection model in this
   // app, so the candidate confirms their face is inside the oval).
@@ -222,6 +227,18 @@ export const InterviewPracticeRoom: React.FC<InterviewPracticeRoomProps> = ({
   const fullscreenStatus: CheckStatus = !fullscreenSupported ? 'fail' : fullscreenTested ? 'pass' : 'checking';
   const allPassed = cameraStatus === 'pass' && micStatus === 'pass' && fullscreenTested;
 
+  if (practiceMode === 'ai') {
+    return (
+      <AiPracticeInterviewer
+        interviewTitle={interviewTitle}
+        candidateName={candidateName}
+        onOpenDevicePractice={() => setPracticeMode('devices')}
+        onBack={() => setPracticeMode('devices')}
+        onStartRealInterview={onStartRealInterview}
+      />
+    );
+  }
+
   return (
     <div className="flex-center" style={{ minHeight: '80vh', padding: '1.5rem', overflowY: 'auto' }}>
       <div ref={boxRef} className="glass-panel" style={{ maxWidth: '560px', width: '100%', padding: '2rem', display: 'flex', flexDirection: 'column', gap: '1.25rem', backgroundColor: 'var(--bg-app)' }}>
@@ -235,6 +252,14 @@ export const InterviewPracticeRoom: React.FC<InterviewPracticeRoomProps> = ({
           <p style={{ fontSize: '0.9rem', color: 'var(--text-muted)', margin: '0.5rem 0 0', lineHeight: 1.5 }}>
             {t('interview.practice_room_intro')}
           </p>
+          <button
+            type="button"
+            onClick={() => setPracticeMode('ai')}
+            className="premium-btn premium-btn-secondary"
+            style={{ marginTop: '0.75rem', height: '40px', padding: '0 0.9rem', fontSize: '0.85rem' }}
+          >
+            <Bot size={15} /> {t('interview.ai_practice')}
+          </button>
         </div>
 
         {/* Camera preview with a framing guide: the candidate sees

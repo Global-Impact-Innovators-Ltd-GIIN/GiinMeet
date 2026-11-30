@@ -23,6 +23,9 @@ import { PayoutsPanel } from './components/PayoutsPanel';
 import { CreatorSubscriptionsPanel } from './components/CreatorSubscriptionsPanel';
 import { HelpCenter } from './components/HelpCenter';
 import { Auth } from './components/Auth';
+import { PinGate } from './components/PinGate';
+import { OfflineBanner } from './components/OfflineBanner';
+import { OfflinePanel } from './components/OfflinePanel';
 import { LibrarySection } from './components/LibrarySection';
 import { LessonsPanel } from './components/LessonsPanel';
 import { HighlightsPanel } from './components/HighlightsPanel';
@@ -45,6 +48,7 @@ import { completeCallLocal, completeLatestDialing, loadCallHistory, markCallAnsw
 import { loadAndApplySharedBrand } from './utils/brand';
 import { encryptMessage, decryptMessage } from './services/e2ee';
 import { tierForProfile, type PlanTier } from './utils/tiers';
+import { shouldNotifyForThread } from './utils/chatSettings';
 
 
 interface Meeting {
@@ -194,7 +198,7 @@ function App() {
     }
     if (hash.startsWith('#/')) {
       const view = hash.substring(2).split('?')[0].split('/')[0];
-      if (['dashboard', 'chats', 'calls', 'contacts', 'library', 'lessons', 'highlights', 'schedule', 'help', 'settings', 'billing', 'teams', 'interviews', 'tests', 'channels', 'communities', 'status', 'voicerooms', 'wallet', 'payouts', 'subscriptions'].includes(view)) {
+      if (['dashboard', 'chats', 'calls', 'contacts', 'library', 'lessons', 'highlights', 'schedule', 'help', 'settings', 'billing', 'teams', 'interviews', 'tests', 'channels', 'communities', 'status', 'voicerooms', 'wallet', 'payouts', 'subscriptions', 'offline'].includes(view)) {
         return view;
       }
     }
@@ -204,7 +208,7 @@ function App() {
     const storedView = localStorage.getItem('giin_view');
     // 'superadmin' is no longer a dashboard view, the portal lives
     // at /superadmin, so a stale stored view falls back to dashboard.
-    const knownViews = ['dashboard', 'chats', 'calls', 'contacts', 'library', 'lessons', 'highlights', 'schedule', 'help', 'settings', 'billing', 'teams', 'interviews', 'tests', 'channels', 'communities', 'status', 'voicerooms', 'wallet', 'payouts', 'subscriptions'];
+    const knownViews = ['dashboard', 'chats', 'calls', 'contacts', 'library', 'lessons', 'highlights', 'schedule', 'help', 'settings', 'billing', 'teams', 'interviews', 'tests', 'channels', 'communities', 'status', 'voicerooms', 'wallet', 'payouts', 'subscriptions', 'offline'];
     return storedView && knownViews.includes(storedView) ? storedView : 'dashboard';
   });
   // Parity Wave G, Highlights (New 9): the highlight id carried by
@@ -220,6 +224,50 @@ function App() {
   });
   // Phase C2a (3): re-render the shell when the UI language changes.
   useUiLanguage();
+  // Parity Wave K, New 42: PIN second step after sign-in.
+  // pinGateNeeded is null while the status check runs, true while
+  // the PIN screen must show, false once the caller is past the
+  // gate. The verified flag lives in sessionStorage (this tab
+  // only, gone when the tab closes) and is cleared on sign-out.
+  const [pinGateNeeded, setPinGateNeeded] = useState<boolean | null>(null);
+
+  // After sign-in, check whether this account has two-step
+  // verification on. When the setup has not run (NOT_CONFIGURED)
+  // or the check itself fails, the app opens without a gate and
+  // the Security screen says so honestly: a failed check fails
+  // open, it never locks the user out of their own account.
+  useEffect(() => {
+    if (!user) {
+      setPinGateNeeded(null);
+      return;
+    }
+    try {
+      if (sessionStorage.getItem('giinmeet_pin_verified') === user.id) {
+        setPinGateNeeded(false);
+        return;
+      }
+    } catch { /* session storage unavailable: check the server */ }
+    let cancelled = false;
+    giinApi.getPinStatus().then((status: any) => {
+      if (cancelled) return;
+      setPinGateNeeded(!!(status?.ok && status.enabled));
+    });
+    return () => { cancelled = true; };
+  }, [user]);
+
+  const handlePinVerified = () => {
+    if (user) {
+      try { sessionStorage.setItem('giinmeet_pin_verified', user.id); } catch { /* ignore */ }
+    }
+    setPinGateNeeded(false);
+  };
+
+  const handlePinSignOut = async () => {
+    try { sessionStorage.removeItem('giinmeet_pin_verified'); } catch { /* ignore */ }
+    try { await supabase.auth.signOut(); } catch (err) { console.warn('Signout issue:', err); }
+    localStorage.clear();
+    window.location.reload();
+  };
   const [isPremium, setIsPremium] = useState<boolean>(() => {
     return localStorage.getItem('giin_premium') === 'true';
   });
@@ -870,10 +918,10 @@ function App() {
                       avatarBg,
                       isGroup: false,
                       status: 'Online',
-                      unreadCount: activeThreadIdRef.current !== newMsg.thread_id || currentViewRef.current !== 'chats' ? 1 : 0,
+                      unreadCount: (activeThreadIdRef.current !== newMsg.thread_id || currentViewRef.current !== 'chats') && shouldNotifyForThread(newMsg.thread_id, false) ? 1 : 0,
                       messages: [mappedMsg]
                     };
-                    if (newMsg.user_id !== user.id) {
+                    if (newMsg.user_id !== user.id && shouldNotifyForThread(newMsg.thread_id, false)) {
                       triggerInAppNotification(profile.name || 'New Contact', text);
                     }
                     setThreads(current => {
@@ -893,10 +941,10 @@ function App() {
                       avatarBg: '#10B981',
                       isGroup: true,
                       status: 'Online',
-                      unreadCount: activeThreadIdRef.current !== newMsg.thread_id || currentViewRef.current !== 'chats' ? 1 : 0,
+                      unreadCount: (activeThreadIdRef.current !== newMsg.thread_id || currentViewRef.current !== 'chats') && shouldNotifyForThread(newMsg.thread_id, hasMention) ? 1 : 0,
                       messages: [mappedMsg]
                     };
-                    if (newMsg.user_id !== user.id) {
+                    if (newMsg.user_id !== user.id && shouldNotifyForThread(newMsg.thread_id, hasMention)) {
                       if (hasMention) {
                         triggerInAppNotification(t('app.mentioned_you', { v1: newMsg.sender_name }), text);
                       }
@@ -917,9 +965,13 @@ function App() {
                 if (thread.messages.some((m: any) => m.id === mappedMsg.id)) return thread;
 
                 const isCurrent = thread.id === activeThreadIdRef.current && currentViewRef.current === 'chats';
-                const unreadCount = !isCurrent && newMsg.user_id !== user.id ? (thread.unreadCount || 0) + 1 : 0;
+                // Parity Wave I: a muted thread raises no banner, no
+                // chime and no unread badge; mentions-only raises one
+                // only when the message mentions the user by name.
+                const notifyThisThread = shouldNotifyForThread(thread.id, hasMention);
+                const unreadCount = !isCurrent && newMsg.user_id !== user.id && notifyThisThread ? (thread.unreadCount || 0) + 1 : 0;
 
-                if (!isCurrent && newMsg.user_id !== user.id) {
+                if (!isCurrent && newMsg.user_id !== user.id && notifyThisThread) {
                   if (isGroup) {
                     if (hasMention) {
                       triggerInAppNotification(t('app.mentioned_you', { v1: newMsg.sender_name }), text);
@@ -2841,6 +2893,21 @@ function App() {
     return <Auth brandName={brandName} brandSlogan={brandSlogan} logoUrl={logoUrl} onAuthSuccess={handleAuthSuccess} />;
   }
 
+  // Parity Wave K, New 42: the PIN second step. While the status
+  // check runs, a plain checking line shows instead of the app,
+  // so the app never flashes open before the gate.
+  if (user && pinGateNeeded === null) {
+    return (
+      <div style={{ width: '100vw', height: '100dvh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg-app)' }}>
+        <p style={{ fontSize: '0.95rem', color: 'var(--text-muted)' }}>{t('pin.verifying')}</p>
+      </div>
+    );
+  }
+
+  if (user && pinGateNeeded) {
+    return <PinGate userEmail={userEmail} onVerified={handlePinVerified} onSignOut={handlePinSignOut} />;
+  }
+
   // Phone meeting room: while a live meeting fills the screen, the
   // app bottom nav is hidden (it would steal 65px and sit under the
   // meeting controls) and main drops its 85px bottom-nav reserve
@@ -3895,7 +3962,7 @@ function App() {
               </div>
 
               <h2 className="header-title" style={{ fontWeight: 700, textTransform: 'capitalize', fontFamily: 'var(--font-heading)' }}>
-                {currentView === 'help' ? 'Help Center & Support' : currentView === 'chats' ? 'Chat Center' : currentView === 'calls' ? t('nav.calls') : currentView === 'call-link' ? t('nav.calls') : currentView === 'meeting' ? 'Active Call Room' : currentView === 'library' ? t('nav.library') : currentView === 'highlights' ? t('nav.highlights') : currentView === 'lessons' ? t('nav.lessons') : currentView === 'schedule' ? t('nav.schedule') : currentView === 'channels' ? t('nav.channels') : currentView === 'communities' ? t('nav.communities') : currentView === 'status' ? t('nav.status') : currentView === 'voicerooms' ? t('nav.voicerooms') : currentView === 'wallet' ? t('nav.wallet') : currentView === 'payouts' ? t('nav.payouts') : currentView === 'subscriptions' ? t('nav.subscriptions') : currentView}
+                {currentView === 'help' ? 'Help Center & Support' : currentView === 'chats' ? 'Chat Center' : currentView === 'calls' ? t('nav.calls') : currentView === 'call-link' ? t('nav.calls') : currentView === 'meeting' ? 'Active Call Room' : currentView === 'library' ? t('nav.library') : currentView === 'highlights' ? t('nav.highlights') : currentView === 'lessons' ? t('nav.lessons') : currentView === 'schedule' ? t('nav.schedule') : currentView === 'channels' ? t('nav.channels') : currentView === 'communities' ? t('nav.communities') : currentView === 'status' ? t('nav.status') : currentView === 'voicerooms' ? t('nav.voicerooms') : currentView === 'wallet' ? t('nav.wallet') : currentView === 'payouts' ? t('nav.payouts') : currentView === 'subscriptions' ? t('nav.subscriptions') : currentView === 'offline' ? t('offline.title') : currentView}
               </h2>
             </div>
 
@@ -4139,6 +4206,7 @@ function App() {
                         } catch (err) {
                           console.warn('Signout issue:', err);
                         }
+                        try { sessionStorage.removeItem('giinmeet_pin_verified'); } catch { /* ignore */ }
                         localStorage.clear();
                         window.location.reload();
                       }}
@@ -4173,6 +4241,9 @@ function App() {
           overflowY: currentView === 'meeting' ? 'hidden' : 'auto',
           backgroundColor: 'transparent'
         }}>
+          {currentView !== 'meeting' && (
+            <OfflineBanner onOpenOffline={() => setCurrentView('offline')} />
+          )}
           {announcementBanner && currentView !== 'meeting' && (
             <div style={{
               background: 'var(--color-accent)',
@@ -4419,6 +4490,10 @@ function App() {
               userSocialHandles={user?.social_handles || {}}
               onUpdateProfile={handleUpdateProfile}
             />
+          )}
+
+          {currentView === 'offline' && (
+            <OfflinePanel onOpenChat={(threadId) => { setActiveThreadId(threadId); setCurrentView('chats'); }} />
           )}
 
           {currentView === 'billing' && (
