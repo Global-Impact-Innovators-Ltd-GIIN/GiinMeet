@@ -9,8 +9,9 @@ import {
   SendHorizontal, Edit2, ShieldCheck, AlertTriangle, Copy, Check, Settings,
   MoreHorizontal, BarChart3, Volume2, VolumeX, Info, Languages, Sparkles, Sliders, Minimize2, Maximize2, Smile,
   LogOut, UserCheck, User, Keyboard, X, Hand, Paperclip, ListChecks, Plus, Trash2, GripVertical, ExternalLink,
-  ChevronUp, HelpCircle, Download, Search, GraduationCap
+  ChevronUp, HelpCircle, Download, Search, GraduationCap, Share2, RotateCcw
 } from 'lucide-react';
+import { Tooltip } from './Tooltip';
 import { ScreenAnnotation } from './ScreenAnnotation';
 import { WorkspacePanel } from './WorkspacePanel';
 import { DeviceSettingsModal } from './DeviceSettingsModal';
@@ -1154,7 +1155,6 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   // stays poor for a while, the watcher below republishes the camera
   // (and any screen share) at a low encoding; it steps back up when
   // the connection recovers. Audio is never touched, voices stay first.
-  const [isLowVideoQuality, setIsLowVideoQuality] = useState(false);
   const videoQualityLevelRef = useRef<'high' | 'low'>('high');
 
   // Publish (or replace) one local track on the LiveKit room. This is the
@@ -1271,7 +1271,6 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   const applyLocalVideoQuality = async (level: 'high' | 'low') => {
     if (videoQualityLevelRef.current === level) return;
     videoQualityLevelRef.current = level;
-    setIsLowVideoQuality(level === 'low');
     // Phase B (21): when the connection forces a step-down, offer
     // low-bandwidth mode, it is the bigger saving (camera off).
     if (level === 'low' && !lowBandwidthRef.current) setShowLowBandwidthSuggestion(true);
@@ -1657,8 +1656,7 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   const handRaiseRef = useClickOutside<HTMLDivElement>(() => setShowHandRaiseMenu(false), showHandRaiseMenu);
   const infoCardRef = useRef<HTMLDivElement | null>(null);
   const infoToggleDesktopRef = useRef<HTMLButtonElement | null>(null);
-  const infoToggleMobileRef = useRef<HTMLButtonElement | null>(null);
-  useClickOutsideMany([infoCardRef, infoToggleDesktopRef, infoToggleMobileRef], () => setShowMeetingInfo(false), showMeetingInfo);
+  useClickOutsideMany([infoCardRef, infoToggleDesktopRef], () => setShowMeetingInfo(false), showMeetingInfo);
   const [reportReason, setReportReason] = useState('spam');
   const [reportDetail, setReportDetail] = useState('');
   const [reportSent, setReportSent] = useState(false);
@@ -10118,12 +10116,14 @@ ${interviewCode}`);
         <div className="meeting-topbar-actions" style={{ display: 'flex', alignItems: 'center', gap: '1rem', fontSize: '0.85rem' }}>
           {/* Phone only: connection dot and meeting timer live here, in
               the slim top strip, so the bottom bar stays one compact row. */}
-          <span className="mobile-room-meta" style={{ display: 'none', alignItems: 'center', gap: '0.4rem', fontSize: '0.75rem', fontWeight: 600, color: '#E2E8F0' }}>
+          <Tooltip label={t('room.connection_status', { v1: connectionQuality === 'excellent' ? 'Excellent' : connectionQuality === 'good' ? 'Good' : connectionQuality === 'poor' ? 'Weak' : connectionQuality === 'lost' ? 'Poor' : 'Good' })} tapMode="activate">
+          <span className="mobile-room-meta" style={{ alignItems: 'center', gap: '0.4rem', fontSize: '0.75rem', fontWeight: 600, color: '#E2E8F0' }}>
             <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: connectionQuality === 'excellent' || connectionQuality === 'good' ? '#10B981' : connectionQuality === 'poor' ? '#F59E0B' : connectionQuality === 'lost' ? '#EF4444' : '#64748B' }} />
             <Clock size={12} color="var(--color-accent)" />
             {formatElapsedTime(elapsedSeconds)}
             {isRecording && <span style={{ color: '#EF4444' }}>REC</span>}
           </span>
+          </Tooltip>
           {/* Wave F: shield pill in the room header while this
               meeting is a live interview, so everyone in the room
               sees whether screenshots are blocked. */}
@@ -10131,18 +10131,21 @@ ${interviewCode}`);
             <ScreenshotShieldPill enabled={interviewScreenshotOn} />
           )}
           {/* Participant count */}
+          <Tooltip label={t('room.people_in_this_meeting_including', { v1: participants.length + 1 })} tapMode="activate">
           <span
             style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', color: '#F1F5F9', fontWeight: 600 }}
-            title={t('room.people_in_this_meeting_including', { v1: participants.length + 1 })}
+            aria-label={t('room.people_in_this_meeting_including', { v1: participants.length + 1 })}
           >
             <Users size={14} color="var(--color-accent)" />
             {participants.length + 1}
           </span>
+          </Tooltip>
+          <Tooltip label={t('room.minimize')} tapMode="activate">
           <button 
             onClick={() => onMinimizeToggle?.(true)}
             className="premium-btn premium-btn-secondary"
             style={{
-              padding: '0.35rem 0.75rem',
+              padding: '0.35rem 0.55rem',
               fontSize: '0.75rem',
               display: 'flex',
               alignItems: 'center',
@@ -10150,19 +10153,37 @@ ${interviewCode}`);
               border: '1px solid var(--border-color)',
               borderRadius: '4px'
             }}
-            title={t('room.minimize_to_floating_window')}
+            aria-label={t('room.minimize')}
           >
             <Minimize2 size={14} />
-            <span className="hide-mobile-text">{t('room.minimize')}</span>
           </button>
+          </Tooltip>
+          <Tooltip label={isFullscreen ? t('interview.practice_exit_fullscreen') : t('interview.enter_full_screen')} tapMode="activate">
+          <button
+            onClick={toggleFullscreen}
+            className="premium-btn premium-btn-secondary"
+            style={{
+              padding: '0.35rem 0.55rem',
+              fontSize: '0.75rem',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '4px',
+              border: '1px solid var(--border-color)',
+              borderRadius: '4px'
+            }}
+            aria-label={isFullscreen ? t('interview.practice_exit_fullscreen') : t('interview.enter_full_screen')}
+          >
+            {isFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+          </button>
+          </Tooltip>
 
-          {!isP2PCall && (
+            <Tooltip label={t('room.invite_info')} tapMode="activate">
             <button 
               ref={infoToggleDesktopRef}
-              onClick={() => setShowMeetingInfo(!showMeetingInfo)}
+              onClick={() => setShowMeetingInfo(!showMeetingInfo)} aria-label={t('room.invite_info')}
               className="premium-btn premium-btn-secondary"
               style={{
-                padding: '0.35rem 0.75rem',
+                padding: '0.35rem 0.55rem',
                 fontSize: '0.75rem',
                 display: 'flex',
                 alignItems: 'center',
@@ -10171,11 +10192,9 @@ ${interviewCode}`);
                 borderRadius: '4px'
               }}
             >
-              <Users size={14} />
-              <Info size={14} />
-              <span className="hide-mobile-text">{t('room.invite_info')}</span>
+              <Share2 size={14} />
             </button>
-          )}
+            </Tooltip>
           {/* Security details hidden to run silently in the background */}
         </div>
       </div>
@@ -15449,31 +15468,6 @@ ${interviewCode}`);
           <div className="meeting-toolbar-left" style={{ gap: '0.5rem' }}>
             <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>ID: </span>
             <span style={{ color: 'var(--text-main)', fontWeight: 600, fontSize: '0.85rem' }}>{meetingId.slice(0, 8)}</span>
-            {/* Phase A (5): small non-technical connection indicator ,
-                a dot plus plain words. The millisecond number lives
-                only in the tooltip, never on the toolbar. When video
-                quality has stepped down, the label says so plainly. */}
-            {(() => {
-              const qualityWord = connectionQuality === 'excellent' ? 'Excellent' : connectionQuality === 'good' ? 'Good' : connectionQuality === 'poor' ? 'Weak' : connectionQuality === 'lost' ? 'Poor' : null;
-              const latencies = Object.values(peerStates)
-                .map(p => p.latency)
-                .filter((l): l is number => typeof l === 'number');
-              const avg = latencies.length > 0 ? Math.round(latencies.reduce((a, b) => a + b, 0) / latencies.length) : null;
-              const word = qualityWord || (avg === null ? null : avg < 150 ? 'Good' : avg < 400 ? 'Weak' : 'Poor');
-              if (!word) return null;
-              const color = word === 'Excellent' || word === 'Good' ? '#10B981' : word === 'Weak' ? '#F59E0B' : '#EF4444';
-              return (
-                <button
-                  onClick={() => void setLowBandwidthMode(!lowBandwidthRef.current)}
-                  title={lowBandwidth ? t('room.low_data_on_tap_off') : t('room.quality_tap_low_data')}
-                  aria-label={t('room.connection_status', { v1: word.toLowerCase() })}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', marginLeft: '0.5rem', color, fontSize: '0.8rem', fontWeight: 600, background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
-                >
-                  <span style={{ width: '10px', height: '10px', borderRadius: '50%', backgroundColor: color }} />
-                  {word} connection{isLowVideoQuality ? ' · lower video quality' : ''}{lowBandwidth ? ' · low data' : ''}
-                </button>
-              );
-            })()}
             {/* Phase D (37): media encryption state, in plain words. */}
             {e2eeEnabled && (
               <span
@@ -15492,46 +15486,16 @@ ${interviewCode}`);
                 server on its own while on a direct connection, but the
                 host can also force one retry from here. */}
             {engineType === 'P2P' && isAdmin && (
+              <Tooltip label={t('room.retry_video')} tapMode="activate">
               <button
                 onClick={handleRetryLiveKit}
                 className="premium-btn premium-btn-secondary"
-                style={{ padding: '0.35rem 0.7rem', fontSize: '0.75rem', borderRadius: '6px', height: '28px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                title={t('room.the_room_is_on_a')}
+                style={{ padding: '0.35rem 0.55rem', fontSize: '0.75rem', borderRadius: '6px', height: '28px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                aria-label={t('room.retry_video')}
               >
-                {t('room.retry_video')}
+                <RotateCcw size={14} />
               </button>
-            )}
-            <button 
-              ref={infoToggleMobileRef}
-              onClick={() => setShowMeetingInfo(!showMeetingInfo)}
-              className="premium-btn premium-btn-secondary" 
-              style={{ padding: '0.35rem 0.7rem', fontSize: '0.75rem', borderRadius: '6px', height: '28px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-              title={t('room.view_meeting_info_and_share')}
-            >
-              {t('room.share')}
-            </button>
-            {/* Meeting timer */}
-            <span
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.35rem',
-                marginLeft: '0.5rem',
-                color: 'var(--text-main)',
-                fontSize: '0.85rem',
-                fontWeight: 600,
-                fontFamily: 'monospace'
-              }}
-              title={t('room.time_in_this_meeting')}
-            >
-              <Clock size={14} color="var(--color-accent)" />
-              {formatElapsedTime(elapsedSeconds)}
-            </span>
-            {isRecording && (
-              <span className="rec-indicator" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '4px 10px', borderRadius: '999px', backgroundColor: 'rgba(239, 68, 68, 0.15)', border: '1px solid rgba(239, 68, 68, 0.5)', color: '#FCA5A5', fontSize: '0.8rem', fontWeight: 700 }}>
-                <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#EF4444' }} />
-                REC {formatElapsedTime(recordingSeconds)} - on this device
-              </span>
+              </Tooltip>
             )}
             {/* Phase A (5): the old "{avg} ms" text lived here, the
                 plain-words indicator above replaces it. */}
@@ -15543,9 +15507,10 @@ ${interviewCode}`);
                 The round button still mutes with one tap, the chevron
                 only opens the device choice. */}
             <div style={{ display: 'flex', alignItems: 'center', position: 'relative', flexShrink: 0 }}>
+              <Tooltip label={isMuted ? t('room.unmute_mic') : t('room.mute_mic')} tapMode="activate">
               <button
                 className="toolbar-control-btn"
-                onClick={toggleMute} disabled={isAudience} aria-disabled={isAudience}
+                onClick={toggleMute} disabled={isAudience} aria-disabled={isAudience} aria-label={isMuted ? t('room.unmute_mic') : t('room.mute_mic')}
                 style={{
                   width: '40px',
                   height: '40px',
@@ -15559,16 +15524,16 @@ ${interviewCode}`);
                   cursor: 'pointer',
                   transition: 'all var(--transition-fast)'
                 }}
-                title={isMuted ? "Unmute Mic" : "Mute Mic"}
               >
                 {isMuted ? <MicOff size={18} /> : <Mic size={18} />}
               </button>
+              </Tooltip>
+              <Tooltip label={t('room.choose_mic_speaker')} tapMode="activate">
               <button
                 type="button"
                 className="device-chevron"
                 onClick={(e) => toggleDeviceMenu('audio', e)}
-                aria-label="Choose microphone and speaker"
-                title="Choose microphone and speaker"
+                aria-label={t('room.choose_mic_speaker')}
                 style={{
                   width: '18px',
                   height: '40px',
@@ -15587,6 +15552,7 @@ ${interviewCode}`);
               >
                 <ChevronUp size={12} />
               </button>
+              </Tooltip>
             </div>
 
             {/* Noise cleaning lives in the More menu now. */}
@@ -15595,9 +15561,10 @@ ${interviewCode}`);
                 The round button still turns video on and off with one
                 tap, the chevron only opens the camera choice. */}
             <div style={{ display: 'flex', alignItems: 'center', position: 'relative', flexShrink: 0 }}>
+              <Tooltip label={isVideoOn ? t('room.camera_off') : t('room.camera_on')} tapMode="activate">
               <button
                 className="toolbar-control-btn"
-                onClick={toggleVideo} disabled={isAudience} aria-disabled={isAudience}
+                onClick={toggleVideo} disabled={isAudience} aria-disabled={isAudience} aria-label={isVideoOn ? t('room.camera_off') : t('room.camera_on')}
                 style={{
                   width: '40px',
                   height: '40px',
@@ -15611,16 +15578,16 @@ ${interviewCode}`);
                   cursor: 'pointer',
                   transition: 'all var(--transition-fast)'
                 }}
-                title={isVideoOn ? "Turn Camera Off" : "Turn Camera On"}
               >
                 {isVideoOn ? <VideoIcon size={18} /> : <VideoOff size={18} />}
               </button>
+              </Tooltip>
+              <Tooltip label={t('room.choose_camera')} tapMode="activate">
               <button
                 type="button"
                 className="device-chevron"
                 onClick={(e) => toggleDeviceMenu('video', e)}
-                aria-label="Choose camera"
-                title="Choose camera"
+                aria-label={t('room.choose_camera')}
                 style={{
                   width: '18px',
                   height: '40px',
@@ -15639,6 +15606,7 @@ ${interviewCode}`);
               >
                 <ChevronUp size={12} />
               </button>
+              </Tooltip>
             </div>
 
             {/* Speaker output, with a device picker chevron. The
@@ -15648,9 +15616,10 @@ ${interviewCode}`);
                 full: the speaker list stays one tap away in the
                 microphone chevron menu, and mute lives in More. */}
             <div className="mobile-hidden" style={{ display: 'flex', alignItems: 'center', position: 'relative', flexShrink: 0 }}>
+              <Tooltip label={isSpeakersMuted ? t('room.unmute_speakers') : t('room.mute_speakers')} tapMode="activate">
               <button
                 className="toolbar-control-btn"
-                onClick={() => setIsSpeakersMuted(!isSpeakersMuted)}
+                onClick={() => setIsSpeakersMuted(!isSpeakersMuted)} aria-label={isSpeakersMuted ? t('room.unmute_speakers') : t('room.mute_speakers')}
                 style={{
                   width: '40px',
                   height: '40px',
@@ -15664,16 +15633,16 @@ ${interviewCode}`);
                   cursor: 'pointer',
                   transition: 'all var(--transition-fast)'
                 }}
-                title={isSpeakersMuted ? 'Unmute speakers' : 'Mute speakers'}
               >
                 {isSpeakersMuted ? <VolumeX size={18} /> : <Volume2 size={18} />}
               </button>
+              </Tooltip>
+              <Tooltip label={t('room.choose_speaker')} tapMode="activate">
               <button
                 type="button"
                 className="device-chevron"
                 onClick={(e) => toggleDeviceMenu('speaker', e)}
-                aria-label="Choose speaker"
-                title="Choose speaker"
+                aria-label={t('room.choose_speaker')}
                 style={{
                   width: '18px',
                   height: '40px',
@@ -15692,14 +15661,16 @@ ${interviewCode}`);
               >
                 <ChevronUp size={12} />
               </button>
+              </Tooltip>
             </div>
 
             {/* Screen Share: hidden for the interview candidate,
                 who cannot share their screen in an interview. */}
+            <Tooltip label={isScreenShareBlockedForGuests && !isAdmin ? t('room.screenshare_blocked') : t('room.toggle_screenshare')} tapMode="activate">
             <button
               className="toolbar-control-btn"
               disabled={screenShareStarting}
-              onClick={handleToggleScreenShare}
+              onClick={handleToggleScreenShare} aria-label={isScreenShareBlockedForGuests && !isAdmin ? t('room.screenshare_blocked') : t('room.toggle_screenshare')}
               style={{
                 width: '40px',
                 height: '40px',
@@ -15714,10 +15685,10 @@ ${interviewCode}`);
                 transition: 'all var(--transition-fast)',
                 opacity: (isScreenShareBlockedForGuests && !isAdmin) ? 0.5 : 1
               }}
-              title={isScreenShareBlockedForGuests && !isAdmin ? "Screen Sharing Blocked by Host" : "Toggle Screenshare"}
             >
               <Monitor size={18} />
             </button>
+            </Tooltip>
 
             {/* Speakers mute lives in the More menu now. */}
 
@@ -15728,7 +15699,8 @@ ${interviewCode}`);
 
             {/* Hand Raise / Lower. Hidden on phones: the button lives in
                 the More menu there, so the bottom bar stays one row. */}
-            <div ref={handRaiseRef} className="mobile-hidden" style={{ position: 'relative' }}>
+            <div ref={handRaiseRef} style={{ position: 'relative' }}>
+              <Tooltip label={localHandRaised ? t('room.lower_hand') : t('room.raise_hand')} tapMode="activate">
               <button 
                 className="toolbar-control-btn"
                 onClick={() => {
@@ -15751,10 +15723,11 @@ ${interviewCode}`);
                   cursor: 'pointer',
                   transition: 'all var(--transition-fast)'
                 }}
-                title={localHandRaised ? t('room.lower_hand_reason', { v1: handRaiseReason || 'None' }) : "Raise Hand"}
+                aria-label={localHandRaised ? t('room.lower_hand') : t('room.raise_hand')}
               >
                 <Hand size={18} />
               </button>
+              </Tooltip>
               
               {/* Tap outside the sheet to close it (mobile) */}
             {showHandRaiseMenu && window.innerWidth < 768 && (
@@ -15817,10 +15790,10 @@ ${interviewCode}`);
                     width: '100%'
                   }}>
                     {[
-                      { label: t('room.question'), value: 'Question', desc: 'Ask a question', color: '#3B82F6', bg: 'rgba(59, 130, 246, 0.12)' },
-                      { label: t('room.comment'), value: 'Comment', desc: 'Share a thought', color: '#10B981', bg: 'rgba(16, 185, 129, 0.12)' },
-                      { label: t('room.idea'), value: 'Idea', desc: 'Suggest an idea', color: '#F59E0B', bg: 'rgba(245, 158, 11, 0.12)' },
-                      { label: t('room.urgent'), value: 'Urgent', desc: 'Interrupt host', color: '#EF4444', bg: 'rgba(239, 68, 68, 0.12)' }
+                      { label: t('room.question'), value: 'Question', color: '#3B82F6', bg: 'rgba(59, 130, 246, 0.12)' },
+                      { label: t('room.comment'), value: 'Comment', color: '#10B981', bg: 'rgba(16, 185, 129, 0.12)' },
+                      { label: t('room.idea'), value: 'Idea', color: '#F59E0B', bg: 'rgba(245, 158, 11, 0.12)' },
+                      { label: t('room.urgent'), value: 'Urgent', color: '#EF4444', bg: 'rgba(239, 68, 68, 0.12)' }
                     ].map(r => (
                       <button
                         key={r.value}
@@ -15853,7 +15826,6 @@ ${interviewCode}`);
                       >
                         <span style={{ fontSize: '1.25rem', lineHeight: 1, height: '28px', display: 'flex', alignItems: 'center', marginBottom: '0.25rem', flexShrink: 0 }}>{r.label.split(' ')[0]}</span>
                         <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'white', lineHeight: 1.25, overflowWrap: 'break-word' }}>{r.label.split(' ')[1]}</span>
-                        <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)', marginTop: '2px', lineHeight: 1.35, overflowWrap: 'break-word' }}>{r.desc}</span>
                       </button>
                     ))}
                   </div>
@@ -15887,6 +15859,7 @@ ${interviewCode}`);
 
             {/* Annotate Screen */}
             {isScreenSharing && (
+              <Tooltip label={t('room.draw_annotations')} tapMode="activate">
               <button 
                 className="toolbar-control-btn"
                 onClick={() => setIsAnnotating(!isAnnotating)}
@@ -15903,10 +15876,11 @@ ${interviewCode}`);
                   cursor: 'pointer',
                   transition: 'all var(--transition-fast)'
                 }}
-                title={t('room.draw_annotations')}
+                aria-label={t('room.draw_annotations')}
               >
                 <Edit2 size={18} />
               </button>
+              </Tooltip>
             )}
 
             {/* Phase 1: Q&A Hub on the control bar, next to Reactions.
@@ -15914,6 +15888,7 @@ ${interviewCode}`);
                 Tapping again while the Hub is open closes the panel.
                 On phones this button is hidden and the More menu item
                 below opens the same Hub. */}
+            <Tooltip label={t('qa.open_q_a_hub')} tapMode="activate">
             <button
               className="toolbar-control-btn mobile-hidden"
               onClick={() => {
@@ -15933,11 +15908,11 @@ ${interviewCode}`);
                 cursor: 'pointer',
                 transition: 'all var(--transition-fast)'
               }}
-              title={t('qa.open_q_a_hub')}
               aria-label={t('qa.open_q_a_hub')}
             >
               <HelpCircle size={18} />
             </button>
+            </Tooltip>
 
             {/* Reactions, floating emoji for everyone. The button
                 sits in the bar next to raise hand on desktop; on
@@ -15945,6 +15920,7 @@ ${interviewCode}`);
                 same picker. The picker is anchored above this button,
                 and falls back to centred when the button is hidden. */}
             <div ref={emojiMenuRef} style={{ position: 'relative', flexShrink: 0 }}>
+              <Tooltip label={t('room.reactions')} tapMode="activate">
               <button
                 ref={reactionsBtnRef}
                 className="toolbar-control-btn mobile-hidden"
@@ -15962,10 +15938,11 @@ ${interviewCode}`);
                   cursor: 'pointer',
                   transition: 'all var(--transition-fast)'
                 }}
-                title="Reactions"
+                aria-label={t('room.reactions')}
               >
                 <Smile size={18} />
               </button>
+              </Tooltip>
               {showEmojiReactions && (
                 <div style={{
                   position: 'fixed',
@@ -16009,6 +15986,7 @@ ${interviewCode}`);
             </div>
 
             {/* More Options Dropdown Toggle */}
+            <Tooltip label={t('room.more_options')} tapMode="activate">
             <button 
               className="toolbar-control-btn"
               onClick={() => setShowMoreMenu(!showMoreMenu)}
@@ -16025,10 +16003,10 @@ ${interviewCode}`);
                 cursor: 'pointer',
                 transition: 'all var(--transition-fast)'
               }}
-              title={t('room.more_options')}
             >
               <MoreHorizontal size={18} />
             </button>
+            </Tooltip>
 
             {/* Floating More Options Menu */}
             {showMoreMenu && (
@@ -16603,9 +16581,9 @@ ${interviewCode}`);
           {/* Right Side Options & Leave */}
           <div className="meeting-toolbar-right" style={{ gap: '0.5rem' }}>
             {agendaItems.length > 0 && (
+              <Tooltip label={t('brief.agenda')} tapMode="activate">
               <button
-                onClick={() => setAgendaNoteVisible(prev => !prev)}
-                title={agendaNoteVisible ? 'Hide the meeting agenda note' : 'Show the meeting agenda note'}
+                onClick={() => setAgendaNoteVisible(prev => !prev)} aria-label={t('brief.agenda')}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -16621,12 +16599,13 @@ ${interviewCode}`);
                 }}
               >
                 <ListChecks size={16} />
-                <span className="hide-mobile-text">{t('brief.agenda')}</span>
-              </button>
+                </button>
+              </Tooltip>
             )}
 
+            <Tooltip label={t('room.participants')} tapMode="activate">
             <button 
-              onClick={() => setActivePanel(activePanel === 'participants' ? 'none' : 'participants')}
+              onClick={() => setActivePanel(activePanel === 'participants' ? 'none' : 'participants')} aria-label={t('room.participants')}
               style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -16642,12 +16621,13 @@ ${interviewCode}`);
               }}
             >
               <Users size={16} />
-              <span className="hide-mobile-text">{t('room.participants')}</span>
             </button>
+            </Tooltip>
 
             {interview && isInterviewViewer && (
+              <Tooltip label={t('interview.interview_short')} tapMode="activate">
               <button
-                onClick={() => setActivePanel(activePanel === 'interview' ? 'none' : 'interview')}
+                onClick={() => setActivePanel(activePanel === 'interview' ? 'none' : 'interview')} aria-label={t('interview.interview_short')}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -16663,14 +16643,15 @@ ${interviewCode}`);
                 }}
               >
                 <ListChecks size={16} />
-                <span className="hide-mobile-text">{t('interview.interview_short')}</span>
-                {interviewFlags.length > 0 && (
+                  {interviewFlags.length > 0 && (
                   <span style={{ minWidth: '18px', height: '18px', borderRadius: '9px', backgroundColor: '#EF4444', color: 'white', fontSize: '0.65rem', fontWeight: 700, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '0 4px' }}>{interviewFlags.length > 99 ? '99+' : interviewFlags.length}</span>
                 )}
               </button>
+              </Tooltip>
             )}
 
             {isAdmin && (
+              <Tooltip label={t('stream.title')} tapMode="activate">
               <button
                 onClick={() => setActivePanel(activePanel === 'stream' ? 'none' : 'stream')}
                 aria-label={t('stream.title')}
@@ -16690,10 +16671,11 @@ ${interviewCode}`);
                 }}
               >
                 <Radio size={16} />
-                <span className="hide-mobile-text">{isStreaming ? 'Live' : t('stream.title')}</span>
-              </button>
+                </button>
+              </Tooltip>
             )}
 
+            <Tooltip label={t('greenroom.title')} tapMode="activate">
             <button
               onClick={() => setActivePanel(activePanel === 'greenroom' ? 'none' : 'greenroom')}
               aria-label={t('greenroom.title')}
@@ -16713,11 +16695,12 @@ ${interviewCode}`);
               }}
             >
               <DoorOpen size={16} />
-              <span className="hide-mobile-text">{t('greenroom.title')}</span>
             </button>
+            </Tooltip>
 
+            <Tooltip label={t('room.chat')} tapMode="activate">
             <button 
-              onClick={() => setActivePanel(activePanel === 'chat' ? 'none' : 'chat')}
+              onClick={() => setActivePanel(activePanel === 'chat' ? 'none' : 'chat')} aria-label={t('room.chat')}
               style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -16733,11 +16716,11 @@ ${interviewCode}`);
               }}
             >
               <MessageSquare size={16} />
-              <span className="hide-mobile-text">{t('room.chat')}</span>
             </button>
+            </Tooltip>
 
             <button 
-              onClick={handleLeaveOrEnd}
+              onClick={handleLeaveOrEnd} aria-label={t('room.leave_call')}
               className="premium-btn premium-btn-danger"
               style={{
                 padding: '0.45rem 1rem',
