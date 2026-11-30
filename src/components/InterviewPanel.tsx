@@ -24,10 +24,11 @@
 // timeline: no AI needed, and no AI summary is claimed (spec 8.1 is
 // blocked on the LLM key, see the report).
 import React, { useEffect, useMemo, useState } from 'react';
-import { Flag, ListChecks, NotebookPen, Code2, MessageSquare, Pause, Play, PhoneOff, MicOff, Video, Clock, Send, CheckCircle2, FileText } from 'lucide-react';
+import { Flag, ListChecks, NotebookPen, Code2, MessageSquare, Pause, Play, PhoneOff, MicOff, Video, Clock, Send, CheckCircle2, FileText, BarChart3 } from 'lucide-react';
 import { giinApi } from '../supabaseClient';
 import type { InterviewFlagEvent } from '../hooks/useInterviewMonitor';
 import { InterviewWhisper } from './InterviewWhisper';
+import { InterviewScorecards } from './InterviewScorecards';
 import { InterviewTranscriptWithFlags } from './InterviewTranscriptWithFlags';
 import { t } from '../i18n';
 import { ScreenshotShieldPill, ScreenshotProtectionSetting, ScreenshotHonestNote } from './ScreenshotProtection';
@@ -89,7 +90,7 @@ interface InterviewPanelProps {
   onScreenshotProtectionChange: (on: boolean) => void;
 }
 
-type Tab = 'flags' | 'questions' | 'notes' | 'code' | 'whisper' | 'transcript';
+type Tab = 'flags' | 'questions' | 'notes' | 'code' | 'whisper' | 'transcript' | 'scorecards';
 
 export const InterviewPanel: React.FC<InterviewPanelProps> = (props) => {
   const {
@@ -115,6 +116,9 @@ export const InterviewPanel: React.FC<InterviewPanelProps> = (props) => {
   const [messageSent, setMessageSent] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [loadError, setLoadError] = useState('');
+  // Parity Wave J, New 30: bumped whenever my own score saves, so the
+  // live scorecards refresh at once instead of waiting for the poll.
+  const [scoresRefresh, setScoresRefresh] = useState(0);
 
   useEffect(() => {
     void (async () => {
@@ -265,6 +269,7 @@ export const InterviewPanel: React.FC<InterviewPanelProps> = (props) => {
         accessToken: sessionToken, token: token || undefined,
         interviewId, criterion, score,
       });
+      setScoresRefresh((v) => v + 1);
     } catch (e) { /* score stays local and retries on next tap */ }
   };
 
@@ -305,10 +310,11 @@ export const InterviewPanel: React.FC<InterviewPanelProps> = (props) => {
         <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{interviewTitle} · {candidateName}{roundNumber > 1 ? ` · ${t('interview.round_number', { v1: roundNumber })}` : ''}</span>
       </div>
 
-      <div style={{ display: 'flex', gap: '0.35rem', padding: '0.3rem', borderRadius: '10px', backgroundColor: 'var(--bg-app)', border: '1px solid var(--border-color)' }}>
+      <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap', padding: '0.3rem', borderRadius: '10px', backgroundColor: 'var(--bg-app)', border: '1px solid var(--border-color)' }}>
         {tabBtn('flags', t('interview.flags'), <Flag size={14} />)}
         {tabBtn('questions', t('interview.questions'), <ListChecks size={14} />)}
         {tabBtn('notes', t('interview.notes_scores'), <NotebookPen size={14} />)}
+        {tabBtn('scorecards', t('interview.scorecards'), <BarChart3 size={14} />)}
         {tabBtn('code', t('interview.code'), <Code2 size={14} />)}
         {tabBtn('whisper', t('interview.whisper'), <MessageSquare size={14} />)}
         {tabBtn('transcript', t('interview.transcript'), <FileText size={14} />)}
@@ -530,6 +536,10 @@ export const InterviewPanel: React.FC<InterviewPanelProps> = (props) => {
             </div>
           )}
         </div>
+      )}
+
+      {tab === 'scorecards' && (
+        <InterviewScorecards interviewId={interviewId} token={token} myId={myId} refreshKey={scoresRefresh} />
       )}
 
       {tab === 'code' && (

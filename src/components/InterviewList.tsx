@@ -12,10 +12,11 @@
 // (Phase 5, C12): one tap creates the next-round interview with the
 // same candidate, role and panel, and sends the invite links.
 import React, { useEffect, useState } from 'react';
-import { Plus, FileText, Copy, Check, ShieldCheck, Video, XCircle, Loader2, Send, Mail, MailX, BarChart3 } from 'lucide-react';
+import { Plus, FileText, Copy, Check, ShieldCheck, Video, XCircle, Loader2, Send, Mail, MailX, BarChart3, Calendar } from 'lucide-react';
 import { giinApi } from '../supabaseClient';
 import { t } from '../i18n';
 import { InterviewAnalytics } from './InterviewAnalytics';
+import { InterviewSlotPicker } from './InterviewSlotPicker';
 
 interface InterviewListProps {
   onNew: () => void;
@@ -40,6 +41,9 @@ export const InterviewList: React.FC<InterviewListProps> = ({ onNew, onOpenRepor
   const [nextRound, setNextRound] = useState<NextRoundResult | null>(null);
   // Phase 5 (C11): analytics view for the hiring team, opened from here.
   const [showAnalytics, setShowAnalytics] = useState(false);
+  // Parity Wave J, New 29: host slot panel for one interview, showing
+  // the offered times and the candidate's pick.
+  const [slotsForId, setSlotsForId] = useState<string | null>(null);
 
   if (showAnalytics) {
     return <InterviewAnalytics onBack={() => setShowAnalytics(false)} />;
@@ -298,6 +302,9 @@ export const InterviewList: React.FC<InterviewListProps> = ({ onNew, onOpenRepor
                   <button type="button" onClick={() => onOpenReport(row.id)} className="premium-btn premium-btn-secondary" style={{ height: '38px', padding: '0 0.9rem', fontSize: '0.85rem' }}>
                     <FileText size={15} /> {t('interview.report')}
                   </button>
+                  <button type="button" onClick={() => setSlotsForId((prev) => (prev === row.id ? null : row.id))} className="premium-btn premium-btn-secondary" style={{ height: '38px', padding: '0 0.9rem', fontSize: '0.85rem' }} aria-expanded={slotsForId === row.id}>
+                    <Calendar size={15} /> {t('interview.interview_slots')}
+                  </button>
                   <button type="button" onClick={() => copyLinks(row.id)} disabled={busyId === row.id} className="premium-btn premium-btn-secondary" style={{ height: '38px', padding: '0 0.9rem', fontSize: '0.85rem' }}>
                     {copied === row.id ? <Check size={15} /> : <Copy size={15} />} {t('interview.copy_links')}
                   </button>
@@ -312,6 +319,16 @@ export const InterviewList: React.FC<InterviewListProps> = ({ onNew, onOpenRepor
                     </button>
                   )}
                 </div>
+
+                {slotsForId === row.id && (
+                  <InterviewSlotPicker
+                    interviewId={row.id}
+                    interviewTitle={row.title}
+                    roleTitle={row.role_title}
+                    durationMinutes={row.duration_minutes || 60}
+                    mode="host"
+                  />
+                )}
               </div>
             ))}
           </div>

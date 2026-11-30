@@ -3063,6 +3063,36 @@ export const giinApi = {
     }
   },
 
+  // Parity Wave J, New 29: interview slot self-scheduling. Never
+  // throws: a missing setup answers NOT_CONFIGURED and the caller
+  // falls back to the on-device copy.
+  interviewSlotsGet: async (interviewId: string, opts: { token?: string; accessToken?: string } = {}) => {
+    try {
+      const params = new URLSearchParams({ interviewId });
+      if (opts.token) params.set('token', opts.token);
+      if (opts.accessToken) params.set('accessToken', opts.accessToken);
+      const res = await fetch(`/api/interviews/slots?${params.toString()}`);
+      const data = await res.json().catch(() => ({}));
+      return data || { ok: false, reason: 'BAD_RESPONSE' };
+    } catch (e: any) {
+      return { ok: false, reason: String(e?.message || e) };
+    }
+  },
+
+  interviewSlotsPost: async (action: string, payload: Record<string, unknown> = {}) => {
+    try {
+      const res = await fetch('/api/interviews/slots', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, ...payload }),
+      });
+      const data = await res.json().catch(() => ({}));
+      return data || { ok: false, reason: 'BAD_RESPONSE' };
+    } catch (e: any) {
+      return { ok: false, reason: String(e?.message || e) };
+    }
+  },
+
   verifyInterviewToken: async (interviewId: string, token: string) => {
     const res = await fetch('/api/interviews', {
       method: 'POST',

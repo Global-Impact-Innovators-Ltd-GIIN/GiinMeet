@@ -11,6 +11,7 @@
 import React, { useEffect, useState } from 'react';
 import { Plus, X, Copy, Check, Loader2, Calendar, Link2, Mail, MailX, Download } from 'lucide-react';
 import { giinApi } from '../supabaseClient';
+import { offerSlots } from '../utils/interviewSlots';
 import { t } from '../i18n';
 
 interface InterviewSetupProps {
@@ -48,6 +49,15 @@ export const InterviewSetup: React.FC<InterviewSetupProps> = ({ onCreated, onCan
   const [templates, setTemplates] = useState<any[]>([]);
   const [selectedTemplate, setSelectedTemplate] = useState('');
   const [saveAsTemplate, setSaveAsTemplate] = useState(false);
+  // Parity Wave J, New 29: let the candidate pick their own time from
+  // the times offered here. The interview keeps its fixed time above
+  // until the candidate picks, then moves to the pick.
+  const [letCandidatePick, setLetCandidatePick] = useState(false);
+  const [offerSlotInputs, setOfferSlotInputs] = useState<string[]>([]);
+  const [offerSlotInput, setOfferSlotInput] = useState('');
+  const [slotsOffered, setSlotsOffered] = useState(false);
+  const [slotsLocalOnly, setSlotsLocalOnly] = useState(false);
+  const [slotsOfferError, setSlotsOfferError] = useState('');
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [created, setCreated] = useState<{
@@ -145,6 +155,19 @@ export const InterviewSetup: React.FC<InterviewSetupProps> = ({ onCreated, onCan
         } catch (err) { /* template save is a bonus, not a blocker */ }
       }
       setCreated({ interviewId: res.interview.id, links: res.links, mail: res.mail, emailConfigured: res.emailConfigured });
+      if (letCandidatePick && offerSlotInputs.length >= 2) {
+        try {
+          const offerRes = await offerSlots(res.interview.id, token, offerSlotInputs.map((d) => new Date(d).toISOString()));
+          if (offerRes.ok) {
+            setSlotsOffered(true);
+            setSlotsLocalOnly(offerRes.notConfigured);
+          } else {
+            setSlotsOfferError(t('interview.could_not_offer_times'));
+          }
+        } catch (err) {
+          setSlotsOfferError(t('interview.could_not_offer_times'));
+        }
+      }
     } catch (err: any) {
       setErrorMsg(err?.message || t('interview.could_not_create_the_interview'));
     } finally {
@@ -199,6 +222,16 @@ export const InterviewSetup: React.FC<InterviewSetupProps> = ({ onCreated, onCan
         <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', margin: 0, lineHeight: 1.5 }}>
           {t('interview.the_candidate_waits_in_the_waiting_room')}
         </p>
+        {slotsOffered && (
+          <p style={{ fontSize: '0.85rem', color: '#10B981', margin: 0, lineHeight: 1.5 }}>
+            {t('interview.times_offered')}{slotsLocalOnly ? ` ${t('interview.slots_saved_on_this_device')}` : ''}
+          </p>
+        )}
+        {slotsOfferError && (
+          <p style={{ fontSize: '0.85rem', color: '#EF4444', margin: 0, lineHeight: 1.5 }}>
+            {slotsOfferError}
+          </p>
+        )}
         {/* Live Interview Mode, Phase 2 (C3): practice room link for
             the candidate, built from their invite link, so they can
             test camera, microphone and full screen before the real
@@ -264,6 +297,49 @@ export const InterviewSetup: React.FC<InterviewSetupProps> = ({ onCreated, onCan
             </select>
           </label>
         </div>
+      </div>
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem', borderTop: '1px solid var(--border-color)', paddingTop: '1rem' }}>
+        <span style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-main)' }}>{t('interview.let_candidate_pick_time')}</span>
+        <label style={{ display: 'flex', gap: '0.4rem', alignItems: 'center', fontSize: '0.85rem', color: 'var(--text-main)' }}>
+          <input type="checkbox" checked={letCandidatePick} onChange={(e) => setLetCandidatePick(e.target.checked)} style={{ width: '18px', height: '18px', accentColor: 'var(--color-secondary)' }} />
+          {t('interview.let_candidate_pick_time')}
+        </label>
+        {letCandidatePick && (
+          <>
+            <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>{t('interview.candidate_pick_hint')}</span>
+            <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>{t('interview.if_no_pick_time_stays')}</span>
+            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <input type="datetime-local" value={offerSlotInput} onChange={(e) => setOfferSlotInput(e.target.value)} className="premium-input" style={{ flex: 1, minWidth: '200px', height: '40px' }} aria-label={t('interview.add_a_time')} />
+              <button
+                type="button"
+                onClick={() => {
+                  if (!offerSlotInput || offerSlotInputs.length >= 10) return;
+                  if (new Date(offerSlotInput).getTime() < Date.now()) return;
+                  if (offerSlotInputs.includes(offerSlotInput)) return;
+                  setOfferSlotInputs((prev) => [...prev, offerSlotInput].sort());
+                  setOfferSlotInput('');
+                }}
+                disabled={!offerSlotInput || offerSlotInputs.length >= 10}
+                className="premium-btn premium-btn-secondary" style={{ height: '40px', padding: '0 0.9rem' }}
+              >
+                <Plus size={15} /> {t('interview.add_a_time')}
+              </button>
+            </div>
+            {offerSlotInputs.map((d) => (
+              <div key={d} style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', fontSize: '0.85rem', color: 'var(--text-main)' }}>
+                <Calendar size={14} />
+                <span style={{ flex: 1 }}>{new Date(d).toLocaleString()}</span>
+                <button type="button" onClick={() => setOfferSlotInputs((prev) => prev.filter((x) => x !== d))} className="premium-btn premium-btn-secondary" style={{ height: '32px', padding: '0 0.6rem' }} aria-label={t('interview.remove_time')}>
+                  <X size={14} />
+                </button>
+              </div>
+            ))}
+            {offerSlotInputs.length > 0 && offerSlotInputs.length < 2 && (
+              <span style={{ fontSize: '0.8rem', color: '#D97706' }}>{t('interview.offer_at_least_two_times')}</span>
+            )}
+          </>
+        )}
       </div>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem', borderTop: '1px solid var(--border-color)', paddingTop: '1rem' }}>
