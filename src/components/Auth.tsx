@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Sparkles, Mail, Lock, User, ArrowRight, Globe, Phone, ArrowLeft } from 'lucide-react';
 import { giinApi, supabase, getTransparentLogo } from '../supabaseClient';
 import { t } from '../i18n';
+import { FrontDoorSigninLogo } from './FrontDoor';
 
 const WORLD_DIALING_CODES = [
   { code: '+93', name: 'Afghanistan', iso: 'AF' },
@@ -202,9 +203,13 @@ interface AuthProps {
   brandName?: string;
   brandSlogan?: string;
   logoUrl?: string;
+  // Front door: when the visitor arrived through the splash and hub,
+  // the sign-in logo is the looping animated logo instead of the
+  // static image. The auth flow itself is unchanged.
+  animatedLogo?: boolean;
 }
 
-export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswordResetDone, brandName: brandNameProp, brandSlogan: brandSloganProp, logoUrl: logoUrlProp }) => {
+export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswordResetDone, brandName: brandNameProp, brandSlogan: brandSloganProp, logoUrl: logoUrlProp, animatedLogo }) => {
   const [isLogin, setIsLogin] = useState(true);
   const [authMode, setAuthMode] = useState<'email' | 'phone'>('email');
 
@@ -805,18 +810,22 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
       }}>
         {/* Branding header */}
         <div style={{ textAlign: 'center' }}>
-          <img 
-            src={logoUrl} 
-            alt={t('auth.giinmeet_logo')} 
-            style={{
-              width: 'clamp(72px, 18vw, 112px)',
-              height: 'clamp(72px, 18vw, 112px)',
-              objectFit: 'contain',
-              borderRadius: '8px',
-              margin: '0 auto 0.75rem',
-              display: 'block',
-            }} 
-          />
+          {animatedLogo ? (
+            <FrontDoorSigninLogo />
+          ) : (
+            <img
+              src={logoUrl}
+              alt={t('auth.giinmeet_logo')}
+              style={{
+                width: 'clamp(72px, 18vw, 112px)',
+                height: 'clamp(72px, 18vw, 112px)',
+                objectFit: 'contain',
+                borderRadius: '8px',
+                margin: '0 auto 0.75rem',
+                display: 'block',
+              }}
+            />
+          )}
           <h2 style={{ fontSize: 'clamp(1.3rem, 5vw, 1.6rem)', fontWeight: 800, color: 'white', fontFamily: 'var(--font-heading)' }}>
             Welcome to {displayBrandName}
           </h2>

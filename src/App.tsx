@@ -23,6 +23,7 @@ import { PayoutsPanel } from './components/PayoutsPanel';
 import { CreatorSubscriptionsPanel } from './components/CreatorSubscriptionsPanel';
 import { HelpCenter } from './components/HelpCenter';
 import { Auth } from './components/Auth';
+import { FrontDoor } from './components/FrontDoor';
 import { PinGate } from './components/PinGate';
 import { OfflineBanner } from './components/OfflineBanner';
 import { OfflinePanel } from './components/OfflinePanel';
@@ -211,6 +212,11 @@ function App() {
     const knownViews = ['dashboard', 'chats', 'calls', 'contacts', 'library', 'lessons', 'highlights', 'schedule', 'help', 'settings', 'billing', 'teams', 'interviews', 'tests', 'channels', 'communities', 'status', 'voicerooms', 'wallet', 'payouts', 'subscriptions', 'offline'];
     return storedView && knownViews.includes(storedView) ? storedView : 'dashboard';
   });
+  // Front door: splash and hub for signed-out visitors. This state
+  // lives only for this page load, so a fresh visit always starts
+  // at the splash. Signed-in visitors never see it.
+  const [frontDoorDone, setFrontDoorDone] = useState(false);
+
   // Parity Wave G, Highlights (New 9): the highlight id carried by
   // #/highlights/<id>, so a copied highlight link opens that moment.
   const [highlightDeepLinkId, setHighlightDeepLinkId] = useState<string | null>(() => {
@@ -2889,8 +2895,17 @@ function App() {
     );
   }
 
+  // Front door, signed-out visitors only: the splash and the six
+  // card hub sit in front of the real sign-in. Join, interview, and
+  // password recovery flows already returned above, so they never
+  // see this. After sign-in the existing generic home renders,
+  // unchanged, and no scoped dashboard is built here.
+  if (user === null && !frontDoorDone) {
+    return <FrontDoor onSelectSpace={() => setFrontDoorDone(true)} />;
+  }
+
   if (user === null) {
-    return <Auth brandName={brandName} brandSlogan={brandSlogan} logoUrl={logoUrl} onAuthSuccess={handleAuthSuccess} />;
+    return <Auth brandName={brandName} brandSlogan={brandSlogan} logoUrl={logoUrl} onAuthSuccess={handleAuthSuccess} animatedLogo />;
   }
 
   // Parity Wave K, New 42: the PIN second step. While the status

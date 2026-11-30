@@ -1,0 +1,601 @@
+/* Front door styles: splash, hub, and the looping sign-in logo.
+   Every class and keyframe here starts with fd, so none of it can
+   touch the existing GiinMeet dashboard, side panel, or meeting room.
+   Colours are the GiinMeet navy and gold from the prototype. */
+
+.fd-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: #050f22;
+  color: #f4f7fc;
+  transition: opacity 0.7s ease;
+}
+.fd-splash.fd-is-leaving { opacity: 0; pointer-events: none; }
+.fd-splash.fd-is-hidden { display: none; }
+.fd-splash-bg {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(760px 600px at 50% 42%, #102a52 0%, #050f22 70%);
+  pointer-events: none;
+}
+.fd-splash-core {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 0 24px;
+  transition: transform 0.7s ease, opacity 0.7s ease;
+}
+.fd-splash.fd-is-leaving .fd-splash-core {
+  transform: translateY(-10px) scale(1.03);
+  opacity: 0;
+}
+
+/* The real GiinMeet logo: gold and grey interlocking chat bubbles,
+   split into two layers so the bubbles can lock together. */
+.fd-logo-stage {
+  position: relative;
+  width: min(62vw, 272px);
+  aspect-ratio: 900 / 917;
+  margin-bottom: 26px;
+}
+.fd-logo-flash {
+  position: absolute;
+  inset: -32%;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 244, 200, 0.95) 0%, rgba(230, 195, 74, 0.55) 32%, rgba(230, 195, 74, 0) 68%);
+  opacity: 0;
+  pointer-events: none;
+}
+.fd-splash.fd-is-playing .fd-logo-flash {
+  animation: fd-logoFlash 0.75s ease-out 1.5s both;
+}
+@keyframes fd-logoFlash {
+  0% { opacity: 0; transform: scale(0.25); }
+  22% { opacity: 0.95; }
+  100% { opacity: 0; transform: scale(1.3); }
+}
+.fd-logo-glow {
+  position: absolute;
+  inset: -22%;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(201, 162, 39, 0.26) 0%, rgba(201, 162, 39, 0) 62%);
+  opacity: 0.55;
+  pointer-events: none;
+}
+.fd-splash.fd-is-playing .fd-logo-glow {
+  animation: fd-glowIn 2.2s ease both, fd-glowBreathe 4.6s ease-in-out 3.2s infinite;
+}
+@keyframes fd-glowIn {
+  0% { opacity: 0; transform: scale(0.7); }
+  55% { opacity: 0.3; transform: scale(0.9); }
+  68% { opacity: 1; transform: scale(1.14); }
+  82% { opacity: 0.8; transform: scale(1.02); }
+  100% { opacity: 0.85; transform: scale(1); }
+}
+@keyframes fd-glowBreathe {
+  0%, 100% { opacity: 0.7; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.07); }
+}
+.fd-logo-enter { position: absolute; inset: 0; }
+.fd-splash.fd-is-playing .fd-logo-enter {
+  animation: fd-logoImpact 0.55s cubic-bezier(0.2, 0.7, 0.3, 1) 1.48s both;
+}
+@keyframes fd-logoImpact {
+  0% { transform: scale(1, 1) translate(0, 0); }
+  18% { transform: scale(1.06, 0.93) translate(-4px, 3px); }
+  38% { transform: scale(0.97, 1.04) translate(3.5px, -2.5px); }
+  58% { transform: scale(1.02, 0.99) translate(-2px, 1.2px); }
+  78% { transform: scale(0.995, 1.005) translate(1px, -0.6px); }
+  100% { transform: scale(1, 1) translate(0, 0); }
+}
+.fd-logo-breathe { position: absolute; inset: 0; perspective: 700px; }
+.fd-splash.fd-is-playing .fd-logo-breathe {
+  animation: fd-logoHeartbeat 0.9s ease 1.52s both, fd-logoBreathe 4.6s ease-in-out 3s infinite;
+}
+@keyframes fd-logoHeartbeat {
+  0% { transform: scale(1); }
+  22% { transform: scale(1.075); }
+  42% { transform: scale(1.005); }
+  62% { transform: scale(1.05); }
+  100% { transform: scale(1); }
+}
+@keyframes fd-logoBreathe {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.018); }
+}
+.fd-logo-piece { position: absolute; inset: 0; will-change: transform, opacity, filter; }
+.fd-logo-piece img { width: 100%; height: 100%; display: block; }
+.fd-logo-trail { position: absolute; inset: 0; opacity: 0; pointer-events: none; will-change: transform, opacity; }
+.fd-logo-trail img { width: 100%; height: 100%; display: block; filter: blur(9px); }
+.fd-splash.fd-is-playing .fd-piece-gold {
+  animation: fd-goldLock 1.6s cubic-bezier(0.3, 0.7, 0.3, 1) both;
+}
+.fd-splash.fd-is-playing .fd-piece-grey {
+  animation: fd-greyLock 1.6s cubic-bezier(0.3, 0.7, 0.3, 1) 0.16s both;
+}
+.fd-splash.fd-is-playing .fd-trail-gold {
+  animation: fd-goldTrail 1.6s cubic-bezier(0.3, 0.7, 0.3, 1) 0.08s both;
+}
+.fd-splash.fd-is-playing .fd-trail-grey {
+  animation: fd-greyTrail 1.6s cubic-bezier(0.3, 0.7, 0.3, 1) 0.24s both;
+}
+@keyframes fd-goldLock {
+  0% { opacity: 0; transform: translate(-54vw, 38vh) scale(0.3) rotate(-44deg) rotateX(22deg); filter: blur(8px) brightness(1.35); }
+  16% { opacity: 1; }
+  36% { transform: translate(-205px, 92px) scale(0.55) rotate(-27deg) rotateX(12deg); filter: blur(4px) brightness(1.2); }
+  56% { transform: translate(-92px, 34px) scale(0.78) rotate(-13deg) rotateX(5deg); filter: blur(1.5px); }
+  68% { transform: translate(-108px, 44px) scale(0.74) rotate(-16deg) rotateX(7deg); filter: blur(2px); }
+  82% { transform: translate(13px, -8px) scale(1.05) rotate(2deg) rotateX(0deg); filter: blur(0); }
+  89% { transform: translate(-6px, 4px) scale(0.97) rotate(-0.8deg); }
+  95% { transform: translate(2.5px, -1.5px) scale(1.012) rotate(0.3deg); }
+  100% { opacity: 1; transform: translate(0, 0) scale(1) rotate(0deg) rotateX(0deg); filter: blur(0); }
+}
+@keyframes fd-greyLock {
+  0% { opacity: 0; transform: translate(54vw, -38vh) scale(0.3) rotate(44deg) rotateX(-22deg); filter: blur(8px) brightness(1.3); }
+  16% { opacity: 1; }
+  36% { transform: translate(205px, -92px) scale(0.55) rotate(27deg) rotateX(-12deg); filter: blur(4px) brightness(1.15); }
+  56% { transform: translate(92px, -34px) scale(0.78) rotate(13deg) rotateX(-5deg); filter: blur(1.5px); }
+  68% { transform: translate(108px, -44px) scale(0.74) rotate(16deg) rotateX(-7deg); filter: blur(2px); }
+  82% { transform: translate(-13px, 8px) scale(1.05) rotate(-2deg) rotateX(0deg); filter: blur(0); }
+  89% { transform: translate(6px, -4px) scale(0.97) rotate(0.8deg); }
+  95% { transform: translate(-2.5px, 1.5px) scale(1.012) rotate(-0.3deg); }
+  100% { opacity: 1; transform: translate(0, 0) scale(1) rotate(0deg) rotateX(0deg); filter: blur(0); }
+}
+@keyframes fd-goldTrail {
+  0% { opacity: 0; transform: translate(-54vw, 38vh) scale(0.28) rotate(-46deg); }
+  20% { opacity: 0.32; }
+  40% { opacity: 0.3; transform: translate(-228px, 106px) scale(0.5) rotate(-29deg); }
+  62% { opacity: 0.2; transform: translate(-114px, 54px) scale(0.72) rotate(-17deg); }
+  80% { opacity: 0; transform: translate(-32px, 15px) scale(0.9) rotate(-5deg); }
+  100% { opacity: 0; transform: translate(0, 0) scale(1) rotate(0deg); }
+}
+@keyframes fd-greyTrail {
+  0% { opacity: 0; transform: translate(54vw, -38vh) scale(0.28) rotate(46deg); }
+  20% { opacity: 0.3; }
+  40% { opacity: 0.28; transform: translate(228px, -106px) scale(0.5) rotate(29deg); }
+  62% { opacity: 0.18; transform: translate(114px, -54px) scale(0.72) rotate(17deg); }
+  80% { opacity: 0; transform: translate(32px, -15px) scale(0.9) rotate(5deg); }
+  100% { opacity: 0; transform: translate(0, 0) scale(1) rotate(0deg); }
+}
+.fd-logo-ring {
+  position: absolute;
+  inset: -7%;
+  width: 114%;
+  height: 114%;
+  transform: rotate(-90deg);
+  pointer-events: none;
+}
+.fd-logo-ring circle {
+  fill: none;
+  stroke: #e6c34a;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-dasharray: 296;
+  stroke-dashoffset: 296;
+  opacity: 0;
+  filter: drop-shadow(0 0 5px rgba(230, 195, 74, 0.8));
+}
+.fd-splash.fd-is-playing .fd-logo-ring circle {
+  animation: fd-ringSweep 0.9s cubic-bezier(0.4, 0, 0.3, 1) 1.5s both;
+}
+@keyframes fd-ringSweep {
+  0% { stroke-dashoffset: 296; opacity: 0; }
+  12% { opacity: 1; }
+  80% { opacity: 1; }
+  100% { stroke-dashoffset: 0; opacity: 0; }
+}
+.fd-logo-pulse {
+  position: absolute;
+  inset: 6%;
+  border-radius: 50%;
+  border: 2px solid rgba(230, 195, 74, 0.75);
+  opacity: 0;
+  pointer-events: none;
+}
+.fd-splash.fd-is-playing .fd-logo-pulse {
+  animation: fd-logoPulse 1.1s cubic-bezier(0.2, 0.7, 0.3, 1) 1.5s both;
+}
+.fd-logo-pulse.fd-pulse-2 { inset: 2%; border-color: rgba(230, 195, 74, 0.45); }
+.fd-splash.fd-is-playing .fd-logo-pulse.fd-pulse-2 {
+  animation: fd-logoPulse 1.35s cubic-bezier(0.2, 0.7, 0.3, 1) 1.7s both;
+}
+@keyframes fd-logoPulse {
+  0% { transform: scale(0.72); opacity: 0; }
+  18% { opacity: 0.85; }
+  100% { transform: scale(1.28); opacity: 0; }
+}
+.fd-wordmark {
+  font-family: "Bricolage Grotesque", "Sora", system-ui, sans-serif;
+  font-size: clamp(2.6rem, 9vw, 4rem);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  line-height: 1;
+  display: flex;
+}
+.fd-wordmark .fd-ch {
+  display: inline-block;
+  opacity: 0;
+  transform: translateY(16px);
+}
+.fd-wordmark .fd-ch.fd-gold { color: #e6c34a; }
+.fd-splash.fd-is-playing .fd-wordmark .fd-ch {
+  animation: fd-chIn 0.5s cubic-bezier(0.2, 0.8, 0.3, 1.1) both;
+  animation-delay: calc(2s + var(--n) * 0.055s);
+}
+@keyframes fd-chIn {
+  0% { opacity: 0; transform: translateY(18px) scale(0.7) rotate(-4deg); }
+  60% { opacity: 1; transform: translateY(-2px) scale(1.06) rotate(0.5deg); }
+  100% { opacity: 1; transform: translateY(0) scale(1) rotate(0deg); }
+}
+.fd-tagline {
+  margin-top: 16px;
+  font-size: clamp(0.98rem, 3.6vw, 1.2rem);
+  font-weight: 500;
+  color: #d9e2f0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.42em;
+}
+.fd-tagline .fd-w { opacity: 0; transform: translateY(12px); display: inline-block; }
+.fd-splash.fd-is-playing .fd-tagline .fd-w {
+  animation: fd-wIn 0.5s ease both;
+  animation-delay: calc(2.75s + var(--n) * 0.12s);
+}
+@keyframes fd-wIn { to { opacity: 1; transform: translateY(0); } }
+
+/* ============ HUB: only the six cards, nothing else ============ */
+.fd-hub {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 36px 20px 72px;
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  background: #f4f6fa;
+  color: #0b1f3f;
+  font-family: "Sora", system-ui, -apple-system, "Segoe UI", sans-serif;
+  box-sizing: border-box;
+}
+.fd-hub *, .fd-hub *::before, .fd-hub *::after { box-sizing: border-box; }
+@media (prefers-color-scheme: dark) {
+  .fd-hub { background: #071426; color: #f0f4fb; }
+}
+.fd-grid {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 14px;
+}
+@media (min-width: 640px) {
+  .fd-grid { grid-template-columns: repeat(3, 1fr); gap: 18px; }
+}
+@media (min-width: 960px) {
+  .fd-grid { grid-template-columns: repeat(3, 1fr); gap: 20px; }
+}
+.fd-card {
+  position: relative;
+  text-align: center;
+  border: 1px solid #dde3ec;
+  background: linear-gradient(180deg, #ffffff 0%, #ffffff 78%, #f7edd0 140%);
+  border-radius: 24px;
+  padding: 30px 18px 26px;
+  min-height: 238px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  box-shadow: 0 14px 34px rgba(11, 31, 63, 0.09), 0 2px 8px rgba(11, 31, 63, 0.05);
+  transition: border-color 0.25s ease, transform 0.25s ease, box-shadow 0.25s ease;
+  cursor: pointer;
+  font-family: inherit;
+}
+@media (max-width: 420px) {
+  .fd-card { min-height: 224px; padding: 26px 12px 22px; }
+}
+.fd-hub.fd-ready .fd-card {
+  animation: fd-cardIn 0.55s cubic-bezier(0.2, 0.7, 0.3, 1) forwards;
+  animation-delay: calc(var(--i) * 45ms);
+}
+@keyframes fd-cardIn {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.fd-card:hover {
+  border-color: rgba(201, 162, 39, 0.75);
+  transform: translateY(-5px);
+  box-shadow: 0 22px 44px rgba(11, 31, 63, 0.13), 0 6px 18px rgba(201, 162, 39, 0.16);
+}
+.fd-hub.fd-ready .fd-card:hover { animation: none; opacity: 1; transform: translateY(-5px); }
+.fd-card:focus-visible { outline: 2px solid #c9a227; outline-offset: 3px; }
+.fd-card .fd-icon-disc {
+  position: relative;
+  width: 96px; height: 96px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 26%, #fffbe9 0%, #f9ecc0 34%, #efd67c 68%, #e0bd3e 100%);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin: 0 auto;
+  box-shadow: 0 14px 30px rgba(201, 162, 39, 0.32), 0 4px 10px rgba(11, 31, 63, 0.10), inset 0 2px 6px rgba(255, 255, 255, 0.9), inset 0 -8px 16px rgba(154, 122, 16, 0.18);
+  transition: transform 0.25s ease, box-shadow 0.25s ease;
+}
+.fd-card .fd-icon-disc::before {
+  content: "";
+  position: absolute;
+  inset: -14px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(230, 195, 74, 0.30) 0%, rgba(230, 195, 74, 0) 68%);
+  pointer-events: none;
+}
+.fd-card .fd-icon-disc::after {
+  content: "";
+  position: absolute;
+  inset: 7px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  pointer-events: none;
+}
+.fd-card:hover .fd-icon-disc {
+  transform: translateY(-3px) scale(1.05);
+  box-shadow: 0 20px 38px rgba(201, 162, 39, 0.40), 0 6px 14px rgba(11, 31, 63, 0.12), inset 0 2px 6px rgba(255, 255, 255, 0.95), inset 0 -8px 16px rgba(154, 122, 16, 0.20);
+}
+@media (max-width: 420px) {
+  .fd-card .fd-icon-disc { width: 86px; height: 86px; }
+}
+@media (prefers-color-scheme: dark) {
+  .fd-card {
+    background: linear-gradient(180deg, #0d2142 0%, #0d2142 78%, #2a230d 140%);
+    border-color: #21385e;
+    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.35), 0 2px 8px rgba(0, 0, 0, 0.2);
+  }
+  .fd-card .fd-icon-disc {
+    background: radial-gradient(circle at 32% 26%, #4a3d12 0%, #6b5716 38%, #8a6f1a 72%, #a8861f 100%);
+    border-color: rgba(230, 195, 74, 0.45);
+    box-shadow: 0 14px 30px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(230, 195, 74, 0.12), inset 0 2px 6px rgba(255, 244, 200, 0.22), inset 0 -8px 16px rgba(0, 0, 0, 0.30);
+  }
+  .fd-card .fd-icon-disc::after { border-color: rgba(255, 244, 200, 0.28); }
+}
+.fd-card .fd-icon-disc svg {
+  position: relative;
+  z-index: 1;
+  width: 48px; height: 48px;
+  stroke: #6f5606;
+  color: #6f5606;
+  fill: none;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 2px 3px rgba(111, 86, 6, 0.28));
+}
+@media (max-width: 420px) {
+  .fd-card .fd-icon-disc svg { width: 43px; height: 43px; }
+}
+@media (prefers-color-scheme: dark) {
+  .fd-card .fd-icon-disc svg { stroke: #f3d97a; color: #f3d97a; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.45)); }
+}
+.fd-card h2 {
+  font-size: 1.14rem;
+  font-weight: 700;
+  margin: 20px 0 0;
+  line-height: 1.22;
+  letter-spacing: -0.01em;
+  color: inherit;
+  text-align: center;
+  width: 100%;
+}
+
+/* ============ SIGN-IN LOGO: loops gently, answers hover and tap ============ */
+.fd-signin-logo {
+  --fd-rx: 0deg; --fd-ry: 0deg;
+  position: relative; width: 96px; aspect-ratio: 900 / 917; margin: 6px auto 18px;
+  cursor: pointer; -webkit-tap-highlight-color: transparent; outline: none;
+  perspective: 640px;
+}
+.fd-signin-logo:focus-visible { outline: 2px solid #c9a227; outline-offset: 8px; border-radius: 50%; }
+.fd-signin-logo-glow {
+  position: absolute; inset: -26%; border-radius: 50%;
+  background: radial-gradient(circle, rgba(201,162,39,0.30) 0%, rgba(230,195,74,0.14) 42%, rgba(230,195,74,0) 68%);
+  opacity: 0.55; pointer-events: none;
+  animation: fd-signinGlowLoop 5.6s ease-in-out infinite;
+  transition: opacity 0.45s ease, transform 0.45s ease;
+}
+@keyframes fd-signinGlowLoop {
+  0%, 100% { opacity: 0.48; transform: scale(0.96); }
+  30% { opacity: 0.68; transform: scale(1.04); }
+  58% { opacity: 0.55; transform: scale(1); }
+  68% { opacity: 0.38; transform: scale(0.92); }
+  82% { opacity: 1; transform: scale(1.14); }
+  90% { opacity: 0.72; transform: scale(1.02); }
+}
+.fd-signin-logo-flash {
+  position: absolute; inset: -30%; border-radius: 50%;
+  background: radial-gradient(circle, rgba(255,244,200,0.95) 0%, rgba(230,195,74,0.50) 34%, rgba(230,195,74,0) 68%);
+  opacity: 0; pointer-events: none;
+  animation: fd-signinFlashLoop 5.6s ease-out infinite;
+}
+@keyframes fd-signinFlashLoop {
+  0%, 78%, 100% { opacity: 0; transform: scale(0.3); }
+  84% { opacity: 0.55; }
+  92% { opacity: 0; transform: scale(1.18); }
+}
+.fd-signin-logo-tilt {
+  position: absolute; inset: 0;
+  transform: rotateX(var(--fd-rx)) rotateY(var(--fd-ry));
+  transition: transform 0.5s cubic-bezier(0.2, 0.7, 0.3, 1);
+  transform-style: preserve-3d; will-change: transform;
+}
+.fd-signin-logo.fd-is-hovering .fd-signin-logo-tilt,
+.fd-signin-logo.fd-is-tapped .fd-signin-logo-tilt { transition: transform 0.12s ease-out; }
+.fd-signin-logo-breathe {
+  position: absolute; inset: 0;
+  animation: fd-signinBreatheLoop 5.6s ease-in-out infinite;
+  will-change: transform;
+}
+@keyframes fd-signinBreatheLoop {
+  0%, 100% { transform: scale(1); }
+  30% { transform: scale(1.018); }
+  58% { transform: scale(1.008); }
+  68% { transform: scale(0.985); }
+  82% { transform: scale(1.065); }
+  88% { transform: scale(1.008); }
+  93% { transform: scale(1.035); }
+  97% { transform: scale(1); }
+}
+.fd-signin-piece { position: absolute; inset: 0; will-change: transform, filter; }
+.fd-signin-piece img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.fd-signin-piece-gold { animation: fd-signinGoldLoop 5.6s cubic-bezier(0.3, 0.7, 0.3, 1) infinite; }
+.fd-signin-piece-grey { animation: fd-signinGreyLoop 5.6s cubic-bezier(0.3, 0.7, 0.3, 1) infinite; }
+@keyframes fd-signinGoldLoop {
+  0%, 58%, 100% { transform: translate(0,0) scale(1) rotate(0deg); filter: blur(0); }
+  68% { transform: translate(-5px, 3px) scale(0.98) rotate(-2deg); filter: blur(0.4px); }
+  74% { transform: translate(-5.5px, 3.4px) scale(0.978) rotate(-2.2deg); }
+  82% { transform: translate(1.6px, -1px) scale(1.03) rotate(0.6deg); filter: blur(0); }
+  88% { transform: translate(-0.9px, 0.5px) scale(0.99) rotate(-0.3deg); }
+  94% { transform: translate(0.4px, -0.2px) scale(1.008) rotate(0.1deg); }
+}
+@keyframes fd-signinGreyLoop {
+  0%, 58%, 100% { transform: translate(0,0) scale(1) rotate(0deg); filter: blur(0); }
+  68% { transform: translate(5px, -3px) scale(0.98) rotate(2deg); filter: blur(0.4px); }
+  74% { transform: translate(5.5px, -3.4px) scale(0.978) rotate(2.2deg); }
+  82% { transform: translate(-1.6px, 1px) scale(1.03) rotate(-0.6deg); filter: blur(0); }
+  88% { transform: translate(0.9px, -0.5px) scale(0.99) rotate(0.3deg); }
+  94% { transform: translate(-0.4px, 0.2px) scale(1.008) rotate(0.1deg); }
+}
+.fd-signin-ring {
+  position: absolute; inset: -8%; width: 116%; height: 116%;
+  transform: rotate(-90deg); pointer-events: none;
+}
+.fd-signin-ring circle {
+  fill: none; stroke: #e6c34a; stroke-width: 1.7; stroke-linecap: round;
+  stroke-dasharray: 296; stroke-dashoffset: 296; opacity: 0;
+  filter: drop-shadow(0 0 5px rgba(230,195,74,0.8));
+  animation: fd-signinRingLoop 5.6s cubic-bezier(0.4, 0, 0.3, 1) infinite;
+}
+@keyframes fd-signinRingLoop {
+  0%, 79% { stroke-dashoffset: 296; opacity: 0; }
+  83% { opacity: 0.9; }
+  96%, 100% { stroke-dashoffset: 0; opacity: 0; }
+}
+.fd-signin-pulse {
+  position: absolute; inset: 5%; border-radius: 50%;
+  border: 2px solid rgba(230,195,74,0.70); opacity: 0; pointer-events: none;
+  animation: fd-signinPulseLoop 5.6s cubic-bezier(0.2, 0.7, 0.3, 1) infinite;
+}
+.fd-signin-pulse-2 { inset: 1%; border-color: rgba(230,195,74,0.42); animation-delay: 0.14s; }
+@keyframes fd-signinPulseLoop {
+  0%, 79%, 100% { transform: scale(0.74); opacity: 0; }
+  83% { opacity: 0.65; }
+  96% { transform: scale(1.24); opacity: 0; }
+}
+.fd-signin-logo:hover .fd-signin-logo-glow,
+.fd-signin-logo:focus-visible .fd-signin-logo-glow,
+.fd-signin-logo.fd-is-hovering .fd-signin-logo-glow,
+.fd-signin-logo.fd-is-tapped .fd-signin-logo-glow { opacity: 1; transform: scale(1.22); }
+.fd-signin-logo:hover .fd-signin-logo-breathe,
+.fd-signin-logo:focus-visible .fd-signin-logo-breathe,
+.fd-signin-logo.fd-is-hovering .fd-signin-logo-breathe,
+.fd-signin-logo.fd-is-tapped .fd-signin-logo-breathe { animation-play-state: paused; }
+.fd-signin-logo:hover .fd-signin-piece-gold,
+.fd-signin-logo:focus-visible .fd-signin-piece-gold,
+.fd-signin-logo.fd-is-hovering .fd-signin-piece-gold,
+.fd-signin-logo.fd-is-tapped .fd-signin-piece-gold { animation: fd-signinGoldHover 0.55s cubic-bezier(0.2, 0.7, 0.3, 1) both; }
+.fd-signin-logo:hover .fd-signin-piece-grey,
+.fd-signin-logo:focus-visible .fd-signin-piece-grey,
+.fd-signin-logo.fd-is-hovering .fd-signin-piece-grey,
+.fd-signin-logo.fd-is-tapped .fd-signin-piece-grey { animation: fd-signinGreyHover 0.55s cubic-bezier(0.2, 0.7, 0.3, 1) both; }
+@keyframes fd-signinGoldHover {
+  0% { transform: translate(0,0) scale(1) rotate(0deg); }
+  55% { transform: translate(-9px, 5px) scale(0.97) rotate(-3.5deg); }
+  78% { transform: translate(-10.5px, 6px) scale(0.965) rotate(-4deg); }
+  100% { transform: translate(-9.5px, 5.5px) scale(0.97) rotate(-3.6deg); }
+}
+@keyframes fd-signinGreyHover {
+  0% { transform: translate(0,0) scale(1) rotate(0deg); }
+  55% { transform: translate(9px, -5px) scale(0.97) rotate(3.5deg); }
+  78% { transform: translate(10.5px, -6px) scale(0.965) rotate(4deg); }
+  100% { transform: translate(9.5px, 5.5px) scale(0.97) rotate(3.6deg); }
+}
+.fd-signin-logo.fd-is-locking .fd-signin-logo-breathe { animation: fd-signinLockBreathe 0.85s cubic-bezier(0.2, 0.7, 0.3, 1) both; }
+@keyframes fd-signinLockBreathe {
+  0% { transform: scale(0.985); }
+  30% { transform: scale(1.09); }
+  52% { transform: scale(1.01); }
+  72% { transform: scale(1.05); }
+  100% { transform: scale(1); }
+}
+.fd-signin-logo.fd-is-locking .fd-signin-piece-gold { animation: fd-signinGoldLockBack 0.85s cubic-bezier(0.2, 0.7, 0.3, 1) both; }
+.fd-signin-logo.fd-is-locking .fd-signin-piece-grey { animation: fd-signinGreyLockBack 0.85s cubic-bezier(0.2, 0.7, 0.3, 1) both; }
+@keyframes fd-signinGoldLockBack {
+  0% { transform: translate(-9.5px, 5.5px) scale(0.97) rotate(-3.6deg); }
+  46% { transform: translate(2.4px, -1.4px) scale(1.05) rotate(1deg); }
+  66% { transform: translate(-1.2px, 0.7px) scale(0.985) rotate(-0.4deg); }
+  84% { transform: translate(0.6px, -0.3px) scale(1.015) rotate(0.15deg); }
+  100% { transform: translate(0,0) scale(1) rotate(0deg); }
+}
+@keyframes fd-signinGreyLockBack {
+  0% { transform: translate(9.5px, -5.5px) scale(0.97) rotate(3.6deg); }
+  46% { transform: translate(-2.4px, 1.4px) scale(1.05) rotate(-1deg); }
+  66% { transform: translate(1.2px, -0.7px) scale(0.985) rotate(0.4deg); }
+  84% { transform: translate(-0.6px, 0.3px) scale(1.015) rotate(-0.15deg); }
+  100% { transform: translate(0,0) scale(1) rotate(0deg); }
+}
+.fd-signin-logo.fd-is-locking .fd-signin-logo-flash { animation: fd-signinFlashLock 0.85s ease-out both; }
+@keyframes fd-signinFlashLock {
+  0% { opacity: 0; transform: scale(0.3); }
+  28% { opacity: 0.9; }
+  100% { opacity: 0; transform: scale(1.35); }
+}
+.fd-signin-logo.fd-is-locking .fd-signin-ring circle { animation: fd-signinRingLock 0.85s cubic-bezier(0.4, 0, 0.3, 1) both; }
+@keyframes fd-signinRingLock {
+  0% { stroke-dashoffset: 296; opacity: 0; }
+  14% { opacity: 1; }
+  78% { opacity: 1; }
+  100% { stroke-dashoffset: 0; opacity: 0; }
+}
+.fd-signin-logo.fd-is-locking .fd-signin-pulse { animation: fd-signinPulseLock 0.9s cubic-bezier(0.2, 0.7, 0.3, 1) both; }
+.fd-signin-logo.fd-is-locking .fd-signin-pulse-2 { animation: fd-signinPulseLock 1.05s cubic-bezier(0.2, 0.7, 0.3, 1) 0.12s both; }
+@keyframes fd-signinPulseLock {
+  0% { transform: scale(0.72); opacity: 0; }
+  20% { opacity: 0.9; }
+  100% { transform: scale(1.32); opacity: 0; }
+}
+.fd-signin-logo.fd-is-locking .fd-signin-logo-glow { animation: fd-signinGlowLock 0.85s ease-out both; }
+@keyframes fd-signinGlowLock {
+  0% { opacity: 1; transform: scale(1.18); }
+  38% { opacity: 1; transform: scale(1.28); }
+  100% { opacity: 0.55; transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fd-splash { transition: opacity 0.3s ease; }
+  .fd-logo-glow, .fd-logo-ring, .fd-logo-pulse, .fd-logo-flash, .fd-logo-trail { display: none; }
+  .fd-signin-logo-glow, .fd-signin-logo-flash, .fd-signin-ring, .fd-signin-pulse { display: none; }
+  .fd-signin-logo-breathe, .fd-signin-piece-gold, .fd-signin-piece-grey,
+  .fd-signin-logo.fd-is-locking .fd-signin-logo-breathe,
+  .fd-signin-logo.fd-is-locking .fd-signin-piece-gold,
+  .fd-signin-logo.fd-is-locking .fd-signin-piece-grey,
+  .fd-signin-logo:hover .fd-signin-piece-gold,
+  .fd-signin-logo:hover .fd-signin-piece-grey { animation: none; }
+  .fd-signin-logo-tilt { transform: none; transition: none; }
+  .fd-splash.fd-is-playing .fd-logo-enter,
+  .fd-splash.fd-is-playing .fd-logo-breathe,
+  .fd-splash.fd-is-playing .fd-piece-gold,
+  .fd-splash.fd-is-playing .fd-piece-grey { animation: none; }
+  .fd-splash.fd-is-playing .fd-wordmark .fd-ch,
+  .fd-splash.fd-is-playing .fd-tagline .fd-w { animation-duration: 0.25s; animation-delay: 0.05s; }
+  .fd-hub.fd-ready .fd-card { animation-duration: 0.2s; animation-delay: 0s; }
+}
