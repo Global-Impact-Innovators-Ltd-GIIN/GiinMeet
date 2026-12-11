@@ -1343,24 +1343,19 @@ button:disabled {
   }
 }
 
-/* Fix Round 8: host mute button on a participant's video card. Hidden
-   until the host hovers the tile on desktop (touch devices have no
-   hover, so it is always visible there). Distinct from the toolbar
-   mute: red pill, MicOff icon + "Mute" label. */
+/* Hover mute on a participant card (Suku, 2026-12-11): one icon
+   only, no word. Hidden until hover or keyboard focus on desktop;
+   on touch a tap on the card reveals it (.tile-controls-revealed). */
 .tile-mute-btn {
   opacity: 0;
+  pointer-events: none;
   transition: opacity 0.15s ease;
 }
-.participant-tile:hover .tile-mute-btn {
+.participant-tile:hover .tile-mute-btn,
+.participant-tile:focus-within .tile-mute-btn,
+.participant-tile.tile-controls-revealed .tile-mute-btn {
   opacity: 1;
-}
-.participant-tile:focus-within .tile-mute-btn {
-  opacity: 1;
-}
-@media (max-width: 768px) {
-  .tile-mute-btn {
-    opacity: 1 !important;
-  }
+  pointer-events: auto;
 }
 
 /* Fix Round 8 (#11): the room toolbar must wrap below 1280px instead
@@ -2495,7 +2490,7 @@ button:disabled {
 /* Zoom-style hover controls on the local video tile: mute/unmute and
    the background-setup icon. Hidden until hover or keyboard focus on
    desktop; always visible on touch screens, which have no hover.
-   Remote tiles keep the host mute pill (.tile-mute-btn) on hover. */
+   Remote tiles keep the hover mute icon (.tile-mute-btn). */
 .tile-hover-controls {
   opacity: 0;
   pointer-events: none;

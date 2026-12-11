@@ -17,7 +17,7 @@ import { addRemoved } from '../../_lib/removed';
 // mute, kick, or reconfigure anyone from the browser.)
 //
 // Phase 3 (Feature 2) — role split, all verified here:
-//   - mute-all, mute-participant, disable-video-all, remove-participant:
+//   - mute-all, mute-participant, unmute-participant, disable-video-all, remove-participant:
 //     host, co-host, or moderator. (Remove used to be host-only; it is
 //     an in-meeting moderation power, so moderators and co-hosts get
 //     it — BUT a co-host / moderator can never remove the host or
@@ -75,7 +75,7 @@ async function broadcastToRoom(admin: any, meetingId: string, event: string, pay
   }
 }
 
-const MODERATOR_ACTIONS = ['mute-all', 'mute-participant', 'disable-video-all', 'remove-participant', 'chat-settings'];
+const MODERATOR_ACTIONS = ['mute-all', 'mute-participant', 'unmute-participant', 'disable-video-all', 'remove-participant', 'chat-settings'];
 const HOST_ONLY_ACTIONS = ['settings-update'];
 
 export async function POST(req: NextRequest) {
@@ -301,14 +301,14 @@ export async function POST(req: NextRequest) {
           }
         }
       }
-      if (action === 'mute-participant') {
+      if (action === 'mute-participant' || action === 'unmute-participant') {
         for (const slug of roomSlugs) {
           for (const identity of identities) {
             jobs.push((async () => {
               const info = await roomService.getParticipant(slug, identity);
               await Promise.all((info.tracks || [])
                 .filter((tr: any) => tr.type === TrackType.AUDIO)
-                .map((tr: any) => roomService.mutePublishedTrack(slug, identity, tr.sid, true).catch(() => null)));
+                .map((tr: any) => roomService.mutePublishedTrack(slug, identity, tr.sid, action === 'mute-participant').catch(() => null)));
             })().catch(() => null));
           }
         }
@@ -328,7 +328,7 @@ export async function POST(req: NextRequest) {
       }
       await Promise.allSettled(jobs);
     };
-    if (action === 'remove-participant' || action === 'mute-participant' || action === 'mute-all') {
+    if (action === 'remove-participant' || action === 'mute-participant' || action === 'unmute-participant' || action === 'mute-all') {
       try {
         after(livekitWork);
       } catch (e) {

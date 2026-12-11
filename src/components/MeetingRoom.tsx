@@ -3000,6 +3000,12 @@ ${interviewCode}`);
     return () => { active = false; clearInterval(iv); };
   }, [meetingId]);
   const perm = (key: string, fallback: boolean) => !!isAdmin || (myPerms ? !!myPerms[key] : fallback);
+  // Hover mute on other people's cards (Suku, 2026-12-11): icon only,
+  // host, co-host or moderator with the mute permission. Touch has no
+  // hover, so a tap on the card reveals it (this state), a tap on the
+  // icon acts.
+  const canMuteOthers = canModerate && perm('muteOthers', true);
+  const [revealedMuteTile, setRevealedMuteTile] = useState<string | null>(null);
   const canControlStage = perm('bringOnStage', isCoHost) || !!myDelegation?.stage;
   // Phase 7 (E9): the audience is everyone in a webinar who is not a
   // speaker. The audience watches the stage, asks in Q&A and votes in
@@ -6973,7 +6979,31 @@ ${interviewCode}`);
           if (localAudioTrackRef.current) {
             localAudioTrackRef.current.enabled = false;
           }
+          broadcastMediaState({ isMuted: true });
           triggerToast(t('room.you_have_been_muted_by'));
+        }
+      })
+      .on('broadcast', { event: 'unmute-participant' }, (payload: any) => {
+        const data = payload.payload;
+        // Only the server may unmute a participant (host hover icon).
+        if (data.server !== true) return;
+        if ((data.targetUserId === myKey || (data.targetRowId && myParticipantRowId && data.targetRowId === myParticipantRowId)) && !isAdmin) {
+          setIsMuted(false);
+          if (localAudioTrackRef.current) {
+            localAudioTrackRef.current.enabled = true;
+          }
+          try {
+            const pubs = livekitRoomRef.current?.localParticipant?.trackPublications;
+            if (pubs) {
+              pubs.forEach((pub: any) => {
+                if (pub?.kind === 'audio' && pub?.track && typeof pub.track.unmute === 'function') {
+                  void pub.track.unmute().catch(() => null);
+                }
+              });
+            }
+          } catch (e) { /* local unmute above still stands */ }
+          broadcastMediaState({ isMuted: false });
+          triggerToast('The host unmuted you');
         }
       })
       .on('broadcast', { event: 'remove-participant' }, async (payload: any) => {
@@ -9710,7 +9740,7 @@ ${interviewCode}`);
   // background icon that jumps straight to background setup. Shown on
   // hover and keyboard focus (CSS .tile-hover-controls), always shown
   // on touch screens where there is no hover. Remote tiles already
-  // have the host mute pill on hover (.tile-mute-btn).
+  // have the hover mute icon (.tile-mute-btn).
   const renderLocalTileHoverControls = () => (
     <div className="tile-hover-controls" style={{
       position: 'absolute',
@@ -12316,7 +12346,7 @@ ${interviewCode}`);
                 };
 
                 return (
-                  <div key={p.id} className={`meeting-card participant-tile ${pState.isSpeaking && !pState.isMuted ? 'speaking' : ''}${computedSpotlightKey === peerKey ? ' spotlight' : ''}${tileAspectFor(peerKey) < 0.95 ? ' portrait-tile' : ''}`} style={{
+                  <div key={p.id} onClick={() => setRevealedMuteTile(peerKey)} className={`meeting-card participant-tile ${pState.isSpeaking && !pState.isMuted ? 'speaking' : ''}${computedSpotlightKey === peerKey ? ' spotlight' : ''}${tileAspectFor(peerKey) < 0.95 ? ' portrait-tile' : ''}${revealedMuteTile === peerKey ? ' tile-controls-revealed' : ''}`} style={{
                     position: 'relative',
                     borderRadius: 'var(--radius-md)',
                     overflow: 'hidden',
@@ -12393,20 +12423,22 @@ ${interviewCode}`);
                         <Star size={13} />
                       </button>
                     )}
-                    {/* Fix Round 8: host mute on the video card, the same
-                        server-verified mute as the participants list, with
-                        its own unmistakable button (red pill, MicOff icon
-                        + "Mute" label) so it is never confused with the
-                        toolbar mute. Hidden once the participant is
-                        already muted; the name bar already shows that. */}
-                    {canModerate && !pState.isMuted && (
+                    {/* Hover mute (Suku, 2026-12-11): one icon only, no
+                        word on the card. Hover reveals it on desktop, a
+                        tap on the card reveals it on touch. Click mutes
+                        or unmutes instantly, server verified. */}
+                    {canMuteOthers && (
                       <button
+                        type="button"
                         className="tile-mute-btn"
                         onClick={async (e) => {
                           e.stopPropagation();
+                          const nextMuted = !pState.isMuted;
+                          setPeerStates(prev => ({ ...prev, [peerKey]: { ...prev[peerKey], isMuted: nextMuted } }));
                           try {
-                            await giinApi.controlMeeting(meetingId, 'mute-participant', { targetUserId: p.userId || undefined, targetRowId: p.id });
+                            await giinApi.controlMeeting(meetingId, nextMuted ? 'mute-participant' : 'unmute-participant', { targetUserId: p.userId || undefined, targetRowId: p.id });
                           } catch (err: any) {
+                            setPeerStates(prev => ({ ...prev, [peerKey]: { ...prev[peerKey], isMuted: !nextMuted } }));
                             triggerToast(err?.message || t('room.could_not_mute_please_try', { v1: p.name }));
                           }
                         }}
@@ -12414,25 +12446,25 @@ ${interviewCode}`);
                           position: 'absolute',
                           top: '48px',
                           right: '10px',
-                          height: '28px',
-                          minWidth: '28px',
-                          padding: '0 6px',
-                          borderRadius: '14px',
-                          backgroundColor: 'rgba(239, 68, 68, 0.92)',
+                          width: '34px',
+                          height: '34px',
+                          padding: 0,
+                          borderRadius: '50%',
+                          backgroundColor: pState.isMuted ? 'rgba(7, 9, 14, 0.78)' : 'rgba(239, 68, 68, 0.92)',
                           border: '1px solid rgba(255,255,255,0.35)',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
-                          gap: '4px',
-                          color: 'white',
+                          color: pState.isMuted ? 'var(--color-accent)' : 'white',
                           cursor: 'pointer',
-                          zIndex: 10,
-                          boxShadow: '0 2px 8px rgba(0,0,0,0.4)'
+                          zIndex: 12,
+                          boxShadow: '0 2px 8px rgba(0,0,0,0.45)'
                         }}
-                        title={`Mute ${p.name}`}
+                        title={pState.isMuted ? `Unmute ${p.name}` : `Mute ${p.name}`}
+                        aria-label={pState.isMuted ? `Unmute ${p.name}` : `Mute ${p.name}`}
+                        aria-pressed={!!pState.isMuted}
                       >
-                        <MicOff size={13} />
-                        <span style={{ fontSize: '0.65rem', fontWeight: 700 }}>{t('room.mute')}</span>
+                        {pState.isMuted ? <Mic size={15} /> : <MicOff size={15} />}
                       </button>
                     )}
                     {hasConnection && activeStreamObj && (
