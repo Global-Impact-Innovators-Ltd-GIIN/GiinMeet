@@ -2668,3 +2668,13 @@ button:disabled {
   .meeting-side-panel { width: min(52vw, 380px) !important; }
   .meeting-topbar { padding-top: 0.3rem !important; padding-bottom: 0.3rem !important; }
 }
+
+/* Chat message actions: three dots appear on hover or focus, and
+   stay visible on touch screens so they can be tapped. No
+   always-visible delete or reply clutter (Suku, 2026-12-11). */
+.chat-msg-dots { opacity: 0; transition: opacity 0.15s ease; }
+.chat-msg:hover .chat-msg-dots,
+.chat-msg:focus-within .chat-msg-dots { opacity: 1; }
+@media (hover: none) {
+  .chat-msg-dots { opacity: 0.9; }
+}

@@ -2258,6 +2258,9 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   const [chatInput, setChatInput] = useState('');
   const [showChatEmoji, setShowChatEmoji] = useState(false);
   const [showChatPlus, setShowChatPlus] = useState(false);
+  const [showChatSettings, setShowChatSettings] = useState(false);
+  const [chatSearchOpen, setChatSearchOpen] = useState(false);
+  const [openMsgMenuId, setOpenMsgMenuId] = useState<string | null>(null);
   const [replyTo, setReplyTo] = useState<{ sender: string; text: string } | null>(null);
   const [participants, setParticipants] = useState<Participant[]>([]);
 
@@ -12754,10 +12757,11 @@ ${interviewCode}`);
             overflow: 'hidden',
             flexDirection: 'column',
             animation: 'slide-in 0.2s ease',
-            zIndex: 5
+            zIndex: 5,
+            position: 'relative'
           }}>
-            <div className="flex-between" style={{ padding: '1rem 1.25rem', borderBottom: '1px solid #1E293B', flexShrink: 0 }}>
-              <h4 style={{ color: 'white', fontFamily: 'var(--font-heading)' }}>{t('room.meeting_chat')}</h4>
+            <div className="flex-between" style={{ padding: '0.75rem 1rem', borderBottom: '1px solid #1E293B', flexShrink: 0, position: 'relative' }}>
+              <h4 style={{ color: 'white', fontFamily: 'var(--font-heading)', margin: 0 }}>{t('room.meeting_chat')}</h4>
               {/* Phase C2b (4), chat auto-translation: each reader picks their own language. */}
               <select
                 value={chatLang}
@@ -12771,6 +12775,28 @@ ${interviewCode}`);
                 <option value="fr" style={{ color: 'black' }}>French</option>
                 <option value="rw" style={{ color: 'black' }}>Kinyarwanda</option>
               </select>
+              <button
+                type="button"
+                onClick={() => { setChatSearchOpen(open => !open); if (chatSearchOpen) setChatSearchQuery(''); }}
+                aria-label={t('room.search_chat')}
+                aria-expanded={chatSearchOpen}
+                title={t('room.search_messages_or_links')}
+                style={{ background: chatSearchOpen ? 'rgba(250,189,2,0.16)' : 'none', border: '1px solid #1E293B', borderRadius: '6px', color: chatSearchOpen ? '#FDE68A' : 'white', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', width: '30px', height: '30px', flexShrink: 0, marginLeft: '0.5rem' }}
+              >
+                <Search size={15} aria-hidden="true" />
+              </button>
+              {canModerate && (
+                <button
+                  type="button"
+                  onClick={() => setShowChatSettings(open => !open)}
+                  aria-label={t('room.host_chat_controls')}
+                  aria-expanded={showChatSettings}
+                  title={t('room.host_chat_controls')}
+                  style={{ background: showChatSettings ? 'rgba(250,189,2,0.16)' : 'none', border: '1px solid #1E293B', borderRadius: '6px', color: showChatSettings ? '#FDE68A' : 'white', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', width: '30px', height: '30px', flexShrink: 0, marginLeft: '0.5rem' }}
+                >
+                  <MoreHorizontal size={16} aria-hidden="true" />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={handleDownloadChat}
@@ -12789,29 +12815,28 @@ ${interviewCode}`);
               </button>
             </div>
 
+            {canModerate && showChatSettings && (
+              <div className="solid-popover" role="menu" aria-label={t('room.host_chat_controls')} style={{ position: 'absolute', top: '52px', right: '12px', zIndex: 200, width: 'min(270px, calc(100% - 24px))', borderRadius: '12px', padding: '0.85rem 1rem', display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+                <span style={{ fontSize: '0.78rem', fontWeight: 800, color: '#F1F5F9' }}>{t('room.host_chat_controls')}</span>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', fontSize: '0.85rem', color: 'white', cursor: 'pointer', minHeight: '36px' }}>
+                  <input type="checkbox" checked={isChatLocked} onChange={(e) => handleToggleChatLock(e.target.checked)} aria-label={t('room.chat_off_for_participants')} />
+                  {t('room.chat_off_for_participants')}
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', fontSize: '0.85rem', color: 'white', cursor: 'pointer', minHeight: '36px' }}>
+                  <input type="checkbox" checked={isChatSlowMode} onChange={(e) => handleToggleSlowMode(e.target.checked)} aria-label={t('room.slow_mode')} />
+                  {t('room.slow_mode')}
+                </label>
+                {isChatSlowMode && (
+                  <span style={{ fontSize: '0.72rem', color: '#B6C2D6' }}>{t('room.slow_mode_note')}</span>
+                )}
+              </div>
+            )}
+
             {/* Phase 4 (B10), chat center tabs. */}
             <div role="tablist" aria-label={t('room.meeting_chat')} style={{ display: 'flex', borderBottom: '1px solid #1E293B', flexShrink: 0 }}>
               {renderChatCenterTabs(chatCenterTab)}
             </div>
 
-            {/* Phase 4 (B5), host chat controls, here in the chat center
-                so the host never has to leave the chat to manage it. */}
-            {canModerate && (
-              <div style={{ padding: '0.75rem 1rem', borderBottom: '1px solid #1E293B', display: 'flex', flexDirection: 'column', gap: '0.5rem', flexShrink: 0 }}>
-                <span style={{ fontSize: '0.75rem', fontWeight: 800, color: '#F1F5F9' }}>{t('room.host_chat_controls')}</span>
-                <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.8rem', color: 'white', cursor: 'pointer' }}>
-                  <input type="checkbox" checked={isChatLocked} onChange={(e) => handleToggleChatLock(e.target.checked)} aria-label={t('room.chat_off_for_participants')} />
-                  {t('room.chat_off_for_participants')}
-                </label>
-                <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.8rem', color: 'white', cursor: 'pointer' }}>
-                  <input type="checkbox" checked={isChatSlowMode} onChange={(e) => handleToggleSlowMode(e.target.checked)} aria-label={t('room.slow_mode')} />
-                  {t('room.slow_mode')}
-                </label>
-                {isChatSlowMode && (
-                  <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{t('room.slow_mode_note')}</span>
-                )}
-              </div>
-            )}
             {/* Slow mode notice for everyone else in the room. */}
             {!canModerate && isChatSlowMode && (
               <div style={{ padding: '0.5rem 1rem', borderBottom: '1px solid #1E293B', fontSize: '0.75rem', color: 'var(--text-muted)', flexShrink: 0 }}>
@@ -12820,12 +12845,16 @@ ${interviewCode}`);
             )}
 
             {chatCenterTab === 'chat' && (<>
-            {/* Phase 4 (B8), search the meeting chat by word or link. */}
-            <div style={{ padding: '0.75rem 1rem 0', flexShrink: 0 }}>
+            {/* Phase 4 (B8), search the meeting chat by word or link.
+                Collapsed behind the header search icon so messages
+                keep the space. */}
+            {chatSearchOpen && (
+            <div style={{ padding: '0.5rem 1rem 0', flexShrink: 0 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', backgroundColor: '#090D16', border: '1px solid #1E293B', borderRadius: '6px', padding: '0.25rem 0.5rem' }}>
                 <Search size={15} color="var(--text-muted)" aria-hidden="true" style={{ flexShrink: 0 }} />
                 <input
                   type="search"
+                  autoFocus
                   value={chatSearchQuery}
                   onChange={(e) => setChatSearchQuery(e.target.value)}
                   placeholder={t('room.search_messages_or_links')}
@@ -12844,6 +12873,7 @@ ${interviewCode}`);
                 </p>
               )}
             </div>
+            )}
             {/* Phase 4 (B6), pinned messages stay at the top of chat. */}
             {pinnedChat.length > 0 && (
               <div role="region" aria-label={t('room.pinned_messages')} style={{ flexShrink: 0, maxHeight: '180px', overflowY: 'auto', margin: '0.75rem 1rem 0', padding: '0.6rem 0.75rem', border: '1px solid rgba(250, 189, 2, 0.45)', borderRadius: '8px', backgroundColor: 'rgba(250, 189, 2, 0.08)', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
@@ -12876,12 +12906,13 @@ ${interviewCode}`);
                 </div>
               )}
               {visibleChatMessages.map((m, idx) => (
-                <div key={m.id || `chat-${idx}`} style={{
+                <div key={m.id || `chat-${idx}`} className="chat-msg" style={{
                   alignSelf: m.self ? 'flex-end' : 'flex-start',
                   maxWidth: '85%',
                   display: 'flex',
                   flexDirection: 'column',
-                  alignItems: m.self ? 'flex-end' : 'flex-start'
+                  alignItems: m.self ? 'flex-end' : 'flex-start',
+                  position: 'relative'
                 }}>
                   <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginBottom: '0.15rem', display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
                     <span>{m.sender} &bull; {m.time}{m.pending ? ' • Sending…' : ''}</span>
@@ -12889,17 +12920,6 @@ ${interviewCode}`);
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: '2px', fontWeight: 800, color: '#FBBF24' }}>
                         <Pin size={10} aria-hidden="true" /> {t('room.pinned')}
                       </span>
-                    )}
-                    {canModerate && m.id && !m.pending && !m.id.startsWith('local-') && (
-                      <button
-                        type="button"
-                        onClick={() => void (isChatMessagePinned(m.id) ? handleUnpinChatMessage(m.id as string) : handlePinChatMessage(m))}
-                        aria-label={isChatMessagePinned(m.id) ? t('room.unpin_this_message') : t('room.pin_this_message')}
-                        aria-pressed={isChatMessagePinned(m.id)}
-                        style={{ background: 'none', border: 'none', color: '#FBBF24', cursor: 'pointer', fontSize: '0.7rem', fontWeight: 700, padding: '0.1rem 0.25rem', display: 'inline-flex', alignItems: 'center', gap: '2px' }}
-                      >
-                        <Pin size={10} aria-hidden="true" /> {isChatMessagePinned(m.id) ? t('room.unpin') : t('room.pin')}
-                      </button>
                     )}
                   </span>
                   <div style={{
@@ -12917,22 +12937,49 @@ ${interviewCode}`);
                   </div>
                   <button
                     type="button"
-                    onClick={() => setReplyTo({ sender: m.sender, text: m.text })}
-                    aria-label={`Reply to ${m.sender}`}
-                    style={{ background: 'none', border: 'none', color: 'var(--color-accent)', fontSize: '0.7rem', fontWeight: 600, cursor: 'pointer', padding: '0.15rem 0', alignSelf: m.self ? 'flex-end' : 'flex-start' }}
+                    className="chat-msg-dots"
+                    aria-label="Message actions"
+                    aria-haspopup="menu"
+                    aria-expanded={openMsgMenuId === (m.id || `chat-${idx}`)}
+                    onClick={() => setOpenMsgMenuId(openMsgMenuId === (m.id || `chat-${idx}`) ? null : (m.id || `chat-${idx}`))}
+                    style={{
+                      position: 'absolute', top: '14px', [m.self ? 'left' : 'right']: '-6px',
+                      width: '28px', height: '28px', borderRadius: '50%',
+                      border: '1px solid #334155', backgroundColor: '#0F172A', color: '#E2E8F0',
+                      display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', zIndex: 6,
+                    } as React.CSSProperties}
                   >
-                    Reply
+                    <MoreHorizontal size={15} aria-hidden="true" />
                   </button>
-                  {/* Phase 4 (B5): the host, a co-host or a moderator can delete any message, for everyone. */}
-                  {canModerate && m.id && !m.pending && (
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteChatMessage(m.id)}
-                      aria-label={t('room.delete_message')}
-                      style={{ background: 'none', border: 'none', color: '#F87171', fontSize: '0.7rem', fontWeight: 600, cursor: 'pointer', padding: '0.15rem 0', alignSelf: m.self ? 'flex-end' : 'flex-start' }}
-                    >
-                      {t('room.delete_message')}
-                    </button>
+                  {openMsgMenuId === (m.id || `chat-${idx}`) && (
+                    <div role="menu" className="solid-popover" style={{
+                      position: 'absolute', top: '44px', [m.self ? 'right' : 'left']: 0, zIndex: 50,
+                      minWidth: '170px', borderRadius: '10px', padding: '5px',
+                      display: 'flex', flexDirection: 'column', gap: '1px',
+                    } as React.CSSProperties}>
+                      {[
+                        { label: 'Reply', show: true, danger: false, act: () => setReplyTo({ sender: m.sender, text: m.text }) },
+                        { label: 'Copy', show: true, danger: false, act: () => { void navigator.clipboard?.writeText(m.text); triggerToast('Message copied.'); } },
+                        { label: isChatMessagePinned(m.id) ? t('room.unpin') : t('room.pin'), show: !!(canModerate && m.id && !m.pending && !m.id.startsWith('local-')), danger: false, act: () => { if (m.id) void (isChatMessagePinned(m.id) ? handleUnpinChatMessage(m.id) : handlePinChatMessage(m)); } },
+                        { label: t('room.delete_message'), show: !!(canModerate && m.id && !m.pending), danger: true, act: () => { if (m.id) handleDeleteChatMessage(m.id); } },
+                      ].filter(item => item.show).map(item => (
+                        <button
+                          key={item.label}
+                          type="button"
+                          role="menuitem"
+                          onClick={() => { item.act(); setOpenMsgMenuId(null); }}
+                          style={{
+                            textAlign: 'left', padding: '8px 10px', minHeight: '38px', borderRadius: '7px',
+                            border: 'none', backgroundColor: 'transparent', cursor: 'pointer',
+                            color: item.danger ? '#F87171' : '#F1F5F9', fontSize: '0.85rem', fontWeight: 600,
+                          }}
+                          onMouseEnter={e => { e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.08)'; }}
+                          onMouseLeave={e => { e.currentTarget.style.backgroundColor = 'transparent'; }}
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
                   )}
                 </div>
               ))}
@@ -12981,13 +13028,13 @@ ${interviewCode}`);
                 {fileMessages.length === 0 ? (
                   <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>{t('room.no_files_shared_yet')}</span>
                 ) : fileMessages.map((m, idx) => (
-                  <div key={m.id || idx} style={{ display: 'flex', flexDirection: 'column', gap: '0.15rem', padding: '0.6rem 0.85rem', borderRadius: '8px', backgroundColor: '#1E293B' }}>
+                  <div key={m.id || idx} className="chat-msg" style={{ display: 'flex', flexDirection: 'column', gap: '0.15rem', padding: '0.6rem 0.85rem', borderRadius: '8px', backgroundColor: '#1E293B' }}>
                     <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
                       {m.sender} &bull; {m.time}
                     </span>
                     <div style={{ fontSize: '0.85rem', color: 'white', lineHeight: 1.3 }}>{renderChatText(m.text)}</div>
                     {canModerate && m.id && !m.pending && (
-                      <button type="button" onClick={() => handleDeleteChatMessage(m.id)} aria-label={t('room.delete_message')} style={{ alignSelf: 'flex-start', background: 'none', border: 'none', color: '#F87171', fontSize: '0.75rem', fontWeight: 600, cursor: 'pointer', padding: '0.25rem 0' }}>{t('room.delete_message')}</button>
+                      <button type="button" onClick={() => handleDeleteChatMessage(m.id)} aria-label={t('room.delete_message')} className="chat-msg-dots" style={{ alignSelf: 'flex-start', background: 'none', border: 'none', color: '#F87171', fontSize: '0.75rem', fontWeight: 600, cursor: 'pointer', padding: '0.25rem 0' }}>{t('room.delete_message')}</button>
                     )}
                   </div>
                 ))}
