@@ -13197,32 +13197,6 @@ ${interviewCode}`);
             </div>
           </div>
         )}
-        {activePanel === 'stream' && isAdmin && (
-          <div className="meeting-side-panel" style={{
-            width: '360px',
-            borderLeft: '1px solid #1E293B',
-            backgroundColor: 'rgba(11, 15, 25, 0.95)',
-            display: 'flex',
-            minHeight: 0,
-            flexDirection: 'column',
-            animation: 'slide-in 0.2s ease',
-            zIndex: 5
-          }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', padding: '0.6rem 0.75rem 0' }}>
-              <button onClick={() => setActivePanel('none')} className="panel-close-btn" aria-label={t('room.close_panel')}><X size={16} /></button>
-            </div>
-            <div style={{ flex: 1, minHeight: 0, padding: '0 1rem 1rem', display: 'flex', flexDirection: 'column' }}>
-              <LiveStreamPanel meetingId={meetingId} roomSlug={getMeetingRoomSlug(meetingId)} onStreamingChange={handleStreamingChange} />
-              {/* Phase 7 (E7), tips and gifting during a live stream:
-                  preset amounts, a tip feed, and totals per stream.
-                  Tips record as pledged until a payment provider is
-                  connected, and the panel says so. */}
-              <div style={{ marginTop: '1rem', paddingTop: '1rem', borderTop: '1px solid #1E293B' }}>
-                <TipPanel meetingId={meetingId} tipperName={currentUser?.name || 'Guest'} />
-              </div>
-            </div>
-          </div>
-        )}
         {activePanel === 'broadcast' && canControlStage && (
           <div className="meeting-side-panel" style={{
             width: '360px',
@@ -13235,17 +13209,35 @@ ${interviewCode}`);
             zIndex: 5
           }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.6rem 0.75rem 0' }}>
-              <span style={{ fontSize: '0.85rem', fontWeight: 800, color: 'white' }}>Broadcast stage, TikTok Live</span>
+              <span style={{ fontSize: '0.95rem', fontWeight: 900, color: 'white' }}>Broadcast</span>
               <button onClick={() => setActivePanel('none')} className="panel-close-btn" aria-label={t('room.close_panel')}><X size={16} /></button>
             </div>
             <div className="scroll-refined" style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '0.75rem 1rem 1rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              {isAdmin && (
+                <LiveStreamPanel
+                  meetingId={meetingId}
+                  roomSlug={getMeetingRoomSlug(meetingId)}
+                  onStreamingChange={handleStreamingChange}
+                  onPlatformSelect={(p) => {
+                    if (p === 'tiktok') setStageOrientationAndBroadcast('portrait');
+                    else if (p === 'youtube' || p === 'facebook' || p === 'x') setStageOrientationAndBroadcast('landscape');
+                  }}
+                />
+              )}
+              {isAdmin && <TipPanel meetingId={meetingId} tipperName={currentUser?.name || 'Guest'} />}
+              <div style={{ borderTop: '1px solid #1E293B', paddingTop: '0.9rem' }}>
+                <div style={{ fontSize: '0.85rem', fontWeight: 900, color: 'white', marginBottom: '0.35rem' }}>Broadcast stage</div>
+                <p style={{ margin: '0 0 0.7rem', fontSize: '0.8rem', color: '#B6C2D6', lineHeight: 1.45 }}>
+                  One stage for every platform. Portrait for TikTok, landscape for YouTube and Facebook.
+                </p>
+              </div>
               <div style={{ display: 'flex', gap: '0.5rem' }}>
                 <button
                   type="button"
                   onClick={() => setStageOpen(true)}
                   style={{ flex: 1, minHeight: '48px', borderRadius: '10px', border: 'none', background: 'linear-gradient(90deg, #B8860B, #FABD02)', color: '#1A1202', fontWeight: 900, fontSize: '0.9rem', cursor: 'pointer' }}
                 >
-                  Open portrait stage
+                  Open stage
                 </button>
                 <button
                   type="button"
@@ -13255,8 +13247,8 @@ ${interviewCode}`);
                   {stagePanic ? 'Back live' : 'Panic'}
                 </button>
               </div>
-              <p style={{ margin: 0, fontSize: '0.75rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>
-                The stage is portrait 9:16, ready for TikTok. Capture the stage view in TikTok Live Studio. Only people you bring on stage appear on stream. Panic cuts the stream to standby while the meeting continues privately.
+              <p style={{ margin: 0, fontSize: '0.8rem', color: '#B6C2D6', lineHeight: 1.45 }}>
+                Only people you bring on stage appear on stream. Panic cuts to standby, the meeting stays private.
               </p>
 
               <div>
@@ -13303,8 +13295,8 @@ ${interviewCode}`);
                     </button>
                   ))}
                 </div>
-                <p style={{ margin: '0.45rem 0 0', fontSize: '0.75rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>
-                  Portrait is the TikTok shape and the default. Landscape suits a wide stream. Automatic follows the room: a screen share or three or more people goes landscape, one or two people stays portrait. Switching is instant and everyone on stage is reframed cleanly, no stretching, no black bars.
+                <p style={{ margin: '0.45rem 0 0', fontSize: '0.8rem', color: '#B6C2D6', lineHeight: 1.45 }}>
+                  Platform choice sets the shape, you can override any time.
                 </p>
               </div>
 
@@ -16611,18 +16603,18 @@ ${interviewCode}`);
             </button>
           )}
 
-          {/* Phase 3 (A12): live stream, host only. The red LIVE mark
-              shows while the meeting is streaming. */}
-          {isAdmin && (
+          {/* One Broadcast entry: platform, go live, stage, health.
+              The red LIVE mark shows while streaming. */}
+          {canControlStage && (
             <button
-              onClick={() => setActivePanel(activePanel === 'stream' ? 'none' : 'stream')}
-              aria-label={t('stream.title')}
-              aria-pressed={activePanel === 'stream'}
+              onClick={() => setActivePanel(activePanel === 'broadcast' ? 'none' : 'broadcast')}
+              aria-label="Broadcast"
+              aria-pressed={activePanel === 'broadcast'}
               style={{
                 width: '56px',
                 height: '56px',
                 borderRadius: '14px',
-                backgroundColor: activePanel === 'stream' ? 'var(--color-primary)' : 'rgba(255, 255, 255, 0.1)',
+                backgroundColor: activePanel === 'broadcast' ? 'var(--color-primary)' : 'rgba(255, 255, 255, 0.1)',
                 border: 'none',
                 display: 'flex',
                 flexDirection: 'column',
@@ -16634,10 +16626,10 @@ ${interviewCode}`);
                 transition: 'all 0.2s ease',
                 position: 'relative'
               }}
-              title={t('stream.title')}
+              title="Broadcast"
             >
               <Radio size={18} />
-              <span style={{ fontSize: '0.55rem', fontWeight: 600 }}>{t('stream.title')}</span>
+              <span style={{ fontSize: '0.55rem', fontWeight: 600 }}>Broadcast</span>
               {isStreaming && (
                 <span style={{
                   position: 'absolute',
@@ -18152,36 +18144,11 @@ ${interviewCode}`);
               </Tooltip>
             )}
 
-            {isAdmin && (
-              <Tooltip label={t('stream.title')} tapMode="activate">
-              <button
-                onClick={() => setActivePanel(activePanel === 'stream' ? 'none' : 'stream')}
-                aria-label={t('stream.title')}
-                aria-pressed={activePanel === 'stream'}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.4rem',
-                  backgroundColor: activePanel === 'stream' ? 'rgba(112, 130, 190, 0.2)' : 'transparent',
-                  border: '1px solid #1E293B',
-                  padding: '0.45rem 0.75rem',
-                  borderRadius: 'var(--radius-sm)',
-                  color: isStreaming ? '#FCA5A5' : (activePanel === 'stream' ? 'var(--color-accent)' : 'var(--text-main)'),
-                  fontSize: '0.8rem',
-                  cursor: 'pointer',
-                  height: '36px'
-                }}
-              >
-                <Radio size={16} />
-                </button>
-              </Tooltip>
-            )}
-
             {canControlStage && (
-              <Tooltip label="Broadcast stage, TikTok Live" tapMode="activate">
+              <Tooltip label="Broadcast" tapMode="activate">
               <button
                 onClick={() => setActivePanel(activePanel === 'broadcast' ? 'none' : 'broadcast')}
-                aria-label="Broadcast stage, TikTok Live"
+                aria-label="Broadcast"
                 aria-pressed={activePanel === 'broadcast'}
                 style={{
                   display: 'flex',

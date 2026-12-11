@@ -18,7 +18,7 @@ import { t, useUiLanguage } from '../i18n';
 // may carry usage cost, and that TikTok streaming needs a TikTok
 // account with LIVE access.
 
-export type StreamPlatform = 'youtube' | 'facebook' | 'tiktok' | 'custom';
+export type StreamPlatform = 'tiktok' | 'youtube' | 'facebook' | 'x' | 'custom';
 
 const PLATFORM_RTMP_URLS: Record<StreamPlatform, string> = {
   youtube: 'rtmp://a.rtmp.youtube.com/live2',
@@ -26,23 +26,34 @@ const PLATFORM_RTMP_URLS: Record<StreamPlatform, string> = {
   // TikTok has no fixed ingest URL: the host copies their own RTMP
   // URL and stream key from TikTok Live Studio.
   tiktok: '',
+  x: '',
   custom: '',
 };
 
 const PLATFORM_LABELS: Record<StreamPlatform, string> = {
+  tiktok: 'TikTok',
   youtube: 'YouTube',
   facebook: 'Facebook',
-  tiktok: 'TikTok',
+  x: 'X',
   custom: 'Custom RTMP',
+};
+// One short line per platform: where the key comes from. No walls.
+const PLATFORM_KEY_HINTS: Record<StreamPlatform, string> = {
+  tiktok: 'RTMP URL and key: TikTok Live Studio, if your account has LIVE access.',
+  youtube: 'Stream key: YouTube Studio, Go Live.',
+  facebook: 'Stream key: Facebook Live Producer.',
+  x: 'RTMP URL and key: X Media Studio, Producer.',
+  custom: 'Paste any RTMP server URL and key.',
 };
 
 interface LiveStreamPanelProps {
   meetingId: string;
   roomSlug: string;
   onStreamingChange?: (isLive: boolean, platform: StreamPlatform | null) => void;
+  onPlatformSelect?: (platform: StreamPlatform) => void;
 }
 
-export const LiveStreamPanel: React.FC<LiveStreamPanelProps> = ({ meetingId, roomSlug, onStreamingChange }) => {
+export const LiveStreamPanel: React.FC<LiveStreamPanelProps> = ({ meetingId, roomSlug, onStreamingChange, onPlatformSelect }) => {
   useUiLanguage();
   const [platform, setPlatform] = useState<StreamPlatform>('youtube');
   const [rtmpUrl, setRtmpUrl] = useState(PLATFORM_RTMP_URLS.youtube);
@@ -94,6 +105,7 @@ export const LiveStreamPanel: React.FC<LiveStreamPanelProps> = ({ meetingId, roo
   const handlePlatformChange = (next: StreamPlatform) => {
     setPlatform(next);
     setRtmpUrl(PLATFORM_RTMP_URLS[next]);
+    onPlatformSelect?.(next);
     setErrorMsg('');
   };
 
@@ -157,14 +169,14 @@ export const LiveStreamPanel: React.FC<LiveStreamPanelProps> = ({ meetingId, roo
   const labelStyle: React.CSSProperties = {
     display: 'block',
     fontSize: '0.8rem',
-    fontWeight: 600,
-    color: 'var(--text-main)',
+    fontWeight: 800,
+    color: '#F1F5F9',
     marginBottom: '0.35rem',
   };
   const hintStyle: React.CSSProperties = {
     display: 'block',
     fontSize: '0.75rem',
-    color: 'var(--text-muted)',
+    color: '#B6C2D6',
     marginTop: '0.35rem',
     lineHeight: 1.45,
   };
@@ -175,8 +187,8 @@ export const LiveStreamPanel: React.FC<LiveStreamPanelProps> = ({ meetingId, roo
         <h4 style={{ color: 'var(--text-main)', fontFamily: 'var(--font-heading)', fontSize: '1.05rem', margin: '0 0 0.35rem' }}>
           {t('stream.title')}
         </h4>
-        <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
-          {t('stream.hint')}
+        <span style={{ fontSize: '0.82rem', color: '#B6C2D6', lineHeight: 1.45 }}>
+          Every platform welcome. Pick one, paste its key, go live.
         </span>
       </div>
 
@@ -217,47 +229,48 @@ export const LiveStreamPanel: React.FC<LiveStreamPanelProps> = ({ meetingId, roo
       </div>
 
 
-      {/* Stream health: egress status, platform and live duration.
-          Viewer count is not shown because no platform API is
-          connected, and a made up number would mislead the host. */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }} aria-label="Stream health">
-        {[
-          ['Stream status', !statusChecked ? 'Checking' : isLive ? (egressStatus === 1 ? 'Live and sending' : egressStatus === 0 ? 'Starting' : egressStatus === 2 ? 'Ending' : 'Live') : 'Not streaming'],
-          ['Platform', isLive ? (livePlatform ? PLATFORM_LABELS[livePlatform] : 'Live, platform not recorded') : 'None'],
-          ['Live duration', isLive && liveSince ? (() => { const secs = Math.max(0, Math.floor((nowTick - new Date(liveSince).getTime()) / 1000)); const h = Math.floor(secs / 3600); const m = Math.floor((secs % 3600) / 60); const sec = secs % 60; return (h > 0 ? h + 'h ' : '') + m + 'm ' + String(sec).padStart(2, '0') + 's'; })() : '0m 00s'],
-          ['Egress', isLive ? (egressId ? 'Running, id ' + egressId.slice(0, 12) : 'Running') : 'Idle'],
-        ].map(([label, value]) => (
-          <div key={label} style={{ padding: '0.6rem 0.75rem', borderRadius: '8px', border: '1px solid var(--border-color)', backgroundColor: 'var(--bg-app)' }}>
-            <span style={{ display: 'block', fontSize: '0.68rem', fontWeight: 700, letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-muted)' }}>{label}</span>
-            <span style={{ display: 'block', fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-main)', marginTop: '0.15rem', overflowWrap: 'anywhere' }}>{value}</span>
-          </div>
-        ))}
-        <span style={{ gridColumn: '1 / -1', fontSize: '0.75rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>
-          Viewer count needs the platform API connected, so GiinMeet does not guess it. Check viewers inside TikTok, YouTube or Facebook while live.
-        </span>
-        <button type="button" onClick={() => refreshStatus()} style={{ gridColumn: '1 / -1', minHeight: '38px', borderRadius: '8px', border: '1px solid rgba(250,189,2,0.5)', backgroundColor: 'rgba(250,189,2,0.08)', color: '#FDE68A', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer' }}>
-          Refresh stream health
-        </button>
-      </div>
+      {/* Stream health, compact and only while live. When not live
+          the panel is a clean go-live form, no wall of empty fields.
+          Viewer count is not shown: no platform API is connected. */}
+      {isLive && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', padding: '0.55rem 0.75rem', borderRadius: '8px', border: '1px solid var(--border-color)', backgroundColor: 'var(--bg-app)' }} aria-label="Stream health">
+          <span style={{ fontSize: '0.82rem', fontWeight: 800, color: '#F1F5F9' }}>
+            {egressStatus === 1 ? 'Live and sending' : egressStatus === 0 ? 'Starting' : 'Live'}
+          </span>
+          <span style={{ fontSize: '0.82rem', fontWeight: 700, color: '#B6C2D6' }}>
+            {liveSince ? (() => { const secs = Math.max(0, Math.floor((nowTick - new Date(liveSince).getTime()) / 1000)); const h = Math.floor(secs / 3600); const m = Math.floor((secs % 3600) / 60); const sec = secs % 60; return (h > 0 ? h + 'h ' : '') + m + 'm ' + String(sec).padStart(2, '0') + 's'; })() : ''}
+          </span>
+          <button type="button" onClick={() => refreshStatus()} style={{ marginLeft: 'auto', minHeight: '34px', padding: '0 0.7rem', borderRadius: '8px', border: '1px solid rgba(250,189,2,0.5)', backgroundColor: 'rgba(250,189,2,0.08)', color: '#FDE68A', fontWeight: 700, fontSize: '0.78rem', cursor: 'pointer' }}>
+            Refresh
+          </button>
+        </div>
+      )}
 
       {!isLive && (
         <>
           <div>
-            <label htmlFor="stream-platform" style={labelStyle}>{t('stream.platform')}</label>
-            <select
-              id="stream-platform"
-              value={platform}
-              onChange={(e) => handlePlatformChange(e.target.value as StreamPlatform)}
-              disabled={busy}
-              style={{ ...inputStyle, cursor: 'pointer' }}
-            >
+            <span style={labelStyle}>Platform</span>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }} role="group" aria-label="Choose platform">
               {(Object.keys(PLATFORM_LABELS) as StreamPlatform[]).map((p) => (
-                <option key={p} value={p}>{PLATFORM_LABELS[p]}</option>
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => handlePlatformChange(p)}
+                  disabled={busy}
+                  aria-pressed={platform === p}
+                  style={{
+                    padding: '0.5rem 0.9rem', borderRadius: '999px', minHeight: '42px',
+                    border: platform === p ? '1px solid var(--color-accent)' : '1px solid rgba(255,255,255,0.25)',
+                    backgroundColor: platform === p ? 'rgba(250,189,2,0.16)' : 'rgba(255,255,255,0.05)',
+                    color: platform === p ? '#FDE68A' : '#F1F5F9',
+                    fontSize: '0.85rem', fontWeight: 800, cursor: 'pointer',
+                  }}
+                >
+                  {PLATFORM_LABELS[p]}
+                </button>
               ))}
-            </select>
-            {platform === 'tiktok' && (
-              <span style={hintStyle}>{t('stream.tiktok_note')}</span>
-            )}
+            </div>
+            <span style={hintStyle}>{PLATFORM_KEY_HINTS[platform]}</span>
           </div>
 
           <div>
@@ -273,7 +286,7 @@ export const LiveStreamPanel: React.FC<LiveStreamPanelProps> = ({ meetingId, roo
               placeholder="rtmp://"
               style={inputStyle}
             />
-            <span style={hintStyle}>{t('stream.rtmp_url_hint')}</span>
+            
           </div>
 
           <div>
@@ -288,7 +301,7 @@ export const LiveStreamPanel: React.FC<LiveStreamPanelProps> = ({ meetingId, roo
               placeholder={t('stream.stream_key_placeholder')}
               style={inputStyle}
             />
-            <span style={hintStyle}>{t('stream.key_hint')}</span>
+            <span style={hintStyle}>Sent once, never stored. Keep it private.</span>
           </div>
 
           <button
@@ -323,8 +336,8 @@ export const LiveStreamPanel: React.FC<LiveStreamPanelProps> = ({ meetingId, roo
         </span>
       )}
 
-      <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
-        {t('stream.cost_note')}
+      <span style={{ fontSize: '0.75rem', color: '#B6C2D6', lineHeight: 1.45 }}>
+        Streaming runs on LiveKit Cloud and may carry usage cost.
       </span>
     </div>
   );

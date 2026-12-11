@@ -124,7 +124,7 @@ export async function POST(req: NextRequest) {
       const platform = typeof body.platform === 'string' ? body.platform.trim().toLowerCase() : '';
       const rtmpUrl = typeof body.rtmpUrl === 'string' ? body.rtmpUrl.trim() : '';
       const streamKey = typeof body.streamKey === 'string' ? body.streamKey.trim() : '';
-      if (!['youtube', 'facebook', 'tiktok', 'custom'].includes(platform)) {
+      if (!['youtube', 'facebook', 'tiktok', 'x', 'custom'].includes(platform)) {
         return errorWithSecurity('BAD_REQUEST', 'Choose YouTube, Facebook, TikTok or a custom RTMP platform.', 400);
       }
       // The RTMP URL must be an rtmp or rtmps URL the host pasted
