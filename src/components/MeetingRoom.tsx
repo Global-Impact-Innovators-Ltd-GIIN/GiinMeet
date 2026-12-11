@@ -9,7 +9,7 @@ import {
   SendHorizontal, Edit2, ShieldCheck, AlertTriangle, Copy, Check, Settings,
   MoreHorizontal, BarChart3, Volume2, VolumeX, Info, Languages, Sparkles, Sliders, Minimize2, Maximize2, Smile,
   LogOut, UserCheck, User, Keyboard, X, Hand, Paperclip, ListChecks, Plus, Trash2, GripVertical, ExternalLink,
-  ChevronUp, HelpCircle, Download, Search, GraduationCap, Share2, RotateCcw, Image as ImageIcon
+  ChevronUp, HelpCircle, Download, Search, GraduationCap, Share2, RotateCcw
 } from 'lucide-react';
 import { Tooltip } from './Tooltip';
 import { ScreenAnnotation } from './ScreenAnnotation';
@@ -31,6 +31,39 @@ import { useInterviewMonitor, type InterviewFlagEvent } from '../hooks/useInterv
 import { InterviewPanel } from './InterviewPanel';
 import { useScreenshotAttemptDetection } from '../hooks/useScreenshotProtection';
 import { ScreenshotShieldPill, ScreenshotBlockedNotice, ScreenshotDemoButton, ScreenshotWarningCard, ScreenshotProtectionSetting, ScreenshotHonestNote } from './ScreenshotProtection';
+
+// GiinMeet background-effects icon: a sharp person in front of a
+// dotted, blurred backdrop. This is the proper background blur /
+// virtual background mark (Suku, 2026-12-11: not a generic picture
+// icon), used on the local tile hover controls and the Background
+// panel header so the feature reads the same everywhere.
+export const BackgroundFxIcon = ({ size = 15 }: { size?: number }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    aria-hidden="true"
+    focusable="false"
+    className="giin-background-fx-icon"
+  >
+    <g fill="currentColor">
+      <circle cx="4" cy="4" r="1.3" opacity="0.45" />
+      <circle cx="8.5" cy="3.4" r="1.1" opacity="0.7" />
+      <circle cx="13" cy="4" r="1.3" opacity="0.45" />
+      <circle cx="17.5" cy="3.4" r="1.1" opacity="0.7" />
+      <circle cx="21" cy="4.4" r="1.2" opacity="0.5" />
+      <circle cx="3.4" cy="8.5" r="1.1" opacity="0.7" />
+      <circle cx="20.6" cy="8.5" r="1.1" opacity="0.7" />
+      <circle cx="3.4" cy="13" r="1.3" opacity="0.45" />
+      <circle cx="20.6" cy="13" r="1.3" opacity="0.45" />
+      <circle cx="4" cy="17.5" r="1.1" opacity="0.6" />
+      <circle cx="20" cy="17.5" r="1.1" opacity="0.6" />
+      <circle cx="12" cy="10" r="3.4" />
+      <path d="M5.2 20.4c.9-3.6 3.6-5.4 6.8-5.4s5.9 1.8 6.8 5.4z" />
+    </g>
+  </svg>
+);
 
 // Web Audio API Synthesized sound effects
 let audioCtx: AudioContext | null = null;
@@ -9301,12 +9334,12 @@ ${interviewCode}`);
         type="button"
         className="tile-hover-btn"
         onClick={(e) => { e.stopPropagation(); openBackgroundPanel(); }}
-        title="Background: blur, GIIN backdrop or your photo"
-        aria-label="Open background setup"
+        title="Background"
+        aria-label="Background"
         aria-pressed={bgFxMode !== 'none'}
         style={bgFxMode !== 'none' ? { backgroundColor: 'var(--color-accent)', color: 'black' } : undefined}
       >
-        <ImageIcon size={15} />
+        <BackgroundFxIcon size={15} />
       </button>
     </div>
   );
@@ -15247,7 +15280,7 @@ ${interviewCode}`);
               {/* Phase B (16): true background blur / GIIN virtual
                   background, via on-device segmentation. */}
               <div id="giin-background-section" style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', borderRadius: '10px', padding: bgSectionFlash ? '0.6rem' : '0', outline: bgSectionFlash ? '2px solid var(--color-accent)' : '2px solid transparent', transition: 'outline-color 0.3s ease, padding 0.3s ease' }}>
-                <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)' }}>BACKGROUND</span>
+                <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}><BackgroundFxIcon size={14} />BACKGROUND</span>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '0.5rem', minWidth: 0 }}>
                   {[
                     { id: 'none', label: 'Off' },
