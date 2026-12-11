@@ -4,6 +4,15 @@ import { giinApi, supabase, getTransparentLogo } from '../supabaseClient';
 import { t } from '../i18n';
 import { FrontDoorSigninLogo } from './FrontDoor';
 
+// Feature flag (Suku, 2026-12-11): Sign in with Apple needs a paid
+// Apple Developer account (99 dollars a year) for the Services ID
+// and key, which GiinMeet does not have yet. The button stays hidden
+// so nobody meets a broken sign-in; the full Apple OAuth code below
+// stays ready. Flip this to true the day the developer account and
+// the Supabase Apple provider are set up, see
+// docs/APPLE_SIGNIN_SETUP.md.
+const APPLE_SIGN_IN_ENABLED = false;
+
 const WORLD_DIALING_CODES = [
   { code: '+93', name: 'Afghanistan', iso: 'AF' },
   { code: '+355', name: 'Albania', iso: 'AL' },
@@ -621,7 +630,12 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
       const { data, error } = await supabase.auth.signInWithOAuth({
         provider: 'azure',
         options: {
-          redirectTo: window.location.origin
+          redirectTo: window.location.origin,
+          // Supabase needs the email scope named explicitly for
+          // Azure, and prompt select_account opens Microsoft's
+          // account selection instead of silently reusing a session.
+          scopes: 'email',
+          queryParams: { prompt: 'select_account' }
         }
       });
       if (error) throw error;
@@ -632,8 +646,11 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
       }
     } catch (err: any) {
       console.error('[Auth] Microsoft sign-in failed:', err);
+      const raw = String(err?.message || '');
       setValidationError(
-        err?.message || 'Microsoft sign-in failed. Microsoft may not be enabled for this project yet, use Google or email sign-in instead.'
+        /not enabled|unsupported provider/i.test(raw)
+          ? 'Microsoft sign-in is not switched on yet. Please use Google or email sign-in for now.'
+          : raw || 'Microsoft sign-in failed. Please try Google or email sign-in instead.'
       );
       setIsLoading(false);
     }
@@ -653,7 +670,8 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
       const { data, error } = await supabase.auth.signInWithOAuth({
         provider: 'apple',
         options: {
-          redirectTo: window.location.origin
+          redirectTo: window.location.origin,
+          scopes: 'name email'
         }
       });
       if (error) throw error;
@@ -1573,8 +1591,10 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
           </button>
         )}
 
-        {/* Sign in with Apple, same pattern as Google and Microsoft. */}
-        {!otpSent && !emailCodeMode && resetView === 'none' && (
+        {/* Sign in with Apple, same pattern as Google and Microsoft.
+            Hidden behind APPLE_SIGN_IN_ENABLED until the paid Apple
+            Developer account exists (Suku, 2026-12-11). */}
+        {APPLE_SIGN_IN_ENABLED && !otpSent && !emailCodeMode && resetView === 'none' && (
           <button
             onClick={handleAppleSSO}
             disabled={isLoading}
