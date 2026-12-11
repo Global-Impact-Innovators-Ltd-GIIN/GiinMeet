@@ -63,6 +63,16 @@ export const Waitroom: React.FC<WaitroomProps> = ({
   // twice. It is cleared only when the join fails, so a failed join
   // can still be retried from the error screen.
   const joinRequestRef = useRef(false);
+  // Refresh race guard: the admitted-flag bypass and the auto-join
+  // effect can both fire on refresh. Admit into the room once only.
+  const admittedOnceRef = useRef(false);
+  const admitOnce = (title: string, key: string, name: string, code?: string) => {
+    if (admittedOnceRef.current) return;
+    admittedOnceRef.current = true;
+    onAdmitted(title, key, name, code);
+  };
+
+
   const [waitingStatus, setWaitingStatus] = useState<'Waiting' | 'Admitted' | 'Declined' | 'None'>('None');
   const [guestKey] = useState(() => user?.id || crypto.randomUUID());
 
@@ -269,7 +279,7 @@ export const Waitroom: React.FC<WaitroomProps> = ({
       }
       const savedTitle = localStorage.getItem(`admitted_meeting_title_${meetingId}`) || 'GIIN MEET Call';
       const savedName = localStorage.getItem(`admitted_meeting_name_${meetingId}`) || displayName || user?.name || 'Guest';
-      onAdmitted(savedTitle, user?.id || guestKey, savedName);
+      admitOnce(savedTitle, user?.id || guestKey, savedName);
     })();
   }, [meetingId, onAdmitted, user]);
 
@@ -305,7 +315,7 @@ export const Waitroom: React.FC<WaitroomProps> = ({
               localStorage.setItem(`admitted_meeting_title_${meetingId}`, data.title || 'GIIN MEET Call');
               localStorage.setItem(`admitted_meeting_name_${meetingId}`, user.name || 'You');
             } catch (e) {}
-            onAdmitted(data.title || 'GIIN MEET Call', user.id, user.name || 'You');
+            admitOnce(data.title || 'GIIN MEET Call', user.id, user.name || 'You');
             return;
           }
           // Passcode: verified SERVER-side (see giinApi.verifyPasscode).
@@ -381,7 +391,7 @@ export const Waitroom: React.FC<WaitroomProps> = ({
           localStorage.setItem(`admitted_meeting_${meetingId}`, 'true');
           localStorage.setItem(`admitted_meeting_title_${meetingId}`, meetingDetails?.title || 'GIIN MEET Call');
           localStorage.setItem(`admitted_meeting_name_${meetingId}`, displayName);
-          onAdmitted(meetingDetails?.title || 'GIIN MEET Call', participantId, displayName);
+          admitOnce(meetingDetails?.title || 'GIIN MEET Call', participantId, displayName);
         } else if (status === 'Declined' && active) {
           setWaitingStatus('Declined');
           onDeclined();
@@ -417,7 +427,7 @@ export const Waitroom: React.FC<WaitroomProps> = ({
             localStorage.setItem(`admitted_meeting_${meetingId}`, 'true');
             localStorage.setItem(`admitted_meeting_title_${meetingId}`, meetingDetails?.title || 'GIIN MEET Call');
             localStorage.setItem(`admitted_meeting_name_${meetingId}`, displayName);
-            onAdmitted(meetingDetails?.title || 'GIIN MEET Call', data.targetKey, displayName);
+            admitOnce(meetingDetails?.title || 'GIIN MEET Call', data.targetKey, displayName);
           } else if (data.status === 'Declined' && active) {
             setWaitingStatus('Declined');
             onDeclined();
@@ -506,7 +516,7 @@ export const Waitroom: React.FC<WaitroomProps> = ({
           localStorage.setItem(`admitted_meeting_${meetingId}`, 'true');
           localStorage.setItem(`admitted_meeting_title_${meetingId}`, meetingDetails?.title || 'GIIN MEET Call');
           localStorage.setItem(`admitted_meeting_name_${meetingId}`, name);
-          onAdmitted(meetingDetails?.title || 'GIIN MEET Call', user.id, name, passcode || initialPasscode || undefined);
+          admitOnce(meetingDetails?.title || 'GIIN MEET Call', user.id, name, passcode || initialPasscode || undefined);
           return;
         }
       } catch (e) { /* not a regular: fall through to the lobby */ }
@@ -534,12 +544,24 @@ export const Waitroom: React.FC<WaitroomProps> = ({
         localStorage.setItem(`admitted_meeting_${meetingId}`, 'true');
         localStorage.setItem(`admitted_meeting_title_${meetingId}`, meetingDetails.title || 'GIIN MEET Call');
         localStorage.setItem(`admitted_meeting_name_${meetingId}`, name);
-        onAdmitted(meetingDetails.title || 'GIIN MEET Call', user?.id || guestKey, name, passcode || initialPasscode || undefined);
+        admitOnce(meetingDetails.title || 'GIIN MEET Call', user?.id || guestKey, name, passcode || initialPasscode || undefined);
         return;
       }
 
-      setWaitingStatus('Waiting');
       const data = await giinApi.joinMeetingRoom(meetingId, name, user?.id, 'Participant', undefined, org || organisation || undefined);
+      // Already admitted in this meeting (refresh or rejoin): go
+      // straight in, never announce a second waiting-room request.
+      if (data && data.status === 'Admitted') {
+        setParticipantId(data.id);
+        try { localStorage.setItem(`giin_participant_row_${meetingId}`, data.id); } catch (e) {}
+        setWaitingStatus('Admitted');
+        localStorage.setItem(`admitted_meeting_${meetingId}`, 'true');
+        localStorage.setItem(`admitted_meeting_title_${meetingId}`, meetingDetails?.title || 'GIIN MEET Call');
+        localStorage.setItem(`admitted_meeting_name_${meetingId}`, name);
+        admitOnce(meetingDetails?.title || 'GIIN MEET Call', user?.id || data.id, name, passcode || initialPasscode || undefined);
+        return;
+      }
+      setWaitingStatus('Waiting');
       if (data) {
         setParticipantId(data.id);
         // Remember our own participant row id. Guests have user_id NULL in

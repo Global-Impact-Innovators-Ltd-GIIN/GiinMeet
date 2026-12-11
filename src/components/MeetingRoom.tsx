@@ -309,6 +309,7 @@ import { MeetingCountdownChip } from './MeetingCountdown';
 import { BroadcastStage, type StagePerson, type StageScene, type StageOrientation } from './BroadcastStage';
 import { VerifiedBadge, WatermarkOverlay, ApplauseMeter, generateBackdropFromPrompt, ImpactHiveExport } from './Batch6Tools';
 import { Wave81Tools } from './Wave81Tools';
+import HostRolesPanel, { fetchMyPerms } from './HostRolesPanel';
 import { parseDurationMinutes } from '../utils/tiers';
 import { t, useUiLanguage, LANGUAGES, setUiLanguage } from '../i18n';
 import { useClickOutside, useClickOutsideMany } from '../hooks/useClickOutside';
@@ -641,6 +642,28 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   const [isAnnotating, setIsAnnotating] = useState(false);
   const [activePanel, setActivePanel] = useState<'none' | 'chat' | 'participants' | 'workspace' | 'host-settings' | 'polls' | 'filters' | 'soundboard' | 'info' | 'transcript' | 'interview' | 'stream' | 'greenroom' | 'broadcast'>('none');
   const [studioOpen, setStudioOpen] = useState(false);
+  // Click or tap outside closes every side panel and Studio.
+  // Inside clicks never close. Toggle buttons keep working: their
+  // click handler still sees the open state and toggles correctly.
+  useEffect(() => {
+    if (activePanel === 'none' && !studioOpen) return;
+    const onPointer = (e: PointerEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (!el || typeof el.closest !== 'function') return;
+      if (el.closest('.meeting-side-panel') || el.closest('.solid-popover') || el.closest('[aria-label="Studio tools"]')) return;
+      setActivePanel('none');
+      setStudioOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { setActivePanel('none'); setStudioOpen(false); }
+    };
+    document.addEventListener('pointerdown', onPointer);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onPointer);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [activePanel, studioOpen]);
   const [, setSlugTick] = useState(0);
   useEffect(() => {
     let active = true;
@@ -2817,14 +2840,24 @@ ${interviewCode}`);
   //     changing room settings stay host-only.
   const canModerate = !!isAdmin || isCoHost || isModerator;
   const myDelegation = delegations[myKey] || (myParticipantRowId ? delegations[myParticipantRowId] : undefined);
-  const canControlStage = !!isAdmin || isCoHost || !!myDelegation?.stage;
+  // Host permission matrix, live: host toggles apply within 10s.
+  const [myPerms, setMyPerms] = useState<Record<string, boolean> | null>(null);
+  useEffect(() => {
+    let active = true;
+    const load = async () => { const r = await fetchMyPerms(meetingId); if (active && r) setMyPerms(r.myPerms); };
+    void load();
+    const iv = setInterval(load, 10000);
+    return () => { active = false; clearInterval(iv); };
+  }, [meetingId]);
+  const perm = (key: string, fallback: boolean) => !!isAdmin || (myPerms ? !!myPerms[key] : fallback);
+  const canControlStage = perm('bringOnStage', isCoHost) || !!myDelegation?.stage;
   // Phase 7 (E9): the audience is everyone in a webinar who is not a
   // speaker. The audience watches the stage, asks in Q&A and votes in
   // polls (both already in the room); their mic and camera stay off.
   const isAudience = isWebinar && !canModerate && !isHost;
   const isStageRole = (role?: string | null): boolean =>
     ['host', 'admin', 'cohost', 'moderator'].includes((role || '').toLowerCase().replace(/[-_\s]/g, ''));
-  const canAdmit = !!isAdmin || isCoHost;
+  const canAdmit = perm('admit', isCoHost || isModerator);
   // Phase 1 (item 4): live mirror of canAdmit for the long-lived
   // signalling effect, which closes over mount-time values (same
   // pattern as isAdminRef above). A co-host granted mid-meeting
@@ -6067,7 +6100,14 @@ ${interviewCode}`);
                 }
               }
             });
-            return merged;
+            // One card per person, whatever the source rows say.
+            const seenKeys = new Set<string>();
+            return merged.filter(m => {
+              const key = m.userId || m.id;
+              if (seenKeys.has(key)) return false;
+              seenKeys.add(key);
+              return true;
+            });
           });
         }
       } catch (err) {
@@ -6581,6 +6621,11 @@ ${interviewCode}`);
           // old admit updated zero rows and the guest stayed 'Waiting'
           // forever in the database (the 4s poll could never see Admitted).
           const admitKey = data.participantRowId || data.senderKey;
+          // Already in the room (refresh rejoin): no second request.
+          if (participantsRef.current.some(p => p.id === admitKey || p.id === data.senderKey || p.userId === data.senderKey)) {
+            setWaitingList(prev => prev.filter(w => w.id !== admitKey && w.participantRowId !== admitKey && w.id !== data.senderKey));
+            return;
+          }
 
           if (isMeetingLocked) {
             handleAdmitParticipant(admitKey, 'Declined');
@@ -11638,34 +11683,7 @@ ${interviewCode}`);
                     )}
                   </>
                 ) : (
-                  <div style={{
-                    width: '100%',
-                    height: '100%',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '1rem',
-                    background: 'linear-gradient(135deg, var(--color-primary) 0%, #001A4C 100%)'
-                  }}>
-                    <div style={{
-                      width: '80px',
-                      height: '80px',
-                      borderRadius: '50%',
-                      backgroundColor: 'rgba(255,255,255,0.12)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      fontSize: '1.8rem',
-                      fontWeight: 700,
-                      color: 'white',
-                      border: '2px solid rgba(255, 255, 255, 0.1)'
-                    }}>
-                      <User size={36} color="white" />
-                    </div>
-                    <span style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--color-accent)' }}>{currentUser?.name || 'You'}</span>
-                    <span style={{ fontSize: '0.9rem', color: 'var(--text-muted)', fontWeight: 500 }}>{t('room.webcam_off')}</span>
-                  </div>
+                  <CameraOffAvatar name={currentUser?.name || t('room.you')} avatarUrl={currentUser?.avatar_url} speaking={isSpeaking && !isMuted} size="lg" statusText={t('room.webcam_off')} />
                 )}
 
                 {/* E2EE secure emblem removed to run silently in the background */}
@@ -14081,6 +14099,13 @@ ${interviewCode}`);
             </div>
 
             <div className="scroll-refined" style={{ flex: 1, minHeight: 0, padding: '1.25rem', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '0.5rem' }}>
+                {([['participants', 'People'], ['chat', 'Chat'], ['broadcast', 'Broadcast'], ['greenroom', 'Stage']] as const).map(([panel, label]) => (
+                  <button key={panel} type="button" onClick={() => setActivePanel(panel as any)} style={{ aspectRatio: '1', borderRadius: '10px', border: '1px solid #24365E', backgroundColor: '#16213A', color: '#F8FAFC', fontSize: '0.68rem', fontWeight: 700, cursor: 'pointer', padding: '0.25rem' }}>{label}</button>
+                ))}
+              </div>
+              <HostRolesPanel meetingId={meetingId} isHost={!!isAdmin} onToast={(msg) => { setToastMessage(msg); setTimeout(() => setToastMessage(null), 3500); }} />
+              <hr style={{ border: 'none', borderBottom: '1px solid #1E293B', margin: 0 }} />
               {/* Host-only settings (lock, waiting room, chat, screen share,
                   mute on entry): the toggles call host-only routes, so they
                   stay hidden from co-hosts and moderators. Global Actions

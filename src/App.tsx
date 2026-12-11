@@ -535,7 +535,9 @@ function App() {
   }, []);
 
   // Guest user session state
-  const [guestUser, setGuestUser] = useState<{ id: string; name: string; email: string } | null>(null);
+  const [guestUser, setGuestUser] = useState<{ id: string; name: string; email: string; avatar_url?: string } | null>(() => {
+    try { const g = localStorage.getItem('giin_guest_user'); return g ? JSON.parse(g) : null; } catch { return null; }
+  });
 
   // Chat Center Global State & Sync
   // Chat Center Global State & Sync with localStorage caching
@@ -2102,14 +2104,19 @@ function App() {
       // Clear this meeting's admission-bypass flags so a later visit
       // to the same meeting ID does not skip the passcode and waiting
       // room forever (the flag is per-meeting and was never cleared).
-      try {
-        localStorage.removeItem(`admitted_meeting_${endedId}`);
-        localStorage.removeItem(`admitted_meeting_title_${endedId}`);
-        localStorage.removeItem(`admitted_meeting_name_${endedId}`);
-        localStorage.removeItem(`giin_participant_row_${endedId}`);
-        localStorage.removeItem(`admitted_keys_${endedId}`);
-        localStorage.removeItem(`giin_display_name_${endedId}`);
-      } catch (e) {}
+      // Identity persists across leave so Rejoin goes straight back
+      // in, same person, same role, same photo. Only a meeting the
+      // host ended clears its admission flags.
+      if (isLeaverHost && !skipServerEnd) {
+        try {
+          localStorage.removeItem(`admitted_meeting_${endedId}`);
+          localStorage.removeItem(`admitted_meeting_title_${endedId}`);
+          localStorage.removeItem(`admitted_meeting_name_${endedId}`);
+          localStorage.removeItem(`giin_participant_row_${endedId}`);
+          localStorage.removeItem(`admitted_keys_${endedId}`);
+          localStorage.removeItem(`giin_display_name_${endedId}`);
+        } catch (e) {}
+      }
       setActiveMeetingId(null);
       setPreJoinDone(false);
       setPreJoinName('');
@@ -2126,8 +2133,10 @@ function App() {
       prev.map(m => m.id === endedId ? { ...m, status: 'Completed', duration: 'Ended call' } : m)
     );
     if (!user) {
-      setGuestUser(null);
-      setCurrentView('auth');
+      // Guest leaving is not a sign-in wall: identity stays saved,
+      // Rejoin and the join link take them straight back in.
+      if (endedId) setJoinMeetingData({ meetingId: endedId, passcode: '' });
+      setCurrentView('join');
     } else {
       setCurrentView('dashboard');
     }
@@ -2140,6 +2149,23 @@ function App() {
   // sends the host straight back in and everyone else through the
   // pre-join check / waiting room as usual.
   const handleRejoinMeeting = (meetingId: string) => {
+    // Straight back in, same identity, same role, no sign-in, no
+    // passcode, no waiting room: the participant row is still
+    // Admitted and the room rejoin route restores the session.
+    // Signed-in host, signed-in participant and guest all take
+    // this path. Only a browser with no identity at all uses the
+    // normal join gate.
+    if (userRef.current?.id || guestUser) {
+      setActiveMeetingId(null);
+      setPreJoinDone(true);
+      setTimeout(() => {
+        setActiveMeetingId(meetingId);
+        setIsP2PCall(false);
+        setCurrentView('meeting');
+        if (window.location.hash !== '#/meeting') window.location.hash = '#/meeting';
+      }, 30);
+      return;
+    }
     setActiveMeetingId(null);
     setPreJoinDone(false);
     window.location.hash = `#/join?id=${meetingId}`;
@@ -2875,7 +2901,9 @@ function App() {
           if (passcode) setActiveCallPasscode(passcode);
           setActiveMeetingId(joinMeetingData.meetingId);
           if (!user) {
-            setGuestUser({ id: _participantId, name: displayName, email: 'guest@phone.giinmeet.com' });
+            const guest = { id: _participantId, name: displayName, email: 'guest@phone.giinmeet.com' };
+            setGuestUser(guest);
+            try { localStorage.setItem('giin_guest_user', JSON.stringify(guest)); } catch (e) {}
           }
           setCurrentView('meeting');
         }}

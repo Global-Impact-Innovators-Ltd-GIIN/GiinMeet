@@ -266,6 +266,36 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    // Duplicate rejoin merge: this account is already admitted under
+    // another row. Close this duplicate instead of a second card.
+    if (status === 'Admitted') {
+      const { data: dupTarget } = await admin
+        .from('meeting_participants')
+        .select('id, user_id')
+        .eq('id', participantId)
+        .eq('meeting_id', meetingId)
+        .maybeSingle();
+      if ((dupTarget as any)?.user_id) {
+        const { data: alreadyIn } = await admin
+          .from('meeting_participants')
+          .select('id')
+          .eq('meeting_id', meetingId)
+          .eq('user_id', (dupTarget as any).user_id)
+          .eq('status', 'Admitted')
+          .neq('id', participantId)
+          .maybeSingle();
+        if (alreadyIn) {
+          await admin.from('meeting_participants')
+            .update({ status: 'Left', updated_at: new Date().toISOString() })
+            .eq('id', participantId);
+          try {
+            await broadcastToRoom(admin, meetingId, 'waitroom-response', { server: true, targetKey: participantId, status: 'Admitted' });
+          } catch { /* they are already in */ }
+          return NextResponse.json({ ok: true, status: 'Admitted', rowUpdated: true, merged: true });
+        }
+      }
+    }
+
     // Flip the row with the service-role key.
     const { data: updated, error: updateError } = await admin
       .from('meeting_participants')

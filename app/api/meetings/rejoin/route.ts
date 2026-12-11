@@ -117,6 +117,16 @@ export async function POST(req: NextRequest) {
       }
     }
     if (!row) return NextResponse.json({ found: false });
+    // One identity per person: stale duplicate rows for this account
+    // (refresh races) are closed, this row replaces the old session.
+    if (verifiedUserId && row.user_id === verifiedUserId) {
+      await admin.from('meeting_participants')
+        .update({ status: 'Left', updated_at: new Date().toISOString() })
+        .eq('meeting_id', meetingId)
+        .eq('user_id', verifiedUserId)
+        .neq('id', row.id)
+        .in('status', ['Waiting', 'Admitted']);
+    }
     // Phase D (39): a blocked user cannot reactivate an old row by
     // rejoining. The meeting host is the blocker; guests (no account)
     // are covered by the Removed / admit checks instead.

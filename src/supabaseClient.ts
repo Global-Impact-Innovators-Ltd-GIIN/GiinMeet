@@ -4084,10 +4084,27 @@ export const giinApi = {
         console.warn('[Supabase Client] Error getting waiting list:', error.message);
         return [];
       }
+      // No second request for someone already admitted in this
+      // meeting (refresh duplicate), and one waiting row per account.
+      const { data: admittedRows } = await supabase
+        .from('meeting_participants')
+        .select('user_id')
+        .eq('meeting_id', meetingId)
+        .eq('status', 'Admitted');
+      const admittedUsers = new Set((admittedRows || []).map((r: any) => r.user_id).filter(Boolean));
+      const seenUsers = new Set<string>();
+      const rows = (data || []).filter((row: any) => {
+        if (row.user_id && admittedUsers.has(row.user_id)) return false;
+        if (row.user_id) {
+          if (seenUsers.has(row.user_id)) return false;
+          seenUsers.add(row.user_id);
+        }
+        return true;
+      });
       // Expose the row id as participantRowId too: the meeting room
       // keys waiting guests by row id once known, and the broadcast
       // handler can only match a database row if the row carries it.
-      return (data || []).map((row: any) => ({ ...row, participantRowId: row.id }));
+      return rows.map((row: any) => ({ ...row, participantRowId: row.id }));
     } catch (err: any) {
       console.warn('[Supabase Client] Error getting waiting list:', err.message);
       return [];
@@ -4120,7 +4137,20 @@ export const giinApi = {
         console.warn('[Supabase Client] Error getting admitted list:', error.message);
         return [];
       }
-      return data || [];
+      // One card per person: stale duplicate rows for the same
+      // account collapse to the most recently updated row.
+      const byUser = new Map<string, any>();
+      const out: any[] = [];
+      for (const row of (data || []) as any[]) {
+        if (!row.user_id) { out.push(row); continue; }
+        const prev = byUser.get(row.user_id);
+        if (!prev) { byUser.set(row.user_id, row); out.push(row); continue; }
+        if (String(row.updated_at || '') > String(prev.updated_at || '')) {
+          out[out.indexOf(prev)] = row;
+          byUser.set(row.user_id, row);
+        }
+      }
+      return out;
     } catch (err: any) {
       console.warn('[Supabase Client] Error getting admitted list:', err.message);
       return [];
