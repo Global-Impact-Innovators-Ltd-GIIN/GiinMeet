@@ -640,10 +640,7 @@ export const Chats: React.FC<ChatsProps> = ({
   }, showEmojiPicker || showMentionDropdown || showPlusMenu || showWhisperPicker);
   const plusDesktopRef = useRef<HTMLDivElement | null>(null);
   const plusMobileRef = useRef<HTMLDivElement | null>(null);
-  useClickOutsideMany([plusDesktopRef, plusMobileRef], () => setShowPlusMenu(false), showPlusMenu);
-  const whisperDesktopRef = useRef<HTMLDivElement | null>(null);
-  const whisperMobileRef = useRef<HTMLDivElement | null>(null);
-  useClickOutsideMany([whisperDesktopRef, whisperMobileRef], () => setShowWhisperPicker(false), showWhisperPicker);
+  useClickOutsideMany([plusDesktopRef, plusMobileRef], () => { setShowPlusMenu(false); setShowWhisperPicker(false); }, showPlusMenu);
   const [mentionSearchText, setMentionSearchText] = useState('');
   const [mentionStartIndex, setMentionStartIndex] = useState(-1);
 
@@ -2429,7 +2426,7 @@ export const Chats: React.FC<ChatsProps> = ({
       height: 'calc(100vh - 120px)',
       animation: 'slide-in var(--transition-normal)',
       transition: 'grid-template-columns var(--transition-normal)'
-    }} className="grid-2">
+    }} className="grid-2 chats-shell">
       
       {/* Sidebar List */}
       <div className={`glass-panel ${showConversationMobile ? 'mobile-hidden' : ''}`} style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1rem', height: '100%' }}>
@@ -2578,8 +2575,8 @@ export const Chats: React.FC<ChatsProps> = ({
                       )}
                     </p>
                     {t.unreadCount && t.unreadCount > 0 ? (
-                      <span className="badge-pulse-red" style={{
-                        backgroundColor: '#EF4444',
+                      <span style={{
+                        backgroundColor: '#25D366',
                         color: 'white',
                         fontSize: '0.7rem',
                         fontWeight: 'bold',
@@ -2606,12 +2603,12 @@ export const Chats: React.FC<ChatsProps> = ({
 
       {/* Main Conversation Window */}
       {!isPoppedOut && (
-        <div className={`glass-panel ${!showConversationMobile ? 'mobile-hidden' : ''}`} style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
+        <div className={`glass-panel chat-conversation ${!showConversationMobile ? 'mobile-hidden' : ''}`} style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
         {activeThread ? (
           <>
             {/* Chat Room Header */}
-            <div style={{
-              padding: '1.25rem 2rem',
+            <div className="chat-room-header" style={{
+              padding: '0.9rem 1.25rem',
               borderBottom: '1px solid var(--border-color)',
               display: 'flex',
               alignItems: 'center',
@@ -2619,7 +2616,7 @@ export const Chats: React.FC<ChatsProps> = ({
               backgroundColor: 'rgba(var(--color-primary-rgb), 0.02)',
               boxShadow: '0 1px 8px rgba(0,0,0,0.04)'
             }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+              <div className="chat-room-title" style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flex: 1, minWidth: 0 }}>
                 <button
                   className="mobile-only-back"
                   onClick={() => setShowConversationMobile(false)}
@@ -2655,7 +2652,7 @@ export const Chats: React.FC<ChatsProps> = ({
                   )}
                 </div>
                 <div>
-                  <h3 style={{ fontSize: '1.05rem', fontFamily: 'var(--font-heading)', display: 'flex', alignItems: 'center', gap: '6px' }}>{activeThread.name} {mutedThreads[activeThread.id] ? <span title={mutedThreadTitle} style={{ display: 'flex' }}><BellOff size={15} color="var(--text-muted)" /></span> : null}</h3>
+                  <h3 className="chat-room-name" style={{ fontSize: '1.05rem', fontFamily: 'var(--font-heading)', display: 'flex', alignItems: 'center', gap: '6px', margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{activeThread.name} {mutedThreads[activeThread.id] ? <span title={mutedThreadTitle} style={{ display: 'flex' }}><BellOff size={15} color="var(--text-muted)" /></span> : null}</h3>
                   <span style={{ fontSize: '0.75rem', color: '#10B981', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
                     <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#10B981' }} />
                     <span>{activeThread.isGroup ? 'Group Active' : 'Online'}</span>
@@ -2781,7 +2778,7 @@ export const Chats: React.FC<ChatsProps> = ({
             </div>
 
             {/* Messaging Logs Area */}
-            <div style={{ flex: 1, padding: '1.5rem', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+            <div className="chat-messages" style={{ flex: 1, minHeight: 0, padding: '1.25rem', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
               
               <div style={{ textAlign: 'center', margin: '0.5rem 0' }}>
                 <span style={{ 
@@ -3418,51 +3415,7 @@ export const Chats: React.FC<ChatsProps> = ({
                 </div>
               )}
 
-              {/* Rich Markdown Editor Toolbar */}
-              <div style={{
-                display: 'flex',
-                gap: '0.5rem',
-                padding: '0.35rem 0.75rem',
-                borderBottom: '1px solid var(--border-color)',
-                backgroundColor: 'rgba(255,255,255,0.02)',
-                alignItems: 'center',
-                marginBottom: '0.4rem',
-                borderRadius: '8px'
-              }}>
-                {[
-                  { label: 'B', style: { fontWeight: 'bold' }, syntax: '**', title: 'Bold' },
-                  { label: 'I', style: { fontStyle: 'italic' }, syntax: '*', title: 'Italic' },
-                  { label: 'S', style: { textDecoration: 'line-through' }, syntax: '~~', title: 'Strikethrough' },
-                  { label: '</>', style: { fontFamily: 'monospace' }, syntax: '`', title: t('chat.code_block') },
-                  { label: 'H1', style: { fontWeight: 900 }, syntax: '# ', title: t('chat.header_1') },
-                  { label: 'Quote', style: {}, syntax: '> ', title: 'Blockquote' }
-                ].map(tool => (
-                  <button
-                    key={tool.title}
-                    type="button"
-                    title={tool.title}
-                    onClick={() => {
-                      setChatInput(prev => prev + tool.syntax);
-                    }}
-                    style={{
-                      background: 'none',
-                      border: 'none',
-                      color: 'var(--text-muted)',
-                      cursor: 'pointer',
-                      fontSize: '0.75rem',
-                      padding: '2px 6px',
-                      borderRadius: '3px',
-                      ...tool.style
-                    }}
-                    onMouseEnter={e => e.currentTarget.style.color = 'var(--color-primary)'}
-                    onMouseLeave={e => e.currentTarget.style.color = 'var(--text-muted)'}
-                  >
-                    {tool.label}
-                  </button>
-                ))}
-              </div>
-
-                            {sendError && (
+              {sendError && (
                 <div style={{ marginBottom: '0.5rem', padding: '0.6rem 0.85rem', borderRadius: '8px', backgroundColor: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.4)', color: '#FCA5A5', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                   <span>{sendError}</span>
                   <button onClick={() => setSendError(null)} style={{ marginLeft: 'auto', background: 'none', border: 'none', color: '#FCA5A5', cursor: 'pointer', fontSize: '1rem' }}>&times;</button>
@@ -3481,7 +3434,7 @@ export const Chats: React.FC<ChatsProps> = ({
                 </div>
               )}
 
-              <form onSubmit={handleSendMessage} style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+              <form onSubmit={handleSendMessage} className="chat-composer" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                 <input 
                   type="file" 
                   ref={fileInputRef} 
@@ -3527,7 +3480,7 @@ export const Chats: React.FC<ChatsProps> = ({
                         position: 'absolute',
                         bottom: '45px',
                         left: '0',
-                        width: '200px',
+                        width: 'min(248px, calc(100vw - 24px))', maxHeight: 'min(70dvh, 520px)', overflowY: 'auto',
                         backgroundColor: 'var(--bg-card)',
                         border: '1px solid var(--border-color)',
                         borderRadius: 'var(--radius-md)',
@@ -3650,142 +3603,58 @@ export const Chats: React.FC<ChatsProps> = ({
                         <Image size={16} />
                         <span>{t('chat.stickers')}</span>
                       </button>
+                      <div style={{ height: '1px', backgroundColor: 'var(--border-color)', margin: '0.35rem 0.25rem' }} />
+                      {activeThread.isGroup && (
+                        <button type="button" className="plus-menu-item" onClick={() => { setWhisperTargetUserId(''); setShowWhisperPicker(false); setShowPlusMenu(false); }}>
+                          <Globe size={16} /><span>Public message</span>
+                          {!whisperTargetUserId && <Check size={15} style={{ marginLeft: 'auto', color: '#25D366' }} />}
+                        </button>
+                      )}
+                      {activeThread.isGroup && (
+                        <button type="button" className="plus-menu-item" aria-expanded={showWhisperPicker} onClick={() => setShowWhisperPicker(open => !open)}>
+                          <Lock size={16} /><span>Whisper private</span>
+                          {whisperTargetUserId && <Check size={15} style={{ marginLeft: 'auto', color: '#25D366' }} />}
+                        </button>
+                      )}
+                      {activeThread.isGroup && showWhisperPicker && (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', maxHeight: '180px', overflowY: 'auto', padding: '2px 0 6px 14px' }}>
+                          {activeGroupMembers.filter(member => member.id !== user?.id).map(member => (
+                            <button key={member.id} type="button" className="plus-menu-item" onClick={() => { setWhisperTargetUserId(member.id); setShowWhisperPicker(false); setShowPlusMenu(false); }}>
+                              <Lock size={13} /><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{member.name}</span>
+                            </button>
+                          ))}
+                          {activeGroupMembers.filter(member => member.id !== user?.id).length === 0 && (
+                            <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', padding: '0.4rem 0.75rem' }}>{t('chat.no_other_members')}</span>
+                          )}
+                        </div>
+                      )}
+                      <button type="button" className="plus-menu-item" onClick={() => { setShowPlusMenu(false); setShowScheduleComposer(true); }}>
+                        <Clock size={16} /><span>{t('chat.schedule_message')}</span>
+                      </button>
+                      <div className="plus-menu-item" style={{ cursor: 'default' }}>
+                        <ChatVoiceNoteButton onAudio={handleVoiceNoteAudio} /><span>{t('chat.voice_note')}</span>
+                      </div>
+                      <div style={{ display: 'flex', gap: '2px', padding: '4px 8px 2px', flexWrap: 'wrap' }} aria-label="Format">
+                        {[
+                          { label: 'B', syntax: '**', title: 'Bold' },
+                          { label: 'I', syntax: '*', title: 'Italic' },
+                          { label: 'S', syntax: '~~', title: 'Strikethrough' },
+                          { label: '</>', syntax: '`', title: t('chat.code_block') },
+                          { label: 'H1', syntax: '# ', title: t('chat.header_1') },
+                          { label: 'Quote', syntax: '> ', title: 'Blockquote' },
+                        ].map(tool => (
+                          <button key={tool.title} type="button" title={tool.title} onClick={() => setChatInput(prev => prev + tool.syntax)}
+                            style={{ background: 'none', border: '1px solid var(--border-color)', color: 'var(--text-muted)', cursor: 'pointer', fontSize: '0.75rem', fontWeight: 700, padding: '4px 8px', borderRadius: '8px', minHeight: '32px' }}>
+                            {tool.label}
+                          </button>
+                        ))}
+                      </div>
+
                     </div>
                   )}
                 </div>
 
-                {/* Globe & Lock Icons for Public/Whisper modes */}
-                {activeThread.isGroup && (
-                  <div ref={whisperDesktopRef} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', position: 'relative' }}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setWhisperTargetUserId('');
-                        setShowWhisperPicker(false);
-                        setShowPlusMenu(false);
-                      }}
-                      title={t('chat.send_public_message')}
-                      style={{
-                        background: 'none',
-                        border: 'none',
-                        color: !whisperTargetUserId ? 'var(--color-primary)' : 'var(--text-muted)',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        padding: '0.35rem',
-                        borderRadius: '50%',
-                        backgroundColor: !whisperTargetUserId ? 'rgba(var(--color-primary-rgb), 0.08)' : 'transparent',
-                        transition: 'all 0.2s'
-                      }}
-                    >
-                      <Globe size={20} />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowWhisperPicker(!showWhisperPicker);
-                        setShowPlusMenu(false);
-                      }}
-                      title={t('chat.send_private_whisper')}
-                      style={{
-                        background: 'none',
-                        border: 'none',
-                        color: whisperTargetUserId ? '#6366F1' : 'var(--text-muted)',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        padding: '0.35rem',
-                        borderRadius: '50%',
-                        backgroundColor: whisperTargetUserId ? 'rgba(99, 102, 241, 0.08)' : 'transparent',
-                        transition: 'all 0.2s'
-                      }}
-                    >
-                      <Lock size={20} />
-                    </button>
-
-                    {showWhisperPicker && (
-                      <div 
-                        className="glass-panel"
-                        style={{
-                          position: 'absolute',
-                          bottom: '45px',
-                          left: '0',
-                          width: '240px',
-                          maxHeight: '200px',
-                          overflowY: 'auto',
-                          backgroundColor: 'var(--bg-card)',
-                          border: '1px solid var(--border-color)',
-                          borderRadius: 'var(--radius-md)',
-                          boxShadow: 'var(--shadow-lg)',
-                          padding: '0.5rem',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: '0.25rem',
-                          zIndex: 150,
-                          animation: 'pop-in 0.15s ease'
-                        }}
-                      >
-                        <div style={{ 
-                          padding: '0.35rem 0.5rem', 
-                          fontSize: '0.7rem', 
-                          fontWeight: 700, 
-                          color: 'var(--text-muted)', 
-                          textTransform: 'uppercase', 
-                          borderBottom: '1px solid var(--border-color)',
-                          marginBottom: '0.25rem'
-                        }}>
-                          {t('chat.whisper_private_to')}
-                        </div>
-                        {activeGroupMembers
-                          .filter(member => member.id !== user?.id)
-                          .map(member => (
-                            <button
-                              key={member.id}
-                              type="button"
-                              onClick={() => {
-                                setWhisperTargetUserId(member.id);
-                                setShowWhisperPicker(false);
-                              }}
-                              className="plus-menu-item"
-                              style={{
-                                color: whisperTargetUserId === member.id ? '#6366F1' : 'var(--text-main)',
-                                backgroundColor: whisperTargetUserId === member.id ? 'rgba(99, 102, 241, 0.08)' : 'transparent'
-                              }}
-                            >
-                              <div style={{
-                                width: '18px',
-                                height: '18px',
-                                borderRadius: '50%',
-                                backgroundColor: 'var(--color-secondary)',
-                                color: 'white',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                fontWeight: 700,
-                                fontSize: '0.65rem',
-                                overflow: 'hidden'
-                              }}>
-                                {member.avatar_url ? (
-                                  <img src={member.avatar_url} alt={member.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                                ) : (
-                                  member.name.split(' ').map((n: string) => n[0]).join('').toUpperCase()
-                                )}
-                              </div>
-                              <span style={{ fontSize: '0.8rem' }}>{member.name}</span>
-                            </button>
-                          ))}
-                        {activeGroupMembers.filter(member => member.id !== user?.id).length === 0 && (
-                          <div style={{ padding: '0.5rem', fontSize: '0.75rem', color: 'var(--text-muted)', textAlign: 'center' }}>
-                            {t('chat.no_other_members')}
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                <input 
+                                <input 
                   type="text" 
                   placeholder={whisperTargetUserId 
                     ? t('chat.whisper_secretly_to', { v1: activeGroupMembers.find(m => m.id === whisperTargetUserId)?.name }) 
@@ -3809,19 +3678,8 @@ export const Chats: React.FC<ChatsProps> = ({
                     }
                   }}
                   className="premium-input"
-                  style={{ flex: 1, borderRadius: '9999px', padding: '0.75rem 1.5rem', border: whisperTargetUserId ? '1.5px dashed #6366F1' : '1px solid var(--border-color)' }}
+                  style={{ flex: '1 1 0', minWidth: 0, height: '48px', boxSizing: 'border-box', borderRadius: '9999px', padding: '0.75rem 1.15rem', border: whisperTargetUserId ? '1.5px dashed #6366F1' : '1px solid var(--border-color)' }}
                 />
-
-                <button
-                  type="button"
-                  onClick={() => setShowScheduleComposer(true)}
-                  title={t('chat.schedule_message')}
-                  style={{ background: 'none', border: 'none', color: chatInput.trim() ? 'var(--color-primary)' : 'var(--text-muted)', cursor: 'pointer', display: 'flex', alignItems: 'center', padding: '0.25rem' }}
-                >
-                  <Clock size={20} />
-                </button>
-
-                <ChatVoiceNoteButton onAudio={handleVoiceNoteAudio} />
 
                 <button 
                   type="submit" 
@@ -4963,7 +4821,7 @@ export const Chats: React.FC<ChatsProps> = ({
                     </div>
                   )}
 
-                  <form onSubmit={handleSendMessage} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', position: 'relative' }}>
+                  <form onSubmit={handleSendMessage} className="chat-composer" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', position: 'relative' }}>
                     {/* Plus Menu Button & Popover */}
                     <div ref={plusMobileRef} style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
                       <button
@@ -4995,7 +4853,7 @@ export const Chats: React.FC<ChatsProps> = ({
                             position: 'absolute',
                             bottom: '40px',
                             left: '0',
-                            width: '180px',
+                            width: 'min(248px, calc(100vw - 24px))', maxHeight: 'min(70dvh, 520px)', overflowY: 'auto',
                             backgroundColor: 'var(--bg-card)',
                             border: '1px solid var(--border-color)',
                             borderRadius: 'var(--radius-md)',
@@ -5118,143 +4976,58 @@ export const Chats: React.FC<ChatsProps> = ({
                             <Image size={14} />
                             <span>{t('chat.stickers')}</span>
                           </button>
+                      <div style={{ height: '1px', backgroundColor: 'var(--border-color)', margin: '0.35rem 0.25rem' }} />
+                      {activeThread.isGroup && (
+                        <button type="button" className="plus-menu-item" onClick={() => { setWhisperTargetUserId(''); setShowWhisperPicker(false); setShowPlusMenu(false); }}>
+                          <Globe size={16} /><span>Public message</span>
+                          {!whisperTargetUserId && <Check size={15} style={{ marginLeft: 'auto', color: '#25D366' }} />}
+                        </button>
+                      )}
+                      {activeThread.isGroup && (
+                        <button type="button" className="plus-menu-item" aria-expanded={showWhisperPicker} onClick={() => setShowWhisperPicker(open => !open)}>
+                          <Lock size={16} /><span>Whisper private</span>
+                          {whisperTargetUserId && <Check size={15} style={{ marginLeft: 'auto', color: '#25D366' }} />}
+                        </button>
+                      )}
+                      {activeThread.isGroup && showWhisperPicker && (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', maxHeight: '180px', overflowY: 'auto', padding: '2px 0 6px 14px' }}>
+                          {activeGroupMembers.filter(member => member.id !== user?.id).map(member => (
+                            <button key={member.id} type="button" className="plus-menu-item" onClick={() => { setWhisperTargetUserId(member.id); setShowWhisperPicker(false); setShowPlusMenu(false); }}>
+                              <Lock size={13} /><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{member.name}</span>
+                            </button>
+                          ))}
+                          {activeGroupMembers.filter(member => member.id !== user?.id).length === 0 && (
+                            <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', padding: '0.4rem 0.75rem' }}>{t('chat.no_other_members')}</span>
+                          )}
+                        </div>
+                      )}
+                      <button type="button" className="plus-menu-item" onClick={() => { setShowPlusMenu(false); setShowScheduleComposer(true); }}>
+                        <Clock size={16} /><span>{t('chat.schedule_message')}</span>
+                      </button>
+                      <div className="plus-menu-item" style={{ cursor: 'default' }}>
+                        <ChatVoiceNoteButton onAudio={handleVoiceNoteAudio} /><span>{t('chat.voice_note')}</span>
+                      </div>
+                      <div style={{ display: 'flex', gap: '2px', padding: '4px 8px 2px', flexWrap: 'wrap' }} aria-label="Format">
+                        {[
+                          { label: 'B', syntax: '**', title: 'Bold' },
+                          { label: 'I', syntax: '*', title: 'Italic' },
+                          { label: 'S', syntax: '~~', title: 'Strikethrough' },
+                          { label: '</>', syntax: '`', title: t('chat.code_block') },
+                          { label: 'H1', syntax: '# ', title: t('chat.header_1') },
+                          { label: 'Quote', syntax: '> ', title: 'Blockquote' },
+                        ].map(tool => (
+                          <button key={tool.title} type="button" title={tool.title} onClick={() => setChatInput(prev => prev + tool.syntax)}
+                            style={{ background: 'none', border: '1px solid var(--border-color)', color: 'var(--text-muted)', cursor: 'pointer', fontSize: '0.75rem', fontWeight: 700, padding: '4px 8px', borderRadius: '8px', minHeight: '32px' }}>
+                            {tool.label}
+                          </button>
+                        ))}
+                      </div>
+
                         </div>
                       )}
                     </div>
 
-                    {/* Globe & Lock Icons for Public/Whisper modes */}
-                    {activeThread.isGroup && (
-                      <div ref={whisperMobileRef} style={{ display: 'flex', alignItems: 'center', gap: '0.2rem', position: 'relative' }}>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setWhisperTargetUserId('');
-                            setShowWhisperPicker(false);
-                            setShowPlusMenu(false);
-                          }}
-                          title={t('chat.send_public_message')}
-                          style={{
-                            background: 'none',
-                            border: 'none',
-                            color: !whisperTargetUserId ? 'var(--color-primary)' : 'var(--text-muted)',
-                            cursor: 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            padding: '0.25rem',
-                            borderRadius: '50%',
-                            backgroundColor: !whisperTargetUserId ? 'rgba(var(--color-primary-rgb), 0.08)' : 'transparent',
-                            transition: 'all 0.2s'
-                          }}
-                        >
-                          <Globe size={18} />
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setShowWhisperPicker(!showWhisperPicker);
-                            setShowPlusMenu(false);
-                          }}
-                          title={t('chat.send_private_whisper')}
-                          style={{
-                            background: 'none',
-                            border: 'none',
-                            color: whisperTargetUserId ? '#6366F1' : 'var(--text-muted)',
-                            cursor: 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            padding: '0.25rem',
-                            borderRadius: '50%',
-                            backgroundColor: whisperTargetUserId ? 'rgba(99, 102, 241, 0.08)' : 'transparent',
-                            transition: 'all 0.2s'
-                          }}
-                        >
-                          <Lock size={18} />
-                        </button>
-
-                        {showWhisperPicker && (
-                          <div 
-                            className="glass-panel"
-                            style={{
-                              position: 'absolute',
-                              bottom: '40px',
-                              left: '0',
-                              width: '200px',
-                              maxHeight: '180px',
-                              overflowY: 'auto',
-                              backgroundColor: 'var(--bg-card)',
-                              border: '1px solid var(--border-color)',
-                              borderRadius: 'var(--radius-md)',
-                              boxShadow: 'var(--shadow-lg)',
-                              padding: '0.4rem',
-                              display: 'flex',
-                              flexDirection: 'column',
-                              gap: '0.2rem',
-                              zIndex: 150,
-                              animation: 'pop-in 0.15s ease'
-                            }}
-                          >
-                            <div style={{ 
-                              padding: '0.25rem 0.4rem', 
-                              fontSize: '0.65rem', 
-                              fontWeight: 700, 
-                              color: 'var(--text-muted)', 
-                              textTransform: 'uppercase', 
-                              borderBottom: '1px solid var(--border-color)',
-                              marginBottom: '0.2rem'
-                            }}>
-                              {t('chat.whisper_private_to')}
-                            </div>
-                            {activeGroupMembers
-                              .filter(member => member.id !== user?.id)
-                              .map(member => (
-                                <button
-                                  key={member.id}
-                                  type="button"
-                                  onClick={() => {
-                                    setWhisperTargetUserId(member.id);
-                                    setShowWhisperPicker(false);
-                                  }}
-                                  className="plus-menu-item"
-                                  style={{
-                                    color: whisperTargetUserId === member.id ? '#6366F1' : 'var(--text-main)',
-                                    backgroundColor: whisperTargetUserId === member.id ? 'rgba(99, 102, 241, 0.08)' : 'transparent',
-                                    padding: '0.4rem'
-                                  }}
-                                >
-                                  <div style={{
-                                    width: '16px',
-                                    height: '16px',
-                                    borderRadius: '50%',
-                                    backgroundColor: 'var(--color-secondary)',
-                                    color: 'white',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    fontWeight: 700,
-                                    fontSize: '0.6rem',
-                                    overflow: 'hidden'
-                                  }}>
-                                    {member.avatar_url ? (
-                                      <img src={member.avatar_url} alt={member.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                                    ) : (
-                                      member.name.split(' ').map((n: string) => n[0]).join('').toUpperCase()
-                                    )}
-                                  </div>
-                                  <span style={{ fontSize: '0.75rem' }}>{member.name}</span>
-                                </button>
-                              ))}
-                            {activeGroupMembers.filter(member => member.id !== user?.id).length === 0 && (
-                              <div style={{ padding: '0.4rem', fontSize: '0.7rem', color: 'var(--text-muted)', textAlign: 'center' }}>
-                                {t('chat.no_other_members')}
-                              </div>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    <input 
+                                        <input 
                       type="text" 
                       placeholder={whisperTargetUserId 
                         ? t('chat.whisper_secretly_to', { v1: activeGroupMembers.find(m => m.id === whisperTargetUserId)?.name }) 
@@ -5265,22 +5038,11 @@ export const Chats: React.FC<ChatsProps> = ({
                         handleTypingInputChange();
                       }}
                       className="premium-input"
-                      style={{ flex: 1, padding: '0.5rem 1rem', fontSize: '0.8rem', borderRadius: '9999px', border: whisperTargetUserId ? '1.5px dashed #6366F1' : '1px solid var(--border-color)' }}
+                      style={{ flex: '1 1 0', minWidth: 0, height: '44px', boxSizing: 'border-box', padding: '0.5rem 1rem', fontSize: '16px', borderRadius: '9999px', border: whisperTargetUserId ? '1.5px dashed #6366F1' : '1px solid var(--border-color)' }}
                     />
 
-                    <button
-                      type="button"
-                      onClick={() => setShowScheduleComposer(true)}
-                      title={t('chat.schedule_message')}
-                      style={{ background: 'none', border: 'none', color: chatInput.trim() ? 'var(--color-primary)' : 'var(--text-muted)', cursor: 'pointer', display: 'flex', alignItems: 'center', padding: '0.2rem' }}
-                    >
-                      <Clock size={18} />
-                    </button>
-
-                    <ChatVoiceNoteButton onAudio={handleVoiceNoteAudio} />
-
-                    <button type="submit" className="premium-btn premium-btn-primary" style={{ borderRadius: '50%', width: '32px', height: '32px', padding: 0, justifyContent: 'center' }}>
-                      <Send size={12} />
+                    <button type="submit" className="premium-btn premium-btn-primary" style={{ borderRadius: '50%', width: '44px', height: '44px', padding: 0, justifyContent: 'center', flexShrink: 0 }}>
+                      <Send size={17} />
                     </button>
                   </form>
                 </div>

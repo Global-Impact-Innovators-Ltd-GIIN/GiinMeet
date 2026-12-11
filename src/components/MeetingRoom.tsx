@@ -12952,7 +12952,7 @@ ${interviewCode}`);
         {/* Collapsible Panels */}
         {activePanel === 'chat' && (
           <div className="meeting-side-panel" style={{
-            width: '320px',
+            width: '360px',
             borderLeft: '1px solid #1E293B',
             backgroundColor: 'rgba(11, 15, 25, 0.95)',
             display: 'flex',
@@ -12967,57 +12967,13 @@ ${interviewCode}`);
           }}>
             <div className="flex-between" style={{ padding: '0.75rem 1rem', borderBottom: '1px solid #1E293B', flexShrink: 0, position: 'relative' }}>
               <h4 style={{ color: 'white', fontFamily: 'var(--font-heading)', margin: 0 }}>{t('room.meeting_chat')}</h4>
-              {/* Language: compact globe + code + arrow. Choosing a
-                  language switches the whole interface AND chat
-                  message translation in one click; Original
-                  restores English interface and original messages. */}
-              <span style={{ position: 'relative', marginLeft: 'auto', flexShrink: 0 }}>
-                <button
-                  type="button"
-                  onClick={(e) => { anchorPopover(e, 180, 168); setShowLangMenu(open => !open); setShowChatSettings(false); setOpenMsgMenuId(null); }}
-                  aria-haspopup="menu"
-                  aria-expanded={showLangMenu}
-                  aria-label={t('room.translate_chat_messages_into')}
-                  title={t('room.translate_chat_messages_into_your')}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', height: '30px', padding: '0 7px', borderRadius: '6px', border: '1px solid #1E293B', backgroundColor: showLangMenu ? 'rgba(250,189,2,0.16)' : 'rgba(255,255,255,0.06)', color: 'white', cursor: 'pointer', fontSize: '0.72rem', fontWeight: 800 }}
-                >
-                  <Globe size={14} aria-hidden="true" />
-                  {chatLang === 'original' ? 'EN' : chatLang.toUpperCase()}
-                  <ChevronDown size={12} aria-hidden="true" />
-                </button>
-                {showLangMenu && (
-                  <>
-                    <span onClick={() => setShowLangMenu(false)} style={{ position: 'fixed', inset: 0, zIndex: 190 }} />
-                    <span role="menu" className="solid-popover" style={{ position: 'fixed', top: popoverPos.top, left: popoverPos.left, zIndex: 20000, width: '180px', maxWidth: 'calc(100vw - 16px)', borderRadius: '12px', padding: '5px', display: 'flex', flexDirection: 'column', gap: '1px' }}>
-                      {([['original', t('room.original_language')], ['en', 'English'], ['fr', 'Francais'], ['rw', 'Ikinyarwanda']] as const).map(([code, label]) => (
-                        <button
-                          key={code}
-                          type="button"
-                          role="menuitemradio"
-                          aria-checked={chatLang === code}
-                          onClick={() => {
-                            setChatLang(code);
-                            setUiLanguage(code === 'original' ? 'en' : code);
-                            setChatTranslationUnavailable(null);
-                            setShowLangMenu(false);
-                          }}
-                          style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', textAlign: 'left', padding: '7px 10px', minHeight: '36px', borderRadius: '8px', border: 'none', backgroundColor: chatLang === code ? 'rgba(250,189,2,0.16)' : 'transparent', color: chatLang === code ? '#FDE68A' : '#F1F5F9', fontSize: '0.85rem', fontWeight: 700, cursor: 'pointer' }}
-                        >
-                          <span>{label}</span>
-                          <span style={{ fontSize: '0.7rem', fontWeight: 800, color: '#B6C2D6' }}>{code === 'original' ? '' : code.toUpperCase()}</span>
-                        </button>
-                      ))}
-                    </span>
-                  </>
-                )}
-              </span>
               <button
                 type="button"
                 onClick={() => { setChatSearchOpen(open => !open); if (chatSearchOpen) setChatSearchQuery(''); }}
                 aria-label={t('room.search_chat')}
                 aria-expanded={chatSearchOpen}
                 title={t('room.search_messages_or_links')}
-                style={{ background: chatSearchOpen ? 'rgba(250,189,2,0.16)' : 'none', border: '1px solid #1E293B', borderRadius: '6px', color: chatSearchOpen ? '#FDE68A' : 'white', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', width: '30px', height: '30px', flexShrink: 0, marginLeft: '0.5rem' }}
+                style={{ background: chatSearchOpen ? 'rgba(250,189,2,0.16)' : 'none', border: '1px solid #1E293B', borderRadius: '6px', color: chatSearchOpen ? '#FDE68A' : 'white', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', width: '34px', height: '34px', flexShrink: 0, marginLeft: 'auto' }}
               >
                 <Search size={15} aria-hidden="true" />
               </button>
@@ -13137,7 +13093,7 @@ ${interviewCode}`);
               </div>
             )}
             {/* Messages Feed, the Chat tab of the chat center (B10). */}
-            <div className="scroll-refined" style={{ flex: 1, minHeight: 0, padding: '1rem', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+            <div className="scroll-refined" style={{ flex: 1, minHeight: 0, padding: '1.1rem 1rem', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.95rem' }}>
               {chatTranslationUnavailable && chatLang !== 'original' && (
                 <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', paddingBottom: '0.5rem', borderBottom: '1px solid #1E293B' }}>
                   Translation is not set up yet, messages show in the language they were written.
@@ -13147,7 +13103,7 @@ ${interviewCode}`);
               {visibleChatMessages.map((m, idx) => (
                 <div key={m.id || `chat-${idx}`} className="chat-msg" style={{
                   alignSelf: m.self ? 'flex-end' : 'flex-start',
-                  maxWidth: '85%',
+                  maxWidth: '82%',
                   display: 'flex',
                   flexDirection: 'column',
                   alignItems: m.self ? 'flex-end' : 'flex-start',
@@ -13162,12 +13118,13 @@ ${interviewCode}`);
                     )}
                   </span>
                   <div style={{
-                    padding: '0.6rem 0.85rem',
-                    borderRadius: '8px',
+                    padding: '0.7rem 0.95rem',
+                    borderRadius: m.self ? '18px 18px 4px 18px' : '18px 18px 18px 4px',
                     backgroundColor: m.self ? 'var(--color-primary)' : '#1E293B',
                     color: 'white',
-                    fontSize: '0.85rem',
-                    lineHeight: 1.3,
+                    fontSize: '0.92rem',
+                    lineHeight: 1.45,
+                    overflowWrap: 'anywhere',
                     opacity: m.pending ? 0.65 : 1
                   }}>
                     {chatLang !== 'original' && !m.text.startsWith('📎')
@@ -13292,27 +13249,13 @@ ${interviewCode}`);
             )}
             {chatCenterTab === 'chat' && (
             <form onSubmit={sendChatMessage} className="meeting-chat-form" style={{ padding: '0.75rem', borderTop: '1px solid #1E293B', display: 'flex', gap: '0.5rem', flexShrink: 0, minHeight: 0, alignItems: 'center' }}>
-              {/* Phase C2b (10), whisper to one person instead of everyone. */}
-              <select
-                value={whisperRecipient}
-                onChange={(e) => setWhisperRecipient(e.target.value)}
-                disabled={(!canSendChat || (isChatLocked && !canModerate))}
-                aria-label={t('room.send_to_everyone_or_whisper')}
-                title={t('room.send_to_everyone_or_whisper_2')}
-                style={{ height: '40px', fontSize: '0.72rem', fontWeight: 700, backgroundColor: '#1E293B', color: '#F1F5F9', border: '1px solid #334155', borderRadius: '10px', cursor: 'pointer', width: '68px', maxWidth: '68px', flexShrink: 0, padding: '0 0.2rem' }}
-              >
-                <option value="everyone" style={{ color: 'black' }}>{t('room.everyone')}</option>
-                {participants.filter(p => (p.userId || p.id) !== myKey).map(p => (
-                  <option key={p.userId || p.id} value={p.userId || p.id} style={{ color: 'black' }}>Whisper: {p.name}</option>
-                ))}
-              </select>
               <span style={{ position: 'relative', flexShrink: 0 }}>
                 <button
                   type="button"
                   aria-label="More chat options"
                   aria-expanded={showChatPlus}
                   onClick={() => { setShowChatPlus(open => !open); setShowChatEmoji(false); }}
-                  style={{ background: showChatPlus ? 'rgba(250,189,2,0.18)' : '#1E293B', border: '1px solid #334155', borderRadius: '50%', width: '40px', height: '40px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#FDE68A', cursor: 'pointer', transform: showChatPlus ? 'rotate(45deg)' : 'none', transition: 'transform 0.18s ease' }}
+                  style={{ background: showChatPlus ? 'rgba(250,189,2,0.18)' : '#1E293B', border: '1px solid #334155', borderRadius: '50%', width: '44px', height: '44px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#FDE68A', cursor: 'pointer', transform: showChatPlus ? 'rotate(45deg)' : 'none', transition: 'transform 0.18s ease' }}
                 >
                   <Plus size={20} />
                 </button>
@@ -13356,6 +13299,32 @@ ${interviewCode}`);
                       <input type="file" onChange={(e) => { handleAttachFile(e); setShowChatPlus(false); }} style={{ display: 'none' }} />
                     </label>
                     <VoiceNoteButton meetingId={meetingId} disabled={(!canSendChat || (isChatLocked && !canModerate))} onSent={(note) => { setVoiceNotes(prev => [...prev, note]); setShowChatPlus(false); }} />
+                    <span style={{ height: '1px', backgroundColor: '#334155', margin: '0.35rem 0.25rem' }} />
+                    <button type="button" onClick={() => { setWhisperRecipient('everyone'); setShowChatPlus(false); }}
+                      style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', width: '100%', minHeight: '40px', padding: '0.5rem 0.7rem', borderRadius: '10px', background: 'transparent', border: 'none', color: '#F1F5F9', fontSize: '0.85rem', fontWeight: 700, cursor: 'pointer', textAlign: 'left' }}>
+                      <Globe size={19} aria-hidden="true" /> {t('room.everyone')}
+                      {whisperRecipient === 'everyone' && <span style={{ marginLeft: 'auto', color: '#25D366', fontWeight: 900 }}>✓</span>}
+                    </button>
+                    <span style={{ fontSize: '0.7rem', fontWeight: 800, color: '#94A3B8', padding: '0.35rem 0.7rem 0.1rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Whisper private</span>
+                    <span style={{ display: 'flex', flexDirection: 'column', maxHeight: '150px', overflowY: 'auto' }}>
+                      {participants.filter(p => (p.userId || p.id) !== myKey).map(p => (
+                        <button key={p.userId || p.id} type="button" onClick={() => { setWhisperRecipient(p.userId || p.id); setShowChatPlus(false); }}
+                          style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', width: '100%', minHeight: '38px', padding: '0.45rem 0.7rem', borderRadius: '10px', background: 'transparent', border: 'none', color: '#F1F5F9', fontSize: '0.85rem', fontWeight: 600, cursor: 'pointer', textAlign: 'left' }}>
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</span>
+                          {whisperRecipient === (p.userId || p.id) && <span style={{ marginLeft: 'auto', color: '#25D366', fontWeight: 900 }}>✓</span>}
+                        </button>
+                      ))}
+                    </span>
+                    <span style={{ height: '1px', backgroundColor: '#334155', margin: '0.35rem 0.25rem' }} />
+                    <span style={{ fontSize: '0.7rem', fontWeight: 800, color: '#94A3B8', padding: '0.35rem 0.7rem 0.1rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Language</span>
+                    {([['original', t('room.original_language')], ['en', 'English'], ['fr', 'Francais'], ['rw', 'Ikinyarwanda']] as const).map(([code, label]) => (
+                      <button key={code} type="button" onClick={() => { setChatLang(code); setUiLanguage(code === 'original' ? 'en' : code); setChatTranslationUnavailable(null); setShowChatPlus(false); }}
+                        style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', width: '100%', minHeight: '38px', padding: '0.45rem 0.7rem', borderRadius: '10px', background: 'transparent', border: 'none', color: '#F1F5F9', fontSize: '0.85rem', fontWeight: 600, cursor: 'pointer', textAlign: 'left' }}>
+                        <Globe size={17} aria-hidden="true" /> {label}
+                        {chatLang === code && <span style={{ marginLeft: 'auto', color: '#25D366', fontWeight: 900 }}>✓</span>}
+                      </button>
+                    ))}
+
                   </span>
                 )}
               </span>
@@ -13369,7 +13338,7 @@ ${interviewCode}`);
                   flex: '1 1 0',
                   minWidth: 0,
                   padding: '0.65rem 0.85rem',
-                  height: '40px', boxSizing: 'border-box',
+                  height: '46px', boxSizing: 'border-box',
                   borderRadius: '999px',
                   backgroundColor: (!canSendChat || (isChatLocked && !canModerate)) ? '#1E293B' : '#090D16',
                   border: '1px solid #334155',
@@ -13384,9 +13353,9 @@ ${interviewCode}`);
                 style={{
                   background: (!canSendChat || (isChatLocked && !canModerate)) ? '#475569' : 'var(--color-primary)',
                   border: 'none',
-                  borderRadius: '4px',
-                  width: '34px',
-                  height: '34px',
+                  borderRadius: '50%',
+                  width: '44px',
+                  height: '44px',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -13396,7 +13365,7 @@ ${interviewCode}`);
                   flexShrink: 0
                 }}
               >
-                <SendHorizontal size={16} />
+                <SendHorizontal size={18} />
               </button>
             </form>
             )}
