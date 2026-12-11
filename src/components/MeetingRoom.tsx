@@ -268,7 +268,8 @@ import { TipPanel } from './TipPanel';
 import { GreenRoomPanel } from './GreenRoomPanel';
 import { ShortLinkBox } from './ShortLinkBox';
 import { MeetingCountdownChip } from './MeetingCountdown';
-import { BroadcastStage, type StagePerson, type StageScene } from './BroadcastStage';
+import { BroadcastStage, type StagePerson, type StageScene, type StageOrientation } from './BroadcastStage';
+import { VerifiedBadge, WatermarkOverlay, ApplauseMeter, generateBackdropFromPrompt, ImpactHiveExport } from './Batch6Tools';
 import { parseDurationMinutes } from '../utils/tiers';
 import { t, useUiLanguage, LANGUAGES } from '../i18n';
 import { useClickOutside, useClickOutsideMany } from '../hooks/useClickOutside';
@@ -806,9 +807,54 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   const [stageBannerDraft, setStageBannerDraft] = useState('');
   const [featuredComment, setFeaturedComment] = useState<{ author: string; text: string } | null>(null);
   const [stageShareApproved, setStageShareApproved] = useState(false);
+  // Output shape is the host choice (Suku, 2026-12-11): portrait
+  // 9:16 stays the TikTok default, landscape 16:9 and automatic are
+  // one tap away. The choice travels in the stage broadcast so every
+  // stage window follows, and is remembered on this device.
+  const [stageOrientation, setStageOrientation] = useState<StageOrientation>(() => {
+    try {
+      const saved = localStorage.getItem('giin_stage_orientation');
+      return saved === 'landscape' || saved === 'auto' ? saved : 'portrait';
+    } catch (e) { return 'portrait'; }
+  });
+  // Feature 68: faint name watermark over stage and shared content.
+  const [stageWatermark, setStageWatermark] = useState(false);
+  // Feature 60: lucky draw, spun by the host through the current
+  // participants, winner announced in the room and on stage.
+  const [luckyDraw, setLuckyDraw] = useState<{ spinning: boolean; current: string; winner: string | null }>({ spinning: false, current: '', winner: null });
+  const luckyTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  // Feature 61: applause meter, fed by real reaction events in
+  // triggerReaction and decaying on a timer below.
+  const [applauseLevel, setApplauseLevel] = useState(0);
+  const applauseLevelRef = useRef(0);
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (applauseLevelRef.current <= 0) return;
+      applauseLevelRef.current = Math.max(0, applauseLevelRef.current * 0.9 - 0.6);
+      setApplauseLevel(applauseLevelRef.current);
+    }, 600);
+    return () => clearInterval(timer);
+  }, []);
+  const noteReactionForApplause = (emoji: string) => {
+    const weight = emoji === '👏' ? 14 : ['❤️', '🔥', '🎉', '😍'].includes(emoji) ? 9 : 6;
+    applauseLevelRef.current = Math.min(100, applauseLevelRef.current + weight);
+    setApplauseLevel(applauseLevelRef.current);
+  };
+  // Feature 67: anti-raid. When on, a sudden spike of new joins is
+  // held in the waiting room for host approval instead of being
+  // auto-admitted. Enforcement runs on the host and co-host clients
+  // through the existing waiting room machinery; people already in
+  // the meeting stay in.
+  const [antiRaidOn, setAntiRaidOn] = useState(false);
+  const antiRaidRef = useRef(false);
+  useEffect(() => { antiRaidRef.current = antiRaidOn; }, [antiRaidOn]);
+  const [antiRaidSpikeUntil, setAntiRaidSpikeUntil] = useState(0);
+  const joinAttemptsRef = useRef<Map<string, number>>(new Map());
+  const raidSpikeUntilRef = useRef(0);
+  const raidToastAtRef = useRef(0);
   type Delegation = { qa: boolean; chat: boolean; polls: boolean; reactions: boolean; stage: boolean };
   const [delegations, setDelegations] = useState<Record<string, Delegation>>({});
-  const broadcastStageState = (next: Partial<{ stageKeys: string[]; scene: StageScene; panic: boolean; banner: string; featuredComment: { author: string; text: string } | null; shareApproved: boolean }>) => {
+  const broadcastStageState = (next: Partial<{ stageKeys: string[]; scene: StageScene; panic: boolean; banner: string; featuredComment: { author: string; text: string } | null; shareApproved: boolean; orientation: StageOrientation; watermark: boolean }>) => {
     if (sigChannelRef.current) {
       sigChannelRef.current.send({
         type: 'broadcast',
@@ -820,6 +866,8 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
           banner: next.banner ?? stageBanner,
           featuredComment: next.featuredComment !== undefined ? next.featuredComment : featuredComment,
           shareApproved: next.shareApproved ?? stageShareApproved,
+          orientation: next.orientation ?? stageOrientation,
+          watermark: next.watermark ?? stageWatermark,
         },
       });
     }
@@ -839,6 +887,74 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
     setStagePanic(next);
     broadcastStageState({ panic: next });
     triggerToast(next ? 'Panic: stream cut to standby. The meeting continues privately.' : 'Back live on stage.');
+  };
+  const setStageOrientationAndBroadcast = (orientation: StageOrientation) => {
+    setStageOrientation(orientation);
+    try { localStorage.setItem('giin_stage_orientation', orientation); } catch (e) { /* choice still applies live */ }
+    broadcastStageState({ orientation });
+    triggerToast(orientation === 'portrait' ? 'Stage is portrait 9:16, ready for TikTok.' : orientation === 'landscape' ? 'Stage is landscape 16:9.' : 'Stage shape is automatic. It follows the people and the share.');
+  };
+  const toggleStageWatermark = () => {
+    const next = !stageWatermark;
+    setStageWatermark(next);
+    broadcastStageState({ watermark: next });
+    triggerToast(next ? 'Watermark on. Your name shows faintly over the stage and shared content.' : 'Watermark off.');
+  };
+  const toggleAntiRaid = () => {
+    const next = !antiRaidOn;
+    setAntiRaidOn(next);
+    antiRaidRef.current = next;
+    if (sigChannelRef.current) {
+      sigChannelRef.current.send({ type: 'broadcast', event: 'anti-raid-update', payload: { enabled: next } });
+    }
+    triggerToast(next ? 'Anti-raid on. A sudden spike of new joins will wait for your approval.' : 'Anti-raid off.');
+  };
+  // Feature 60: fair random winner from the current participants,
+  // picked with crypto randomness before the spin starts, then the
+  // names cycle and slow down onto the winner. The spin and the
+  // winner broadcast to the whole room and onto the stage.
+  const runLuckyDraw = () => {
+    const names = participants.map(pp => pp.name).filter(Boolean);
+    if (names.length === 0) {
+      triggerToast('No participants yet. The lucky draw spins through the people in the meeting.');
+      return;
+    }
+    luckyTimersRef.current.forEach(clearTimeout);
+    luckyTimersRef.current = [];
+    const buf = new Uint32Array(1);
+    crypto.getRandomValues(buf);
+    const winner = names[buf[0] % names.length];
+    const sendDraw = (payload: { spinning: boolean; current: string; winner: string | null }) => {
+      if (sigChannelRef.current) sigChannelRef.current.send({ type: 'broadcast', event: 'lucky-draw', payload });
+    };
+    setLuckyDraw({ spinning: true, current: names[0], winner: null });
+    sendDraw({ spinning: true, current: names[0], winner: null });
+    const steps = 22;
+    let delay = 70;
+    let at = 0;
+    for (let i = 0; i < steps; i++) {
+      at += delay;
+      delay = Math.round(delay * 1.16);
+      const isLast = i === steps - 1;
+      const shown = isLast ? winner : names[(buf[0] + i * 7 + 3) % names.length];
+      luckyTimersRef.current.push(setTimeout(() => {
+        if (isLast) {
+          setLuckyDraw({ spinning: false, current: winner, winner });
+          sendDraw({ spinning: false, current: winner, winner });
+          triggerToast(`Lucky draw winner: ${winner}`);
+        } else {
+          setLuckyDraw({ spinning: true, current: shown, winner: null });
+        }
+      }, at));
+    }
+  };
+  const clearLuckyDraw = () => {
+    luckyTimersRef.current.forEach(clearTimeout);
+    luckyTimersRef.current = [];
+    setLuckyDraw({ spinning: false, current: '', winner: null });
+    if (sigChannelRef.current) {
+      sigChannelRef.current.send({ type: 'broadcast', event: 'lucky-draw', payload: { spinning: false, current: '', winner: null } });
+    }
   };
   const setDelegation = (key: string, field: keyof Delegation, value: boolean) => {
     const next = {
@@ -1678,6 +1794,8 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   // straight from the hover icon on the local tile, so the eye lands
   // on it immediately instead of hunting through the panel.
   const [bgSectionFlash, setBgSectionFlash] = useState(false);
+  // Feature 49: prompt for a backdrop generated on this device.
+  const [bgPrompt, setBgPrompt] = useState('');
   // Phase 3 (A4): the user's own photo background, saved on this device
   // as a data URL (giin_background_image) so it survives a rejoin. The
   // ref mirrors the state for the camera-switch restart and the pre-join
@@ -4859,6 +4977,7 @@ ${interviewCode}`);
     // 8 seconds, long enough to be seen, then is removed by its own id.
     setActiveReactions(prev => [...prev, { id, senderKey, emoji, offset }]);
     noteReactionForConfetti();
+    noteReactionForApplause(emoji);
     setTimeout(() => {
       setActiveReactions(prev => prev.filter(r => r.id !== id));
     }, 8000);
@@ -6282,7 +6401,30 @@ ${interviewCode}`);
             admittedKeys.has(admitKey) ||
             JSON.parse(localStorage.getItem(`admitted_keys_${meetingId}`) || '[]').includes(data.senderKey);
 
-          if (!isWaitingRoomEnabled || isPreviouslyAdmitted) {
+          // Feature 67, anti-raid: count distinct new joiners in a
+          // rolling 30 second window. Five or more is a spike: for
+          // the next 60 seconds every new joiner is held in the
+          // waiting room for host approval, even when the waiting
+          // room is off. Guests re-announce every 2 seconds, so only
+          // the first sighting of each guest counts.
+          let holdForRaid = false;
+          if (antiRaidRef.current) {
+            const nowMs = Date.now();
+            const attempts = joinAttemptsRef.current;
+            attempts.forEach((ts, key) => { if (nowMs - ts > 30000) attempts.delete(key); });
+            if (!attempts.has(admitKey)) attempts.set(admitKey, nowMs);
+            if (attempts.size >= 5 && raidSpikeUntilRef.current < nowMs) {
+              raidSpikeUntilRef.current = nowMs + 60000;
+              setAntiRaidSpikeUntil(raidSpikeUntilRef.current);
+              if (nowMs - raidToastAtRef.current > 60000) {
+                raidToastAtRef.current = nowMs;
+                triggerToast('Anti-raid: a spike of new joins is being held in the waiting room for your approval.');
+              }
+            }
+            holdForRaid = raidSpikeUntilRef.current > nowMs;
+          }
+
+          if ((!isWaitingRoomEnabled || isPreviouslyAdmitted) && !holdForRaid) {
             // The guest re-announces every 2s until their waiting room
             // unmounts, so without this guard the same guest is
             // auto-admitted (server call + decision broadcast) on every
@@ -6579,6 +6721,22 @@ ${interviewCode}`);
         if (typeof data.banner === 'string') setStageBanner(data.banner);
         if ('featuredComment' in data) setFeaturedComment(data.featuredComment || null);
         if (typeof data.shareApproved === 'boolean') setStageShareApproved(data.shareApproved);
+        if (data.orientation === 'portrait' || data.orientation === 'landscape' || data.orientation === 'auto') setStageOrientation(data.orientation);
+        if (typeof data.watermark === 'boolean') setStageWatermark(data.watermark);
+      })
+      .on('broadcast', { event: 'lucky-draw' }, (payload: any) => {
+        const data = payload.payload || {};
+        setLuckyDraw({
+          spinning: !!data.spinning,
+          current: typeof data.current === 'string' ? data.current : '',
+          winner: typeof data.winner === 'string' && data.winner ? data.winner : null,
+        });
+        if (!data.spinning && data.winner) triggerToast(`Lucky draw winner: ${data.winner}`);
+      })
+      .on('broadcast', { event: 'anti-raid-update' }, (payload: any) => {
+        const enabled = !!payload.payload?.enabled;
+        setAntiRaidOn(enabled);
+        antiRaidRef.current = enabled;
       })
       .on('broadcast', { event: 'delegation-update' }, (payload: any) => {
         if (payload.payload?.delegations) setDelegations(payload.payload.delegations);
@@ -8802,6 +8960,27 @@ ${interviewCode}`);
   // Phase 3 (A4): take an uploaded file, check it, save it on this
   // device, and turn it on as the background. Type and size are checked
   // before anything is read: JPG, PNG or WebP, at most 2 MB.
+  // Feature 49: generate a backdrop on this device from the prompt
+  // words and apply it through the same photo background path. The
+  // image is drawn locally on a canvas, no external AI service.
+  const handleGenerateBackground = async () => {
+    const prompt = bgPrompt.trim();
+    if (!prompt) {
+      triggerToast('Describe the backdrop first, for example: golden sunset over the ocean.');
+      return;
+    }
+    const dataUrl = generateBackdropFromPrompt(prompt);
+    if (!dataUrl) {
+      triggerToast('The backdrop could not be generated on this device.');
+      return;
+    }
+    setBgFxImage(dataUrl);
+    bgFxImageRef.current = dataUrl;
+    try { localStorage.setItem('giin_background_image', dataUrl); } catch (e) { /* works for this meeting */ }
+    setBgFxStatus(`Backdrop generated on this device from: ${prompt}`);
+    await enableBackgroundFx('image', dataUrl);
+  };
+
   const handleCustomBackgroundFile = async (file: File) => {
     const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
     if (!allowedTypes.includes(file.type)) {
@@ -11154,7 +11333,7 @@ ${interviewCode}`);
                       backdropFilter: 'blur(8px)',
                       zIndex: 10
                     }}>
-                      <span style={{ fontWeight: 600, color: 'var(--color-accent)' }}>{p.name}{tileRoleSuffix(p.role)}</span>
+                      <span style={{ fontWeight: 600, color: 'var(--color-accent)' }}>{p.name}{p.userId ? <> <VerifiedBadge /></> : null}{tileRoleSuffix(p.role)}</span>
                     {isWebinar && isStageRole(p.role) && (<span style={{ fontSize: '0.65rem', fontWeight: 800, color: 'black', backgroundColor: '#F59E0B', padding: '2px 6px', borderRadius: '10px' }}>{t('web.stage')}</span>)}
                     {pinnedKeys.includes(peerKey) && (<span style={{ fontSize: '0.65rem', fontWeight: 800, color: 'black', backgroundColor: 'var(--color-accent)', padding: '2px 6px', borderRadius: '10px' }}>{t('room.pinned')}</span>)}
                     {signInterpreter?.active && signInterpreter.interpreterKey === peerKey && (<span style={{ fontSize: '0.65rem', fontWeight: 800, color: 'black', backgroundColor: 'var(--color-accent)', padding: '2px 6px', borderRadius: '10px' }}>{t('room.sign_interpreter')}</span>)}
@@ -12019,7 +12198,7 @@ ${interviewCode}`);
                     backdropFilter: 'blur(4px)',
                     zIndex: 10
                   }}>
-                    <span style={{ fontWeight: 600, color: 'var(--color-accent)' }}>{p.name}{tileRoleSuffix(p.role)}</span>
+                    <span style={{ fontWeight: 600, color: 'var(--color-accent)' }}>{p.name}{p.userId ? <> <VerifiedBadge /></> : null}{tileRoleSuffix(p.role)}</span>
                     {isWebinar && isStageRole(p.role) && (<span style={{ fontSize: '0.65rem', fontWeight: 800, color: 'black', backgroundColor: '#F59E0B', padding: '2px 6px', borderRadius: '10px' }}>{t('web.stage')}</span>)}
                     {pinnedKeys.includes(peerKey) && (<span style={{ fontSize: '0.65rem', fontWeight: 800, color: 'black', backgroundColor: 'var(--color-accent)', padding: '2px 6px', borderRadius: '10px' }}>{t('room.pinned')}</span>)}
                     {signInterpreter?.active && signInterpreter.interpreterKey === peerKey && (<span style={{ fontSize: '0.65rem', fontWeight: 800, color: 'black', backgroundColor: 'var(--color-accent)', padding: '2px 6px', borderRadius: '10px' }}>{t('room.sign_interpreter')}</span>)}
@@ -12128,6 +12307,9 @@ ${interviewCode}`);
                         );
                       })()
                     )}
+
+                    {/* Feature 68: name watermark over shared content */}
+                    {stageWatermark && <WatermarkOverlay text={`${currentUser?.name || 'Guest'} · ${meetingTitle}`} />}
 
                     {/* Phase C2b (1), remote control: the controller's
                         pointer and click ripple on the sharer's screen,
@@ -12947,6 +13129,75 @@ ${interviewCode}`);
               </div>
 
               <div>
+                <div style={{ fontSize: '0.72rem', fontWeight: 800, letterSpacing: '0.08em', color: 'var(--text-muted)', marginBottom: '0.45rem' }}>STAGE SHAPE</div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
+                  {([['portrait', 'Portrait 9:16'], ['landscape', 'Landscape 16:9'], ['auto', 'Automatic']] as const).map(([shape, label]) => (
+                    <button
+                      key={shape}
+                      type="button"
+                      onClick={() => setStageOrientationAndBroadcast(shape)}
+                      aria-pressed={stageOrientation === shape}
+                      style={{
+                        padding: '0.45rem 0.8rem', borderRadius: '999px', minHeight: '40px',
+                        border: stageOrientation === shape ? '1px solid var(--color-accent)' : '1px solid #334155',
+                        backgroundColor: stageOrientation === shape ? 'rgba(250,189,2,0.14)' : '#1E293B',
+                        color: stageOrientation === shape ? '#FDE68A' : '#E2E8F0',
+                        fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer',
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <p style={{ margin: '0.45rem 0 0', fontSize: '0.75rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>
+                  Portrait is the TikTok shape and the default. Landscape suits a wide stream. Automatic follows the room: a screen share or three or more people goes landscape, one or two people stays portrait. Switching is instant and everyone on stage is reframed cleanly, no stretching, no black bars.
+                </p>
+              </div>
+
+              <ApplauseMeter level={applauseLevel} />
+
+              <div>
+                <div style={{ fontSize: '0.72rem', fontWeight: 800, letterSpacing: '0.08em', color: 'var(--text-muted)', marginBottom: '0.45rem' }}>LUCKY DRAW</div>
+                <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'stretch' }}>
+                  <button
+                    type="button"
+                    onClick={runLuckyDraw}
+                    disabled={luckyDraw.spinning}
+                    style={{ flex: 1, minHeight: '46px', borderRadius: '10px', border: 'none', background: 'linear-gradient(90deg, #B8860B, #FABD02)', color: '#1A1202', fontWeight: 900, fontSize: '0.88rem', cursor: luckyDraw.spinning ? 'wait' : 'pointer', opacity: luckyDraw.spinning ? 0.65 : 1 }}
+                  >
+                    {luckyDraw.spinning ? `Spinning: ${luckyDraw.current}` : 'Spin the lucky draw'}
+                  </button>
+                  {(luckyDraw.winner || luckyDraw.spinning) && (
+                    <button type="button" onClick={clearLuckyDraw} style={{ padding: '0 0.8rem', borderRadius: '10px', border: '1px solid #334155', backgroundColor: '#1E293B', color: '#E2E8F0', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer' }}>
+                      Clear
+                    </button>
+                  )}
+                </div>
+                <p style={{ margin: '0.45rem 0 0', fontSize: '0.75rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>
+                  {luckyDraw.winner && !luckyDraw.spinning
+                    ? `Winner: ${luckyDraw.winner}. Announced to the whole room and on stage.`
+                    : `A fair random pick from the ${participants.length} participant${participants.length === 1 ? '' : 's'} in the meeting now. The winner is announced to the whole room and on stage.`}
+                </p>
+              </div>
+
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.6rem' }}>
+                  <span style={{ fontSize: '0.85rem', fontWeight: 700, color: 'white' }}>Name watermark</span>
+                  <button
+                    type="button"
+                    onClick={toggleStageWatermark}
+                    aria-pressed={stageWatermark}
+                    style={{ padding: '0.4rem 0.85rem', borderRadius: '999px', minHeight: '38px', border: stageWatermark ? '1px solid var(--color-accent)' : '1px solid #334155', backgroundColor: stageWatermark ? 'rgba(250,189,2,0.16)' : '#1E293B', color: stageWatermark ? '#FDE68A' : '#E2E8F0', fontSize: '0.8rem', fontWeight: 800, cursor: 'pointer' }}
+                  >
+                    {stageWatermark ? 'On' : 'Off'}
+                  </button>
+                </div>
+                <p style={{ margin: '0.4rem 0 0', fontSize: '0.75rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>
+                  Your name shows faintly across the broadcast stage and shared content, so a leaked capture carries its source.
+                </p>
+              </div>
+
+              <div>
                 <div style={{ fontSize: '0.72rem', fontWeight: 800, letterSpacing: '0.08em', color: 'var(--text-muted)', marginBottom: '0.45rem' }}>ON STAGE, ONE TAP</div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.45rem 0.6rem', borderRadius: '10px', backgroundColor: 'rgba(255,255,255,0.03)', border: '1px solid #1E293B' }}>
@@ -13399,7 +13650,7 @@ ${interviewCode}`);
                     Y
                   </div>
                   <div>
-                    <div style={{ fontSize: '0.9rem', fontWeight: 600, display: 'flex', alignItems: 'center', minWidth: 0 }}>{t('room.you')}<OrgBadge org={orgBadges[myKey] || (myParticipantRowId ? orgBadges[myParticipantRowId] : undefined)} /></div>
+                    <div style={{ fontSize: '0.9rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '0.3rem', minWidth: 0 }}>{t('room.you')}{currentUser ? <VerifiedBadge /> : null}<OrgBadge org={orgBadges[myKey] || (myParticipantRowId ? orgBadges[myParticipantRowId] : undefined)} /></div>
                     <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{isAdmin ? 'Host' : isCoHost ? 'Co-host' : isModerator ? 'Moderator' : 'Guest'}</div>
                   </div>
                 </div>
@@ -13420,7 +13671,7 @@ ${interviewCode}`);
                       {p.avatar}
                     </div>
                     <div style={{ minWidth: 0 }}>
-                      <div style={{ fontSize: '0.9rem', fontWeight: 600, display: 'flex', alignItems: 'center', minWidth: 0 }}><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</span><OrgBadge org={orgBadges[p.userId || p.id]} /></div>
+                      <div style={{ fontSize: '0.9rem', fontWeight: 600, display: 'flex', alignItems: 'center', minWidth: 0 }}><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</span>{p.userId ? <VerifiedBadge /> : null}<OrgBadge org={orgBadges[p.userId || p.id]} /></div>
                       <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{displayRoleLabel(p.role)}</div>
                     </div>
                   </div>
@@ -13854,6 +14105,41 @@ ${interviewCode}`);
                 </div>
                 <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
                   {t('room.new_participants_must_be_approved')}
+                </span>
+              </div>
+
+              <hr style={{ border: 'none', borderBottom: '1px solid #1E293B', margin: 0 }} />
+
+              {/* Feature 67: anti-raid toggle */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                <div className="flex-between">
+                  <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'white' }}>Anti-raid protection</span>
+                  <label className="switch" style={{ position: 'relative', display: 'inline-block', width: '34px', height: '20px' }}>
+                    <input
+                      type="checkbox"
+                      checked={antiRaidOn}
+                      onChange={toggleAntiRaid}
+                      aria-label="Anti-raid protection"
+                      style={{ opacity: 0, width: 0, height: 0 }}
+                    />
+                    <span style={{
+                      position: 'absolute', cursor: 'pointer', top: 0, left: 0, right: 0, bottom: 0,
+                      backgroundColor: antiRaidOn ? 'var(--color-accent)' : '#1E293B',
+                      transition: '0.3s', borderRadius: '20px'
+                    }}>
+                      <span style={{
+                        position: 'absolute', content: '""', height: '14px', width: '14px', left: '3px', bottom: '3px',
+                        backgroundColor: antiRaidOn ? '#07090E' : 'white',
+                        transition: '0.3s', borderRadius: '50%',
+                        transform: antiRaidOn ? 'translateX(14px)' : 'none'
+                      }} />
+                    </span>
+                  </label>
+                </div>
+                <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>
+                  {antiRaidSpikeUntil > Date.now()
+                    ? 'A join spike is being held in the waiting room right now. Approve the people you know.'
+                    : 'When on, a sudden spike of new joins (five or more inside 30 seconds) is held in the waiting room for your approval, even with the waiting room off. People already in the meeting stay in.'}
                 </span>
               </div>
 
@@ -14971,6 +15257,32 @@ ${interviewCode}`);
                     </button>
                   ))}
                 </div>
+                {/* Feature 49: generate a backdrop from words, on device */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                  <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>Generate a backdrop</span>
+                  <div style={{ display: 'flex', gap: '0.4rem' }}>
+                    <input
+                      type="text"
+                      value={bgPrompt}
+                      onChange={(e) => setBgPrompt(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void handleGenerateBackground(); } }}
+                      placeholder="Example: golden sunset over the ocean"
+                      aria-label="Describe the backdrop to generate"
+                      maxLength={140}
+                      style={{ flex: 1, minWidth: 0, padding: '0.5rem 0.65rem', borderRadius: '8px', border: '1px solid #334155', backgroundColor: '#1E293B', color: '#F1F5F9', fontSize: '0.82rem', minHeight: '42px' }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void handleGenerateBackground()}
+                      style={{ padding: '0.5rem 0.85rem', borderRadius: '8px', border: 'none', minHeight: '42px', background: 'linear-gradient(90deg, #B8860B, #FABD02)', color: '#1A1202', fontWeight: 900, fontSize: '0.82rem', cursor: 'pointer', flexShrink: 0 }}
+                    >
+                      Generate
+                    </button>
+                  </div>
+                  <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', lineHeight: 1.35 }}>
+                    Generated on this device from your words, in navy and gold. Try beach, mountains, city, forest, classroom or starry night. No external AI service is used.
+                  </span>
+                </div>
                 {/* Blur strength slider, live while blur is on. */}
                 <label style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>
                   Blur strength {bgBlurStrength}px
@@ -15251,6 +15563,13 @@ ${interviewCode}`);
                         {summaryActionItems.length > 0 && (
                           <div style={{ marginTop: '0.5rem' }}>
                             <div style={{ fontWeight: 700, color: 'white', marginBottom: '0.35rem' }}>{t('room.action_items')}</div>
+                            <div style={{ marginBottom: '0.6rem' }}>
+                              <ImpactHiveExport
+                                items={summaryActionItems.map(a => ({ title: a.text, assignee: a.owner || 'Unassigned', status: 'open' }))}
+                                meetingTitle={meetingTitle}
+                                meetingId={meetingId}
+                              />
+                            </div>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
                               {summaryActionItems.map((a, i) => (
                                 <div key={i} style={{ display: 'flex', gap: '0.5rem', alignItems: 'flex-start', justifyContent: 'space-between', fontSize: '0.75rem', color: 'white', lineHeight: 1.45 }}>
@@ -18257,6 +18576,7 @@ ${interviewCode}`);
                 track: localVideoTrackRef.current,
                 isMuted,
                 isVideoOn,
+                verified: !!currentUser,
               };
             }
             const participant = participants.find(pp => (pp.userId || pp.id) === key);
@@ -18271,6 +18591,7 @@ ${interviewCode}`);
               isMuted: ps ? ps.isMuted : participant.isMuted,
               isSpeaking: ps ? ps.isSpeaking : participant.isSpeaking,
               isVideoOn: tile.showVideo,
+              verified: !!participant.userId,
             };
           }).filter((person): person is StagePerson => person !== null)}
           shareStream={isScreenSharing && screenStream ? screenStream : stageShareApproved ? (Object.values(remoteScreenStreams)[0] || null) : null}
@@ -18282,6 +18603,9 @@ ${interviewCode}`);
           isHost={canControlStage}
           onClose={() => setStageOpen(false)}
           onPanic={toggleStagePanic}
+          orientation={stageOrientation}
+          watermarkText={stageWatermark ? `${currentUser?.name || 'GIINMeet'} · ${meetingTitle}` : ''}
+          luckyDraw={luckyDraw}
         />
       )}
 
@@ -18311,6 +18635,45 @@ ${interviewCode}`);
             );
           })}
           <style>{`@keyframes giin-confetti-fall { 0% { transform: translateY(0) rotate(0deg); opacity: 1; } 100% { transform: translateY(105vh) rotate(720deg); opacity: 0.6; } }`}</style>
+        </div>
+      )}
+
+      {/* Applause meter for the host and presenter (feature 61) */}
+      {(canControlStage || isScreenSharing) && applauseLevel > 1 && (
+        <div style={{
+          position: 'fixed', top: '64px', left: '16px', zIndex: 15000,
+          padding: '0.6rem 0.85rem', borderRadius: '14px',
+          backgroundColor: 'rgba(11,30,58,0.94)',
+          border: '1px solid rgba(250,189,2,0.45)',
+          boxShadow: '0 14px 34px rgba(0,0,0,0.45)',
+          pointerEvents: 'none',
+        }}>
+          <ApplauseMeter level={applauseLevel} compact />
+        </div>
+      )}
+
+      {/* Lucky draw announcement in the room (feature 60) */}
+      {(luckyDraw.spinning || luckyDraw.winner) && !stageOpen && (
+        <div style={{
+          position: 'fixed', inset: 0, zIndex: 15500, pointerEvents: 'none',
+          display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1.5rem',
+        }}>
+          <div style={{
+            textAlign: 'center', padding: '1.3rem 2rem', borderRadius: '20px',
+            background: 'linear-gradient(160deg, rgba(11,30,58,0.97), rgba(18,41,77,0.95))',
+            border: '2px solid rgba(250,189,2,0.75)',
+            boxShadow: '0 30px 80px rgba(0,0,0,0.6)', maxWidth: '88vw',
+          }}>
+            <div style={{ color: '#FABD02', fontWeight: 900, fontSize: '0.8rem', letterSpacing: '0.28em', marginBottom: '0.45rem' }}>
+              {luckyDraw.spinning ? 'LUCKY DRAW' : 'LUCKY DRAW WINNER'}
+            </div>
+            <div style={{ color: 'white', fontWeight: 900, fontSize: '2rem', lineHeight: 1.15, overflowWrap: 'anywhere' }}>
+              {luckyDraw.spinning ? (luckyDraw.current || 'Spinning') : luckyDraw.winner}
+            </div>
+            {!luckyDraw.spinning && luckyDraw.winner && (
+              <div style={{ color: '#FDE68A', fontWeight: 700, marginTop: '0.5rem' }}>Congratulations, {luckyDraw.winner}</div>
+            )}
+          </div>
         </div>
       )}
 

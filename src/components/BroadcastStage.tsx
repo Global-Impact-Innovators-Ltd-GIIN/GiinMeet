@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { MicOff, X, OctagonPause } from 'lucide-react';
+import { VerifiedBadge, WatermarkOverlay } from './Batch6Tools';
 
 // Broadcast stage view for TikTok Live (Suku, 2026-12-11). Portrait
 // first and automatic: the stage is a 9:16 frame, every person on
@@ -17,6 +18,13 @@ import { MicOff, X, OctagonPause } from 'lucide-react';
 
 export type StageScene = 'intro' | 'speaker' | 'slides' | 'break' | 'closing';
 
+// Host choice of output shape (Suku, 2026-12-11): portrait 9:16 for
+// TikTok, landscape 16:9, or automatic. Automatic follows the room:
+// a screen share or three or more people goes landscape, one or two
+// people stays portrait. Tiles always fill with a centre crop, no
+// stretching and no black bars in either shape.
+export type StageOrientation = 'portrait' | 'landscape' | 'auto';
+
 export interface StagePerson {
   key: string;
   name: string;
@@ -26,6 +34,7 @@ export interface StagePerson {
   isMuted?: boolean;
   isSpeaking?: boolean;
   isVideoOn?: boolean;
+  verified?: boolean;
 }
 
 export interface BroadcastStageProps {
@@ -40,6 +49,9 @@ export interface BroadcastStageProps {
   isHost: boolean;
   onClose: () => void;
   onPanic: () => void;
+  orientation?: StageOrientation;
+  watermarkText?: string;
+  luckyDraw?: { spinning: boolean; current: string; winner: string | null } | null;
 }
 
 const StageVideo: React.FC<{ person: StagePerson }> = ({ person }) => {
@@ -114,7 +126,7 @@ const StageVideo: React.FC<{ person: StagePerson }> = ({ person }) => {
         {person.isMuted && <MicOff size={14} color="#F87171" style={{ flexShrink: 0 }} />}
         <span style={{ minWidth: 0 }}>
           <span style={{ display: 'block', color: 'white', fontWeight: 800, fontSize: '0.95rem', lineHeight: 1.15, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-            {person.name}
+            {person.name}{person.verified ? <> <VerifiedBadge size={15} /></> : null}
           </span>
           {person.title && (
             <span style={{ display: 'block', color: '#FDE68A', fontWeight: 600, fontSize: '0.72rem', lineHeight: 1.2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -127,8 +139,14 @@ const StageVideo: React.FC<{ person: StagePerson }> = ({ person }) => {
   );
 };
 
-const gridFor = (count: number): React.CSSProperties => {
+const gridFor = (count: number, landscape: boolean): React.CSSProperties => {
   if (count <= 1) return { gridTemplateColumns: '1fr', gridTemplateRows: '1fr' };
+  if (landscape) {
+    if (count === 2) return { gridTemplateColumns: '1fr 1fr', gridTemplateRows: '1fr' };
+    if (count <= 4) return { gridTemplateColumns: '1fr 1fr', gridTemplateRows: '1fr 1fr' };
+    if (count <= 6) return { gridTemplateColumns: '1fr 1fr 1fr', gridTemplateRows: '1fr 1fr' };
+    return { gridTemplateColumns: '1fr 1fr 1fr', gridTemplateRows: '1fr 1fr 1fr' };
+  }
   if (count === 2) return { gridTemplateColumns: '1fr', gridTemplateRows: '1fr 1fr' };
   if (count <= 4) return { gridTemplateColumns: '1fr 1fr', gridTemplateRows: '1fr 1fr' };
   if (count <= 6) return { gridTemplateColumns: '1fr 1fr', gridTemplateRows: '1fr 1fr 1fr' };
@@ -147,6 +165,9 @@ export const BroadcastStage: React.FC<BroadcastStageProps> = ({
   isHost,
   onClose,
   onPanic,
+  orientation = 'portrait',
+  watermarkText = '',
+  luckyDraw = null,
 }) => {
   const [controlsVisible, setControlsVisible] = useState(true);
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -171,6 +192,8 @@ export const BroadcastStage: React.FC<BroadcastStageProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const landscape = orientation === 'landscape'
+    || (orientation === 'auto' && ((scene === 'slides' && !!shareStream) || people.length >= 3));
   const standby = panic || scene === 'break';
   const standbyTitle = panic ? 'We will be right back' : 'Short break';
   const standbyText = panic
@@ -194,12 +217,14 @@ export const BroadcastStage: React.FC<BroadcastStageProps> = ({
         @keyframes giin-stage-fade { from { opacity: 0; } to { opacity: 1; } }
       `}</style>
 
-      {/* The 9:16 portrait stage frame, exact TikTok shape. */}
+      {/* The stage frame in the host chosen shape: portrait 9:16, landscape 16:9, or automatic. */}
       <div style={{
         position: 'relative',
-        height: 'min(100dvh, calc(100vw * 16 / 9))',
-        aspectRatio: '9 / 16',
+        height: landscape ? 'min(100dvh, calc(100vw * 9 / 16))' : 'min(100dvh, calc(100vw * 16 / 9))',
+        width: landscape ? 'min(100vw, calc(100dvh * 16 / 9))' : 'min(100vw, calc(100dvh * 9 / 16))',
+        aspectRatio: landscape ? '16 / 9' : '9 / 16',
         maxWidth: '100vw',
+        transition: 'width 0.35s ease, height 0.35s ease',
         background: 'linear-gradient(175deg, #0B1E3A 0%, #081831 45%, #050F20 100%)',
         boxShadow: '0 0 0 1px rgba(250,189,2,0.35), 0 30px 90px rgba(0,0,0,0.65)',
         display: 'flex', flexDirection: 'column',
@@ -254,7 +279,7 @@ export const BroadcastStage: React.FC<BroadcastStageProps> = ({
               </div>
             </div>
           ) : scene === 'slides' && shareStream ? (
-            <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: landscape ? 'row' : 'column', gap: '12px' }}>
               <div style={{
                 flex: '1 1 auto', minHeight: 0, position: 'relative',
                 borderRadius: '18px', overflow: 'hidden',
@@ -280,7 +305,9 @@ export const BroadcastStage: React.FC<BroadcastStageProps> = ({
                 )}
               </div>
               {people.length > 0 && (
-                <div style={{ flexShrink: 0, height: '24%', display: 'grid', gap: '12px', gridTemplateColumns: `repeat(${Math.min(people.length, 3)}, 1fr)` }}>
+                <div style={landscape
+                  ? { flexShrink: 0, width: '24%', display: 'grid', gap: '12px', gridTemplateRows: `repeat(${Math.min(people.length, 3)}, 1fr)` }
+                  : { flexShrink: 0, height: '24%', display: 'grid', gap: '12px', gridTemplateColumns: `repeat(${Math.min(people.length, 3)}, 1fr)` }}>
                   {people.slice(0, 3).map(person => (
                     <StageVideo key={person.key} person={person} />
                   ))}
@@ -295,7 +322,7 @@ export const BroadcastStage: React.FC<BroadcastStageProps> = ({
               </div>
             </div>
           ) : (
-            <div style={{ flex: 1, minHeight: 0, display: 'grid', gap: '12px', ...gridFor(people.length) }}>
+            <div style={{ flex: 1, minHeight: 0, display: 'grid', gap: '12px', ...gridFor(people.length, landscape) }}>
               {people.map(person => (
                 <div key={person.key} style={{ minHeight: 0, minWidth: 0 }}>
                   <StageVideo person={person} />
@@ -337,6 +364,39 @@ export const BroadcastStage: React.FC<BroadcastStageProps> = ({
           <span style={{ color: '#94A3B8', fontSize: '0.75rem', fontWeight: 700, letterSpacing: '0.08em' }}>POWERED BY GIINMEET</span>
           <span style={{ color: '#FABD02', fontSize: '0.75rem', fontWeight: 800, letterSpacing: '0.08em' }}>GLOBAL IMPACT INNOVATORS</span>
         </div>
+
+        {/* Faint name watermark, host toggle (feature 68) */}
+        {watermarkText && <WatermarkOverlay text={watermarkText} />}
+
+        {/* Lucky draw announcement (feature 60), big on stage */}
+        {luckyDraw && (luckyDraw.spinning || luckyDraw.winner) && !standby && (
+          <div style={{
+            position: 'absolute', inset: 0, zIndex: 45, pointerEvents: 'none',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1.5rem',
+            background: 'radial-gradient(600px 420px at 50% 50%, rgba(5,11,22,0.72), rgba(5,11,22,0.25) 70%, transparent)',
+            animation: 'giin-stage-fade 0.3s ease both',
+          }}>
+            <div style={{
+              textAlign: 'center', padding: '1.4rem 2rem', borderRadius: '22px',
+              background: 'linear-gradient(160deg, rgba(11,30,58,0.96), rgba(18,41,77,0.94))',
+              border: '2px solid rgba(250,189,2,0.75)',
+              boxShadow: '0 30px 80px rgba(0,0,0,0.6)',
+              maxWidth: '88%',
+            }}>
+              <div style={{ color: '#FABD02', fontWeight: 900, fontSize: '0.85rem', letterSpacing: '0.28em', marginBottom: '0.5rem' }}>
+                {luckyDraw.spinning ? 'LUCKY DRAW' : 'LUCKY DRAW WINNER'}
+              </div>
+              <div style={{ color: 'white', fontWeight: 900, fontSize: landscape ? '2.6rem' : '2.1rem', lineHeight: 1.15, overflowWrap: 'anywhere' }}>
+                {luckyDraw.spinning ? (luckyDraw.current || 'Spinning') : luckyDraw.winner}
+              </div>
+              {!luckyDraw.spinning && luckyDraw.winner && (
+                <div style={{ color: '#FDE68A', fontWeight: 700, fontSize: '1rem', marginTop: '0.55rem' }}>
+                  Congratulations, {luckyDraw.winner}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Host controls, auto-hiding so captures stay clean */}
         {isHost && (

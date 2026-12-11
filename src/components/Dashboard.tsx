@@ -1483,7 +1483,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                               </div>
                             )}
                             {/* Phase C1 (35), tracked action items: open until marked done. */}
-                            <ActionItemsPanel meetingId={meeting.id} fallbackItems={summary.actionItems} />
+                            <ActionItemsPanel meetingId={meeting.id} fallbackItems={summary.actionItems} meetingTitle={meeting.title} />
                           </div>
                         ) : (
                           <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0 }}>

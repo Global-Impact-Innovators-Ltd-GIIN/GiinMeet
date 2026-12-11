@@ -11,13 +11,16 @@
 import React, { useEffect, useState } from 'react';
 import { giinApi } from '../supabaseClient';
 import { t } from '../i18n';
+import { ImpactHiveExport } from './Batch6Tools';
 
 export default function ActionItemsPanel({
   meetingId,
   fallbackItems,
+  meetingTitle,
 }: {
   meetingId: string;
   fallbackItems?: { text: string; owner?: string }[];
+  meetingTitle?: string;
 }) {
   const [loading, setLoading] = useState(true);
   const [items, setItems] = useState<any[] | null>(null);
@@ -138,6 +141,14 @@ export default function ActionItemsPanel({
         </button>
       </div>
       {notice && <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', margin: 0 }}>{notice}</p>}
+      {/* Feature 57: follow-up tasks for ImpactHive import */}
+      <ImpactHiveExport
+        items={(items && items.length > 0
+          ? items.map((i: any) => ({ title: i.text, assignee: i.owner || 'Unassigned', status: i.status === 'done' ? 'done' : 'open' }))
+          : (fallbackItems || []).map(a => ({ title: a.text, assignee: a.owner || 'Unassigned', status: 'open' })))}
+        meetingTitle={meetingTitle || 'GiinMeet meeting'}
+        meetingId={meetingId}
+      />
     </div>
   );
 }
