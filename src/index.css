@@ -2568,3 +2568,73 @@ button:disabled {
     align-self: center;
   }
 }
+
+/* Mobile app standard (Suku, 2026-12-11): phone web feels like a
+   mobile app. Slidable control bar, big tap targets, clean sheets,
+   no horizontal page scroll, nothing clipped, safe areas honoured.
+   These rules sit last so they win over older squeeze rules. */
+@media (max-width: 768px) {
+  html, body { overflow-x: hidden; }
+  .meeting-toolbar {
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    -webkit-overflow-scrolling: touch;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+    justify-content: flex-start !important;
+    gap: 0.5rem !important;
+    padding: 0.55rem max(0.75rem, env(safe-area-inset-right)) calc(0.55rem + env(safe-area-inset-bottom)) max(0.75rem, env(safe-area-inset-left)) !important;
+  }
+  .meeting-toolbar::-webkit-scrollbar { display: none; }
+  .meeting-toolbar-center, .meeting-toolbar-right {
+    flex: 0 0 auto !important;
+    flex-wrap: nowrap !important;
+    gap: 0.45rem !important;
+  }
+  .meeting-toolbar-center > button.toolbar-control-btn,
+  .meeting-toolbar-center > div > button.toolbar-control-btn {
+    width: 48px !important;
+    height: 48px !important;
+    min-width: 48px !important;
+    scroll-snap-align: start;
+  }
+  .meeting-toolbar-right button {
+    height: 48px !important;
+    min-height: 48px !important;
+    flex-shrink: 0 !important;
+  }
+  /* Panels: clean full-height sheets from the right, app-like. */
+  .meeting-side-panel {
+    position: fixed !important;
+    top: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    width: min(94vw, 380px) !important;
+    max-width: 100vw !important;
+    padding-bottom: env(safe-area-inset-bottom);
+    border-radius: 20px 0 0 20px;
+    box-shadow: -16px 0 44px rgba(0, 0, 0, 0.55) !important;
+    z-index: 80 !important;
+  }
+  /* Chat composer: comfortable, typing field owns the width. */
+  .meeting-chat-form {
+    gap: 0.45rem !important;
+    padding: 0.6rem max(0.6rem, env(safe-area-inset-right)) calc(0.6rem + env(safe-area-inset-bottom)) max(0.6rem, env(safe-area-inset-left)) !important;
+  }
+  .meeting-chat-form > select { width: 64px !important; max-width: 64px !important; height: 44px !important; }
+  .meeting-chat-form > button { width: 44px !important; height: 44px !important; }
+  .meeting-chat-form > input { height: 44px !important; font-size: 16px !important; }
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  /* Phone landscape (740x360): slim chrome, stage owns the height,
+     control bar still slidable, sheets full height. */
+  .meeting-toolbar { padding-top: 0.35rem !important; padding-bottom: calc(0.35rem + env(safe-area-inset-bottom)) !important; }
+  .meeting-toolbar-center > button.toolbar-control-btn,
+  .meeting-toolbar-center > div > button.toolbar-control-btn {
+    width: 44px !important; height: 44px !important; min-width: 44px !important;
+  }
+  .meeting-toolbar-right button { height: 44px !important; min-height: 44px !important; }
+  .meeting-side-panel { width: min(52vw, 380px) !important; }
+  .meeting-topbar { padding-top: 0.3rem !important; padding-bottom: 0.3rem !important; }
+}

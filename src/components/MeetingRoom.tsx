@@ -2255,6 +2255,7 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   const [chatSearchQuery, setChatSearchQuery] = useState('');
   const [chatInput, setChatInput] = useState('');
   const [showChatEmoji, setShowChatEmoji] = useState(false);
+  const [showChatPlus, setShowChatPlus] = useState(false);
   const [replyTo, setReplyTo] = useState<{ sender: string; text: string } | null>(null);
   const [participants, setParticipants] = useState<Participant[]>([]);
 
@@ -12815,7 +12816,7 @@ ${interviewCode}`);
                 so the host never has to leave the chat to manage it. */}
             {canModerate && (
               <div style={{ padding: '0.75rem 1rem', borderBottom: '1px solid #1E293B', display: 'flex', flexDirection: 'column', gap: '0.5rem', flexShrink: 0 }}>
-                <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)' }}>{t('room.host_chat_controls')}</span>
+                <span style={{ fontSize: '0.75rem', fontWeight: 800, color: '#F1F5F9' }}>{t('room.host_chat_controls')}</span>
                 <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.8rem', color: 'white', cursor: 'pointer' }}>
                   <input type="checkbox" checked={isChatLocked} onChange={(e) => handleToggleChatLock(e.target.checked)} aria-label={t('room.chat_off_for_participants')} />
                   {t('room.chat_off_for_participants')}
@@ -12977,7 +12978,7 @@ ${interviewCode}`);
               {/* Phase C2b (9), voice notes: private playback on your own device only. */}
               {voiceNotes.length > 0 && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', borderTop: '1px solid #1E293B', paddingTop: '0.75rem' }}>
-                  <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)' }}>{t('room.voice_notes_tap_to_play')}</span>
+                  <span style={{ fontSize: '0.7rem', fontWeight: 800, color: '#F1F5F9' }}>{t('room.voice_notes_tap_to_play')}</span>
                   {voiceNotes.map((n) => (
                     <div key={n.id} style={{ alignSelf: n.self ? 'flex-end' : 'flex-start', maxWidth: '85%', display: 'flex', flexDirection: 'column', alignItems: n.self ? 'flex-end' : 'flex-start' }}>
                       <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginBottom: '0.15rem' }}>
@@ -12994,7 +12995,7 @@ ${interviewCode}`);
             {/* Files tab of the chat center (B10): every file shared in the meeting chat, in one list. */}
             {chatCenterTab === 'files' && (
               <div className="scroll-refined" style={{ flex: 1, minHeight: 0, padding: '1rem', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)' }}>{t('room.shared_files')} ({fileMessages.length})</span>
+                <span style={{ fontSize: '0.75rem', fontWeight: 800, color: '#F1F5F9' }}>{t('room.shared_files')} ({fileMessages.length})</span>
                 {fileMessages.length === 0 ? (
                   <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>{t('room.no_files_shared_yet')}</span>
                 ) : fileMessages.map((m, idx) => (
@@ -13029,7 +13030,7 @@ ${interviewCode}`);
                 disabled={(!canSendChat || (isChatLocked && !canModerate))}
                 aria-label={t('room.send_to_everyone_or_whisper')}
                 title={t('room.send_to_everyone_or_whisper_2')}
-                style={{ height: '34px', fontSize: '0.75rem', backgroundColor: '#1E293B', color: 'white', border: '1px solid #1E293B', borderRadius: '4px', cursor: 'pointer', maxWidth: '104px', flexShrink: 0 }}
+                style={{ height: '40px', fontSize: '0.72rem', fontWeight: 700, backgroundColor: '#1E293B', color: '#F1F5F9', border: '1px solid #334155', borderRadius: '10px', cursor: 'pointer', width: '68px', maxWidth: '68px', flexShrink: 0, padding: '0 0.2rem' }}
               >
                 <option value="everyone" style={{ color: 'black' }}>{t('room.everyone')}</option>
                 {participants.filter(p => (p.userId || p.id) !== myKey).map(p => (
@@ -13039,54 +13040,56 @@ ${interviewCode}`);
               <span style={{ position: 'relative', flexShrink: 0 }}>
                 <button
                   type="button"
-                  aria-label="Emoji picker"
-                  aria-expanded={showChatEmoji}
-                  onClick={() => setShowChatEmoji(open => !open)}
-                  style={{ background: '#1E293B', border: 'none', borderRadius: '4px', width: '34px', height: '34px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white', cursor: 'pointer', fontSize: '1rem' }}
+                  aria-label="More chat options"
+                  aria-expanded={showChatPlus}
+                  onClick={() => { setShowChatPlus(open => !open); setShowChatEmoji(false); }}
+                  style={{ background: showChatPlus ? 'rgba(250,189,2,0.18)' : '#1E293B', border: '1px solid #334155', borderRadius: '50%', width: '40px', height: '40px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#FDE68A', cursor: 'pointer', transform: showChatPlus ? 'rotate(45deg)' : 'none', transition: 'transform 0.18s ease' }}
                 >
-                  😊
+                  <Plus size={20} />
                 </button>
-                {showChatEmoji && (
+                {showChatPlus && (
                   <span style={{
-                    position: 'absolute', bottom: '42px', left: 0, zIndex: 15000,
-                    display: 'grid', gridTemplateColumns: 'repeat(6, 40px)', gap: '2px',
-                    padding: '8px', borderRadius: '14px',
-                    backgroundColor: '#0F172A', border: '1px solid #1E293B',
-                    boxShadow: '0 10px 25px rgba(0,0,0,0.5)',
+                    position: 'absolute', bottom: '48px', left: 0, zIndex: 15000,
+                    display: 'flex', flexDirection: 'column', width: 'min(240px, calc(100vw - 32px))',
+                    padding: '6px', borderRadius: '16px',
+                    backgroundColor: '#0F172A', border: '1px solid #334155',
+                    boxShadow: '0 16px 40px rgba(0,0,0,0.55)',
                   }}>
-                    {['😀','😂','😍','🙏','👏','👍','❤️','🔥','🎉','😮','😢','🤔','👀','💯','🙌','😴','🤝','✨','📌','✅','❌','⏰','📚','🎤'].map(emoji => (
-                      <button
-                        key={emoji}
-                        type="button"
-                        aria-label={`Insert ${emoji}`}
-                        onClick={() => setChatInput(prev => prev + emoji)}
-                        style={{ background: 'none', border: 'none', fontSize: '1.25rem', cursor: 'pointer', width: '40px', height: '40px', display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: '8px' }}
-                      >
-                        {emoji}
-                      </button>
-                    ))}
+                    <button
+                      type="button"
+                      aria-label="Emoji picker"
+                      aria-expanded={showChatEmoji}
+                      onClick={() => setShowChatEmoji(open => !open)}
+                      style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', width: '100%', minHeight: '48px', padding: '0.65rem 0.8rem', borderRadius: '10px', background: 'transparent', border: 'none', color: '#F1F5F9', fontSize: '0.92rem', fontWeight: 700, cursor: 'pointer', textAlign: 'left' }}
+                    >
+                      <Smile size={19} aria-hidden="true" /> Emoji
+                    </button>
+                    {showChatEmoji && (
+                      <span style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: '2px', padding: '4px 2px 8px' }}>
+                        {['😀','😂','😍','🙏','👏','👍','❤️','🔥','🎉','😮','😢','🤔','👀','💯','🙌','😴','🤝','✨','📌','✅','❌','⏰','📚','🎤'].map(emoji => (
+                          <button
+                            key={emoji}
+                            type="button"
+                            aria-label={`Insert ${emoji}`}
+                            onClick={() => setChatInput(prev => prev + emoji)}
+                            style={{ background: 'none', border: 'none', fontSize: '1.25rem', cursor: 'pointer', minHeight: '40px', display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: '8px' }}
+                          >
+                            {emoji}
+                          </button>
+                        ))}
+                      </span>
+                    )}
+                    <label
+                      title={t('room.share_a_file_up_to')}
+                      style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', width: '100%', minHeight: '48px', padding: '0.65rem 0.8rem', borderRadius: '10px', color: '#F1F5F9', fontSize: '0.92rem', fontWeight: 700, cursor: 'pointer', boxSizing: 'border-box' }}
+                    >
+                      <Paperclip size={19} aria-hidden="true" /> Share a file
+                      <input type="file" onChange={(e) => { handleAttachFile(e); setShowChatPlus(false); }} style={{ display: 'none' }} />
+                    </label>
+                    <VoiceNoteButton meetingId={meetingId} disabled={(!canSendChat || (isChatLocked && !canModerate))} onSent={(note) => { setVoiceNotes(prev => [...prev, note]); setShowChatPlus(false); }} />
                   </span>
                 )}
               </span>
-              <label
-                title={t('room.share_a_file_up_to')}
-                style={{
-                  background: '#1E293B',
-                  border: 'none',
-                  borderRadius: '4px',
-                  width: '34px',
-                  height: '34px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: 'white',
-                  cursor: 'pointer',
-                  flexShrink: 0
-                }}
-              >
-                <Paperclip size={16} />
-                <input type="file" onChange={handleAttachFile} style={{ display: 'none' }} />
-              </label>
               <input 
                 type="text" 
                 placeholder={slowModeWait > 0 && isChatSlowMode && !canModerate ? t('room.slow_mode_wait', { v1: slowModeWait }) : isChatLocked && !canModerate ? "Chat is disabled by the host." : !canSendChat ? "Sign in to send messages, guests can read chat" : whisperRecipient !== 'everyone' ? t('room.whisper_privately_to', { v1: (participants.find(p => (p.userId || p.id) === whisperRecipient)?.name) || 'that person' }) : "Send message to everyone..."} 
@@ -13096,10 +13099,11 @@ ${interviewCode}`);
                 style={{
                   flex: '1 1 0',
                   minWidth: 0,
-                  padding: '0.5rem 0.75rem',
-                  borderRadius: '4px',
+                  padding: '0.65rem 0.85rem',
+                  height: '40px', boxSizing: 'border-box',
+                  borderRadius: '999px',
                   backgroundColor: (!canSendChat || (isChatLocked && !canModerate)) ? '#1E293B' : '#090D16',
-                  border: '1px solid #1E293B',
+                  border: '1px solid #334155',
                   color: 'white',
                   fontSize: '0.85rem',
                   cursor: (!canSendChat || (isChatLocked && !canModerate)) ? 'not-allowed' : 'text'
@@ -13125,8 +13129,6 @@ ${interviewCode}`);
               >
                 <SendHorizontal size={16} />
               </button>
-              {/* Phase C2b (9), hold to record a voice note. */}
-              <VoiceNoteButton meetingId={meetingId} disabled={(!canSendChat || (isChatLocked && !canModerate))} onSent={(note) => setVoiceNotes(prev => [...prev, note])} />
             </form>
             )}
           </div>
@@ -13252,7 +13254,7 @@ ${interviewCode}`);
               </p>
 
               <div>
-                <div style={{ fontSize: '0.72rem', fontWeight: 800, letterSpacing: '0.08em', color: 'var(--text-muted)', marginBottom: '0.45rem' }}>SCENE</div>
+                <div style={{ fontSize: '0.72rem', fontWeight: 900, letterSpacing: '0.08em', color: '#FDE68A', marginBottom: '0.45rem' }}>SCENE</div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
                   {([['intro', 'Intro'], ['speaker', 'Speaker'], ['slides', 'Slides'], ['break', 'Break'], ['closing', 'Closing']] as const).map(([scene, label]) => (
                     <button
@@ -13275,7 +13277,7 @@ ${interviewCode}`);
               </div>
 
               <div>
-                <div style={{ fontSize: '0.72rem', fontWeight: 800, letterSpacing: '0.08em', color: 'var(--text-muted)', marginBottom: '0.45rem' }}>STAGE SHAPE</div>
+                <div style={{ fontSize: '0.72rem', fontWeight: 900, letterSpacing: '0.08em', color: '#FDE68A', marginBottom: '0.45rem' }}>STAGE SHAPE</div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
                   {([['portrait', 'Portrait 9:16'], ['landscape', 'Landscape 16:9'], ['auto', 'Automatic']] as const).map(([shape, label]) => (
                     <button
@@ -13303,7 +13305,7 @@ ${interviewCode}`);
               <ApplauseMeter level={applauseLevel} />
 
               <div>
-                <div style={{ fontSize: '0.72rem', fontWeight: 800, letterSpacing: '0.08em', color: 'var(--text-muted)', marginBottom: '0.45rem' }}>LUCKY DRAW</div>
+                <div style={{ fontSize: '0.72rem', fontWeight: 900, letterSpacing: '0.08em', color: '#FDE68A', marginBottom: '0.45rem' }}>LUCKY DRAW</div>
                 <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'stretch' }}>
                   <button
                     type="button"
@@ -13344,7 +13346,7 @@ ${interviewCode}`);
               </div>
 
               <div>
-                <div style={{ fontSize: '0.72rem', fontWeight: 800, letterSpacing: '0.08em', color: 'var(--text-muted)', marginBottom: '0.45rem' }}>ON STAGE, ONE TAP</div>
+                <div style={{ fontSize: '0.72rem', fontWeight: 900, letterSpacing: '0.08em', color: '#FDE68A', marginBottom: '0.45rem' }}>ON STAGE, ONE TAP</div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.45rem 0.6rem', borderRadius: '10px', backgroundColor: 'rgba(255,255,255,0.03)', border: '1px solid #1E293B' }}>
                     <span style={{ flex: 1, minWidth: 0, color: 'white', fontSize: '0.85rem', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>You{isAdmin ? ' (Host)' : ''}</span>
@@ -13423,7 +13425,7 @@ ${interviewCode}`);
               </div>
 
               <div>
-                <div style={{ fontSize: '0.72rem', fontWeight: 800, letterSpacing: '0.08em', color: 'var(--text-muted)', marginBottom: '0.45rem' }}>SCREEN SHARE ON STREAM</div>
+                <div style={{ fontSize: '0.72rem', fontWeight: 900, letterSpacing: '0.08em', color: '#FDE68A', marginBottom: '0.45rem' }}>SCREEN SHARE ON STREAM</div>
                 {isScreenSharing ? (
                   <span style={{ fontSize: '0.82rem', color: '#86EFAC' }}>You are sharing. Your screen can show in the Slides scene.</span>
                 ) : Object.keys(remoteScreenStreams).length > 0 ? (
@@ -13444,7 +13446,7 @@ ${interviewCode}`);
               </div>
 
               <div>
-                <div style={{ fontSize: '0.72rem', fontWeight: 800, letterSpacing: '0.08em', color: 'var(--text-muted)', marginBottom: '0.45rem' }}>ANNOUNCEMENT BANNER</div>
+                <div style={{ fontSize: '0.72rem', fontWeight: 900, letterSpacing: '0.08em', color: '#FDE68A', marginBottom: '0.45rem' }}>ANNOUNCEMENT BANNER</div>
                 <div style={{ display: 'flex', gap: '0.4rem' }}>
                   <input
                     type="text"
@@ -13462,7 +13464,7 @@ ${interviewCode}`);
               </div>
 
               <div>
-                <div style={{ fontSize: '0.72rem', fontWeight: 800, letterSpacing: '0.08em', color: 'var(--text-muted)', marginBottom: '0.45rem' }}>SHOW A CHAT COMMENT BIG</div>
+                <div style={{ fontSize: '0.72rem', fontWeight: 900, letterSpacing: '0.08em', color: '#FDE68A', marginBottom: '0.45rem' }}>SHOW A CHAT COMMENT BIG</div>
                 {featuredComment && (
                   <button type="button" onClick={() => { setFeaturedComment(null); broadcastStageState({ featuredComment: null }); }} style={{ marginBottom: '0.45rem', padding: '0.4rem 0.7rem', borderRadius: '999px', border: '1px solid #334155', minHeight: '38px', backgroundColor: '#1E293B', color: '#E2E8F0', fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer' }}>
                     Hide featured comment
@@ -13485,7 +13487,7 @@ ${interviewCode}`);
 
               {isAdmin && participants.length > 0 && (
                 <div>
-                  <div style={{ fontSize: '0.72rem', fontWeight: 800, letterSpacing: '0.08em', color: 'var(--text-muted)', marginBottom: '0.45rem' }}>DELEGATE CONTROL TO GUESTS</div>
+                  <div style={{ fontSize: '0.72rem', fontWeight: 900, letterSpacing: '0.08em', color: '#FDE68A', marginBottom: '0.45rem' }}>DELEGATE CONTROL TO GUESTS</div>
                   <p style={{ margin: '0 0 0.5rem', fontSize: '0.75rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>
                     Give a guest specific jobs. Each permission is separate and you can take it back instantly. You always keep full control, panic, mute and remove always work.
                   </p>
@@ -13523,7 +13525,7 @@ ${interviewCode}`);
               )}
 
               <div>
-                <div style={{ fontSize: '0.72rem', fontWeight: 800, letterSpacing: '0.08em', color: 'var(--text-muted)', marginBottom: '0.45rem' }}>GO-LIVE CHECKLIST</div>
+                <div style={{ fontSize: '0.72rem', fontWeight: 900, letterSpacing: '0.08em', color: '#FDE68A', marginBottom: '0.45rem' }}>GO-LIVE CHECKLIST</div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', fontSize: '0.82rem', color: '#E2E8F0' }}>
                   <span>{isVideoOn ? '✅' : '⬜'} Camera on and framed portrait</span>
                   <span>{!isMuted ? '✅' : '⬜'} Microphone live</span>
@@ -14770,7 +14772,7 @@ ${interviewCode}`);
 
                 {/* Active Polls List */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                  <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)' }}>{t('room.active_polls')}</span>
+                  <span style={{ fontSize: '0.75rem', fontWeight: 800, color: '#F1F5F9' }}>{t('room.active_polls')}</span>
                   {polls.length === 0 && serverPolls.length === 0 ? (
                     <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', textAlign: 'center', display: 'block', padding: '1rem 0' }}>{t('room.no_active_polls_yet')}</span>
                   ) : (
@@ -14804,7 +14806,7 @@ ${interviewCode}`);
                               <span style={{ fontSize: '0.65rem', fontWeight: 700, color: '#F59E0B', border: '1px solid #F59E0B', borderRadius: '4px', padding: '0.1rem 0.35rem', whiteSpace: 'nowrap' }}>{t('room.quiz_time_up')}</span>
                             )}
                             {p.isClosed && (
-                              <span style={{ fontSize: '0.65rem', fontWeight: 700, color: 'var(--text-muted)', border: '1px solid var(--border-color)', borderRadius: '4px', padding: '0.1rem 0.35rem', whiteSpace: 'nowrap' }}>CLOSED</span>
+                              <span style={{ fontSize: '0.65rem', fontWeight: 800, color: '#F1F5F9', border: '1px solid var(--border-color)', borderRadius: '4px', padding: '0.1rem 0.35rem', whiteSpace: 'nowrap' }}>CLOSED</span>
                             )}
                           </div>
 
@@ -14821,7 +14823,7 @@ ${interviewCode}`);
                           )}
                           {p.isQuiz && !quizClosed && (
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                              <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)' }}>
+                              <span style={{ fontSize: '0.75rem', fontWeight: 800, color: '#F1F5F9' }}>
                                 {t('room.quiz_answered_so_far', { v1: quizAnswered.length, v2: quizRoomSize })}
                               </span>
                               {quizAnswered.length > 0 ? (
@@ -14871,7 +14873,7 @@ ${interviewCode}`);
                           </div>
                           {p.isQuiz && quizClosed && (
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', borderTop: '1px solid var(--border-color)', paddingTop: '0.6rem' }}>
-                              <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)' }}>{t('room.quiz_scoreboard')}</span>
+                              <span style={{ fontSize: '0.7rem', fontWeight: 800, color: '#F1F5F9' }}>{t('room.quiz_scoreboard')}</span>
                               {quizAnswerRows(p).length === 0 ? (
                                 <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{t('room.no_one_got_it_right')}</span>
                               ) : (
@@ -14884,7 +14886,7 @@ ${interviewCode}`);
                               )}
                               {quizRunningTotals(polls.filter((q: any) => q.isQuiz && (q.isClosed || quizIsTimedOut(q, quizNowMs)))).length > 0 && (
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', borderTop: '1px solid var(--border-color)', paddingTop: '0.5rem', marginTop: '0.25rem' }}>
-                                  <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)' }}>{t('room.quiz_total_points')}</span>
+                                  <span style={{ fontSize: '0.7rem', fontWeight: 800, color: '#F1F5F9' }}>{t('room.quiz_total_points')}</span>
                                   {quizRunningTotals(polls.filter((q: any) => q.isQuiz && (q.isClosed || quizIsTimedOut(q, quizNowMs)))).map((row, i) => (
                                     <div key={row.voterId} className="flex-between" style={{ fontSize: '0.8rem' }}>
                                       <span style={{ color: 'white' }}>{i + 1}. {row.name} <span style={{ color: 'var(--text-muted)' }}>({row.answered} answered)</span></span>
@@ -14918,7 +14920,7 @@ ${interviewCode}`);
                     report. */}
                 {quizScreenshotAttempts.length > 0 && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', padding: '1rem', borderRadius: '8px', border: '1px solid var(--border-color)', backgroundColor: 'rgba(255,255,255,0.02)' }}>
-                    <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)' }}>{t('screenshot.results_title')}</span>
+                    <span style={{ fontSize: '0.75rem', fontWeight: 800, color: '#F1F5F9' }}>{t('screenshot.results_title')}</span>
                     <span style={{ fontSize: '0.85rem', fontWeight: 700, color: 'white' }}>{t('screenshot.attempts')}: {quizScreenshotAttempts.length}</span>
                     {quizScreenshotAttempts.map((a, i) => {
                       const q = polls.find((pp: any) => pp.id === a.pollId);
@@ -14935,7 +14937,7 @@ ${interviewCode}`);
                     totals only, never who voted. */}
                 {serverPolls.length > 0 && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                    <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)' }}>{t('room.server_polls')}</span>
+                    <span style={{ fontSize: '0.75rem', fontWeight: 800, color: '#F1F5F9' }}>{t('room.server_polls')}</span>
                     {serverPolls.map((p: any) => {
                       const totalVotes = (p.votes || []).reduce((a: number, b: number) => a + b, 0);
                       const showResults = (p.hasVoted !== null && p.hasVoted !== undefined) || p.isClosed;
@@ -14947,7 +14949,7 @@ ${interviewCode}`);
                               <span style={{ fontSize: '0.65rem', fontWeight: 700, color: '#FBBF24', border: '1px solid #FBBF24', borderRadius: '4px', padding: '0.1rem 0.35rem', whiteSpace: 'nowrap' }}>ANONYMOUS</span>
                             )}
                             {p.isClosed && (
-                              <span style={{ fontSize: '0.65rem', fontWeight: 700, color: 'var(--text-muted)', border: '1px solid var(--border-color)', borderRadius: '4px', padding: '0.1rem 0.35rem', whiteSpace: 'nowrap' }}>CLOSED</span>
+                              <span style={{ fontSize: '0.65rem', fontWeight: 800, color: '#F1F5F9', border: '1px solid var(--border-color)', borderRadius: '4px', padding: '0.1rem 0.35rem', whiteSpace: 'nowrap' }}>CLOSED</span>
                             )}
                           </div>
                           {p.isAnonymous && (
@@ -15005,7 +15007,7 @@ ${interviewCode}`);
               </div>
             ) : (
               <div className="scroll-refined" style={{ flex: 1, minHeight: 0, padding: '1rem', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)' }}>{t('room.submit_a_question')}</span>
+                <span style={{ fontSize: '0.75rem', fontWeight: 800, color: '#F1F5F9' }}>{t('room.submit_a_question')}</span>
                 <form 
                   onSubmit={(e) => {
                     e.preventDefault();
@@ -15041,7 +15043,7 @@ ${interviewCode}`);
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginTop: '1rem' }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)' }}>QUESTIONS ({qaQuestions.filter(q => !q.answered).length})</span>
+                    <span style={{ fontSize: '0.75rem', fontWeight: 800, color: '#F1F5F9' }}>QUESTIONS ({qaQuestions.filter(q => !q.answered).length})</span>
                     {qaQuestions.length > 0 && (
                       <button
                         onClick={downloadQuestions}
@@ -15121,7 +15123,7 @@ ${interviewCode}`);
                   )}
                   {qaQuestions.some(q => q.answered) && (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginTop: '0.5rem' }}>
-                      <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)' }}>ANSWERED ({qaQuestions.filter(q => q.answered).length})</span>
+                      <span style={{ fontSize: '0.75rem', fontWeight: 800, color: '#F1F5F9' }}>ANSWERED ({qaQuestions.filter(q => q.answered).length})</span>
                       {[...qaQuestions]
                         .filter(q => q.answered)
                         .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))
@@ -15300,7 +15302,7 @@ ${interviewCode}`);
 
               {/* Camera Filters Section */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)' }}>{t('room.camera_filter')}</span>
+                <span style={{ fontSize: '0.75rem', fontWeight: 800, color: '#F1F5F9' }}>{t('room.camera_filter')}</span>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.5rem', minWidth: 0 }}>
                   {[
                     { id: 'none', label: 'Normal' },
@@ -15342,7 +15344,7 @@ ${interviewCode}`);
               {/* Phase B (16): true background blur / GIIN virtual
                   background, via on-device segmentation. */}
               <div id="giin-background-section" style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', borderRadius: '10px', padding: bgSectionFlash ? '0.6rem' : '0', outline: bgSectionFlash ? '2px solid var(--color-accent)' : '2px solid transparent', transition: 'outline-color 0.3s ease, padding 0.3s ease' }}>
-                <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}><BackgroundFxIcon size={14} />BACKGROUND</span>
+                <span style={{ fontSize: '0.75rem', fontWeight: 800, color: '#F1F5F9', display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}><BackgroundFxIcon size={14} />BACKGROUND</span>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '0.5rem', minWidth: 0 }}>
                   {[
                     { id: 'none', label: 'Off' },
@@ -15625,7 +15627,7 @@ ${interviewCode}`);
                   </div>
 
                   <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '1rem', marginTop: '0.5rem' }}>
-                    <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)' }}>{t('room.transcript_history')}</span>
+                    <span style={{ fontSize: '0.7rem', fontWeight: 800, color: '#F1F5F9' }}>{t('room.transcript_history')}</span>
                     
                     {transcripts.length === 0 ? (
                       <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyItems: 'center', justifyContent: 'center', color: 'var(--text-muted)', fontSize: '0.8rem', height: '150px', textAlign: 'center' }}>
@@ -15648,7 +15650,7 @@ ${interviewCode}`);
                 </>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', height: '100%' }}>
-                  <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)' }}>{t('room.ai_meeting_summary')}</span>
+                  <span style={{ fontSize: '0.7rem', fontWeight: 800, color: '#F1F5F9' }}>{t('room.ai_meeting_summary')}</span>
 
                   {isGeneratingSummary ? (
                     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '1rem', height: '200px' }}>
@@ -15786,7 +15788,7 @@ ${interviewCode}`);
             </div>
 
             <div className="scroll-refined" style={{ flex: 1, minHeight: 0, padding: '1rem', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-              <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)' }}>{t('room.trigger_sound_effects')}</span>
+              <span style={{ fontSize: '0.75rem', fontWeight: 800, color: '#F1F5F9' }}>{t('room.trigger_sound_effects')}</span>
               <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{t('room.sounds_play_for_everyone_in')}</span>
               <button
                 onClick={toggleSoundEffects}
@@ -15858,12 +15860,12 @@ ${interviewCode}`);
 
             <div className="scroll-refined" style={{ flex: 1, minHeight: 0, padding: '1.25rem', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)' }}>{t('room.meeting_title')}</span>
+                <span style={{ fontSize: '0.7rem', fontWeight: 800, color: '#F1F5F9' }}>{t('room.meeting_title')}</span>
                 <span style={{ fontSize: '0.9rem', fontWeight: 600, color: 'white' }}>{meetingTitle}</span>
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)' }}>{t('room.meeting_id_2')}</span>
+                <span style={{ fontSize: '0.7rem', fontWeight: 800, color: '#F1F5F9' }}>{t('room.meeting_id_2')}</span>
                 <div className="flex-between" style={{ backgroundColor: 'rgba(0,0,0,0.2)', padding: '0.5rem 0.75rem', borderRadius: '4px', border: '1px solid var(--border-color)' }}>
                   <code style={{ fontSize: '0.8rem', color: 'var(--color-accent)' }}>{meetingId}</code>
                   <button 
@@ -15880,14 +15882,14 @@ ${interviewCode}`);
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)' }}>PASSCODE</span>
+                <span style={{ fontSize: '0.7rem', fontWeight: 800, color: '#F1F5F9' }}>PASSCODE</span>
                 <div className="flex-between" style={{ backgroundColor: 'rgba(0,0,0,0.2)', padding: '0.5rem 0.75rem', borderRadius: '4px', border: '1px solid var(--border-color)' }}>
                   <code style={{ fontSize: '0.8rem', color: 'white', letterSpacing: '0.1em' }}>{passcode}</code>
                 </div>
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)' }}>{t('room.invitation_link')}</span>
+                <span style={{ fontSize: '0.7rem', fontWeight: 800, color: '#F1F5F9' }}>{t('room.invitation_link')}</span>
                 <button
                   onClick={() => {
                     const inviteUrl = buildJoinLink(meetingId, passcode);
@@ -15904,7 +15906,7 @@ ${interviewCode}`);
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)' }}>{t('room.invite_by_email')}</span>
+                <span style={{ fontSize: '0.7rem', fontWeight: 800, color: '#F1F5F9' }}>{t('room.invite_by_email')}</span>
                 <input
                   type="email"
                   className="premium-input"
@@ -16170,7 +16172,7 @@ ${interviewCode}`);
           }}>
             {deviceMenu === 'audio' && (
               <>
-                <div style={{ fontSize: '0.65rem', fontWeight: 800, letterSpacing: '0.08em', color: 'var(--text-muted)', padding: '0.35rem 0.85rem 0.1rem' }}>MICROPHONE</div>
+                <div style={{ fontSize: '0.65rem', fontWeight: 900, letterSpacing: '0.08em', color: '#FDE68A', padding: '0.35rem 0.85rem 0.1rem' }}>MICROPHONE</div>
                 {deviceList.filter(d => d.kind === 'audioinput').map(d => (
                   <button key={d.deviceId} type="button" onClick={() => { void changeMicrophone(d.deviceId); setDeviceMenu(null); }} style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', background: 'none', border: 'none', padding: '0.6rem 0.85rem', width: '100%', minHeight: '44px', borderRadius: '6px', color: 'var(--text-main)', fontSize: '0.85rem', cursor: 'pointer', textAlign: 'left' }}>
                     <Mic size={16} style={{ flexShrink: 0 }} />
@@ -16185,7 +16187,7 @@ ${interviewCode}`);
             )}
             {(deviceMenu === 'audio' || deviceMenu === 'speaker') && (
               <>
-                <div style={{ fontSize: '0.65rem', fontWeight: 800, letterSpacing: '0.08em', color: 'var(--text-muted)', padding: '0.35rem 0.85rem 0.1rem', ...(deviceMenu === 'audio' ? { borderTop: '1px solid var(--border-color)', marginTop: '0.35rem', paddingTop: '0.6rem' } : {}) }}>SPEAKER</div>
+                <div style={{ fontSize: '0.65rem', fontWeight: 900, letterSpacing: '0.08em', color: '#FDE68A', padding: '0.35rem 0.85rem 0.1rem', ...(deviceMenu === 'audio' ? { borderTop: '1px solid var(--border-color)', marginTop: '0.35rem', paddingTop: '0.6rem' } : {}) }}>SPEAKER</div>
                 {deviceList.filter(d => d.kind === 'audiooutput').map(d => (
                   <button key={d.deviceId} type="button" onClick={() => { changeSpeaker(d.deviceId); setDeviceMenu(null); }} style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', background: 'none', border: 'none', padding: '0.6rem 0.85rem', width: '100%', minHeight: '44px', borderRadius: '6px', color: 'var(--text-main)', fontSize: '0.85rem', cursor: 'pointer', textAlign: 'left' }}>
                     <Volume2 size={16} style={{ flexShrink: 0 }} />
@@ -16200,7 +16202,7 @@ ${interviewCode}`);
             )}
             {deviceMenu === 'video' && (
               <>
-                <div style={{ fontSize: '0.65rem', fontWeight: 800, letterSpacing: '0.08em', color: 'var(--text-muted)', padding: '0.35rem 0.85rem 0.1rem' }}>CAMERA</div>
+                <div style={{ fontSize: '0.65rem', fontWeight: 900, letterSpacing: '0.08em', color: '#FDE68A', padding: '0.35rem 0.85rem 0.1rem' }}>CAMERA</div>
                 {deviceList.filter(d => d.kind === 'videoinput').map(d => (
                   <button key={d.deviceId} type="button" onClick={() => { void changeCamera(d.deviceId); setDeviceMenu(null); }} style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', background: 'none', border: 'none', padding: '0.6rem 0.85rem', width: '100%', minHeight: '44px', borderRadius: '6px', color: 'var(--text-main)', fontSize: '0.85rem', cursor: 'pointer', textAlign: 'left' }}>
                     <VideoIcon size={16} style={{ flexShrink: 0 }} />
@@ -17534,7 +17536,7 @@ ${interviewCode}`);
                   boxShadow: '0 10px 30px rgba(0, 0, 0, 0.5)',
                   animation: 'pop-in 0.2s ease'
                 }}>
-                  <div style={{ fontSize: '0.65rem', fontWeight: 800, letterSpacing: '0.08em', color: 'var(--text-muted)', padding: '0.35rem 0.85rem 0.1rem' }}>MEETING</div>
+                  <div style={{ fontSize: '0.65rem', fontWeight: 900, letterSpacing: '0.08em', color: '#FDE68A', padding: '0.35rem 0.85rem 0.1rem' }}>MEETING</div>
                   {/* Meeting Info */}
                   <button 
                     onClick={() => {
@@ -17589,7 +17591,7 @@ ${interviewCode}`);
                     <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', flex: '1 1 auto', minWidth: 0 }}>{t('room.workspace_notes')}</span>
                   </button>
 
-                  <div style={{ fontSize: '0.65rem', fontWeight: 800, letterSpacing: '0.08em', color: 'var(--text-muted)', padding: '0.35rem 0.85rem 0.1rem', borderTop: '1px solid #1E293B', marginTop: '0.35rem', paddingTop: '0.6rem' }}>ENGAGE</div>
+                  <div style={{ fontSize: '0.65rem', fontWeight: 900, letterSpacing: '0.08em', color: '#FDE68A', padding: '0.35rem 0.85rem 0.1rem', borderTop: '1px solid #1E293B', marginTop: '0.35rem', paddingTop: '0.6rem' }}>ENGAGE</div>
                   {/* Interactive Polls */}
                   <button 
                     onClick={() => {
@@ -17758,7 +17760,7 @@ ${interviewCode}`);
                     <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', flex: '1 1 auto', minWidth: 0 }}>{t('highlights.mark_moment')}{meetingHighlightCount > 0 ? ` (${meetingHighlightCount})` : ''}</span>
                   </button>
 
-                  <div style={{ fontSize: '0.65rem', fontWeight: 800, letterSpacing: '0.08em', color: 'var(--text-muted)', padding: '0.35rem 0.85rem 0.1rem', borderTop: '1px solid #1E293B', marginTop: '0.35rem', paddingTop: '0.6rem' }}>MEDIA</div>
+                  <div style={{ fontSize: '0.65rem', fontWeight: 900, letterSpacing: '0.08em', color: '#FDE68A', padding: '0.35rem 0.85rem 0.1rem', borderTop: '1px solid #1E293B', marginTop: '0.35rem', paddingTop: '0.6rem' }}>MEDIA</div>
                   {/* Phase B (21): low-bandwidth mode toggle. */}
                   <button
                     onClick={() => {

@@ -81,7 +81,7 @@ export const GreenRoomPanel: React.FC<GreenRoomPanelProps> = ({
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }} aria-label={t('greenroom.title')}>
       <div>
-        <h4 style={{ color: 'var(--text-main)', fontFamily: 'var(--font-heading)', fontSize: '1.05rem', margin: '0 0 0.35rem' }}>
+        <h4 style={{ color: '#FFFFFF', fontFamily: 'var(--font-heading)', fontSize: '1.15rem', fontWeight: 900, margin: '0 0 0.35rem' }}>
           {t('greenroom.title')}
         </h4>
         <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
@@ -135,7 +135,7 @@ export const GreenRoomPanel: React.FC<GreenRoomPanelProps> = ({
           control bar; this panel shows the state so a speaker can
           check it before going live. */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-        <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+        <span style={{ fontSize: '0.75rem', fontWeight: 900, color: '#FDE68A', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
           {t('greenroom.your_check')}
         </span>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.85rem', color: 'var(--text-main)' }}>
@@ -153,7 +153,7 @@ export const GreenRoomPanel: React.FC<GreenRoomPanelProps> = ({
 
       {/* Who is backstage with you. */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-        <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+        <span style={{ fontSize: '0.75rem', fontWeight: 900, color: '#FDE68A', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
           <Users size={12} aria-hidden="true" style={{ marginRight: '0.3rem', verticalAlign: '-1px' }} />
           {t('greenroom.backstage_with_you', { v1: backstage.length })}
         </span>

@@ -884,7 +884,7 @@ export const Waitroom: React.FC<WaitroomProps> = ({
             )}
             {preview.agenda.length > 0 && (
               <>
-                <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{t('brief.agenda')}</span>
+                <span style={{ fontSize: '0.75rem', fontWeight: 900, color: '#FDE68A', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{t('brief.agenda')}</span>
                 <ol style={{ margin: 0, paddingLeft: '1.1rem', display: 'flex', flexDirection: 'column', gap: '0.25rem', fontSize: '0.85rem', color: 'var(--text-main)', lineHeight: 1.45 }}>
                   {preview.agenda.slice(0, 5).map((item) => (
                     <li key={item.id}>{item.startTime && item.endTime ? `${item.startTime} to ${item.endTime} · ` : ''}{item.text}</li>
@@ -1029,7 +1029,7 @@ export const Waitroom: React.FC<WaitroomProps> = ({
 
             {preview && preview.agenda.length > 0 && (
               <div style={{ width: '100%', textAlign: 'left', padding: '0.9rem 1rem', borderRadius: '8px', border: '1px solid var(--border-color)', backgroundColor: 'var(--bg-app)' }}>
-                <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{t('brief.agenda')}</span>
+                <span style={{ fontSize: '0.75rem', fontWeight: 900, color: '#FDE68A', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{t('brief.agenda')}</span>
                 <ol style={{ margin: '0.4rem 0 0 0', paddingLeft: '1.1rem', display: 'flex', flexDirection: 'column', gap: '0.25rem', fontSize: '0.85rem', color: 'var(--text-main)', lineHeight: 1.45 }}>
                   {preview.agenda.slice(0, 5).map((item) => (
                     <li key={item.id}>{item.startTime && item.endTime ? `${item.startTime} to ${item.endTime} · ` : ''}{item.text}</li>

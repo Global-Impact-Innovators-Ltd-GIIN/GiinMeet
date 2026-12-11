@@ -745,7 +745,8 @@ export function RemoteControlPanel({ meetingId, myKey, sharerKey, sharerName, st
 }
 
 // ---------------------------------------------------------------------------
-// 9. Voice note recorder: hold to record, up to 60 seconds. Playback is
+// 9. Voice note recorder: click to record, click Send or Cancel, up to
+// 60 seconds. Nobody holds (Suku, 2026-12-11). Playback is
 // private, on the listener's own device only.
 // ---------------------------------------------------------------------------
 export function VoiceNoteButton({ meetingId, disabled, onSent }: { meetingId: string; disabled?: boolean; onSent: (note: any) => void }) {
@@ -786,6 +787,18 @@ export function VoiceNoteButton({ meetingId, disabled, onSent }: { meetingId: st
     }
   };
 
+  const cancelRecording = () => {
+    const rec = recorderRef.current;
+    setRecording(false);
+    if (timerRef.current) clearInterval(timerRef.current);
+    chunksRef.current = [];
+    if (rec && rec.state !== 'inactive') {
+      rec.onstop = () => { try { rec.stream?.getTracks().forEach((t) => t.stop()); } catch (e) { /* ignore */ } };
+      try { rec.stop(); } catch (e) { /* ignore */ }
+    }
+    setSeconds(0);
+  };
+
   const startRecording = async () => {
     if (disabled || recording || busy) return;
     setError('');
@@ -812,27 +825,36 @@ export function VoiceNoteButton({ meetingId, disabled, onSent }: { meetingId: st
 
   useEffect(() => () => { if (timerRef.current) clearInterval(timerRef.current); }, []);
 
+  const rowBtn: React.CSSProperties = {
+    display: 'flex', alignItems: 'center', gap: '0.65rem', width: '100%',
+    minHeight: '48px', padding: '0.65rem 0.8rem', borderRadius: '10px',
+    background: 'transparent', border: 'none', color: '#F1F5F9',
+    fontSize: '0.92rem', fontWeight: 700, cursor: disabled || busy ? 'not-allowed' : 'pointer',
+    opacity: disabled || busy ? 0.6 : 1, textAlign: 'left',
+  };
+  if (recording || busy) {
+    return (
+      <span style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', padding: '0.65rem 0.8rem' }}>
+        <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#F1F5F9', fontSize: '0.92rem', fontWeight: 800 }}>
+          <span aria-hidden="true" style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#EF4444', flexShrink: 0 }} />
+          {busy ? 'Sending voice note' : `Recording ${seconds}s / 60s`}
+        </span>
+        {!busy && (
+          <span style={{ display: 'flex', gap: '0.5rem' }}>
+            <button type="button" onClick={() => void stopAndSend()} style={{ flex: 1, minHeight: '44px', borderRadius: '10px', border: 'none', background: 'linear-gradient(90deg, #B8860B, #FABD02)', color: '#1A1202', fontWeight: 900, cursor: 'pointer' }}>Send</button>
+            <button type="button" onClick={cancelRecording} style={{ flex: 1, minHeight: '44px', borderRadius: '10px', border: '1px solid #334155', background: '#1E293B', color: '#F1F5F9', fontWeight: 800, cursor: 'pointer' }}>Cancel</button>
+          </span>
+        )}
+        {error && <span style={{ fontSize: '0.75rem', color: '#F87171' }}>{error}</span>}
+      </span>
+    );
+  }
   return (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', flexShrink: 0 }} title={t('c2b.hold_to_record_a_voice')}>
-      {recording && <span style={{ fontSize: '0.7rem', color: '#F87171', fontWeight: 700 }}>{seconds}s / 60s</span>}
-      <button
-        type="button"
-        disabled={!!disabled || busy}
-        onPointerDown={(e) => { e.preventDefault(); void startRecording(); }}
-        onPointerUp={() => void stopAndSend()}
-        onPointerLeave={() => { if (recording) void stopAndSend(); }}
-        onContextMenu={(e) => e.preventDefault()}
-        aria-label={t('c2b.hold_to_record_a_voice_2')}
-        style={{
-          background: recording ? '#EF4444' : '#1E293B', border: 'none', borderRadius: '4px',
-          width: '34px', height: '34px', display: 'flex', alignItems: 'center', justifyContent: 'center',
-          color: 'white', cursor: disabled || busy ? 'not-allowed' : 'pointer', opacity: disabled || busy ? 0.6 : 1,
-          flexShrink: 0, touchAction: 'none',
-        }}
-      >
-        {recording ? <Square size={16} /> : <Mic size={16} />}
+    <span style={{ display: 'block' }}>
+      <button type="button" disabled={!!disabled} onClick={() => void startRecording()} aria-label="Record a voice note" style={rowBtn}>
+        <Mic size={19} aria-hidden="true" /> Voice note
       </button>
-      {error && <span style={{ fontSize: '0.7rem', color: '#F87171' }}>{error}</span>}
+      {error && <span style={{ display: 'block', padding: '0 0.8rem 0.5rem', fontSize: '0.75rem', color: '#F87171' }}>{error}</span>}
     </span>
   );
 }

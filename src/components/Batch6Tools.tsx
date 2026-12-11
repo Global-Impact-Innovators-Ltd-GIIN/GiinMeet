@@ -320,7 +320,7 @@ export const ImpactHiveExport: React.FC<{
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
-      <span style={{ fontSize: '0.72rem', fontWeight: 800, letterSpacing: '0.08em', color: 'var(--text-muted)' }}>
+      <span style={{ fontSize: '0.72rem', fontWeight: 900, letterSpacing: '0.08em', color: '#FDE68A' }}>
         FOLLOW-UP TASKS FOR IMPACTHIVE
       </span>
       <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
