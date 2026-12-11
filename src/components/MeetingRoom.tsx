@@ -19,7 +19,8 @@ import { ScreenAnnotation } from './ScreenAnnotation';
 import { WorkspacePanel } from './WorkspacePanel';
 import { DeviceSettingsModal } from './DeviceSettingsModal';
 import { getParticipantInitials } from '../utils/getParticipantInitials';
-import { fitGrid } from '../utils/gridFit';
+import { fitMixedGrid } from '../utils/gridFit';
+import { cameraVideoConstraints } from '../utils/cameraConstraints';
 import { sortHandRaiseQueue, nextLayoutMode, layoutModeHint } from '../utils/phaseB';
 import { downloadSavedChat } from '../utils/savedChat';
 import { startBackgroundFx, preloadBackgroundFx, GIIN_BACKDROP_VARIANTS, type BackgroundFxMode, type GiinBackdropVariant } from '../utils/backgroundFx';
@@ -1030,7 +1031,7 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   };
   const tileAspectFor = (key: string): number => {
     const aspect = tileAspects[key];
-    return aspect ? Math.max(0.75, Math.min(16 / 9, aspect)) : 16 / 9;
+    return aspect ? Math.max(0.6, Math.min(16 / 9, aspect)) : 16 / 9;
   };
   const attachTileVideo = (el: HTMLVideoElement | null, key: string, stream: MediaStream | null | undefined) => {
     if (!el) return;
@@ -3381,7 +3382,7 @@ ${interviewCode}`);
     try {
       const savedCam = localStorage.getItem('giin_selected_camera');
       const videoStream = await navigator.mediaDevices.getUserMedia({
-        video: savedCam ? { deviceId: { exact: savedCam }, width: { ideal: 1280 }, height: { ideal: 720 } } : { width: { ideal: 1280 }, height: { ideal: 720 } }
+        video: cameraVideoConstraints(savedCam)
       });
       const videoTrack = videoStream.getVideoTracks()[0];
       if (!videoTrack) throw new Error(t('room.no_video_track_acquired'));
@@ -4687,7 +4688,7 @@ ${interviewCode}`);
         // Acquire the new camera FIRST. Stopping the old track before the
         // new one is acquired leaves the camera dead if getUserMedia fails.
         const videoStream = await navigator.mediaDevices.getUserMedia({
-          video: { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }
+          video: cameraVideoConstraints(deviceId)
         });
         const videoTrack = videoStream.getVideoTracks()[0];
         const oldTrack = localVideoTrackRef.current;
@@ -8285,14 +8286,7 @@ ${interviewCode}`);
             // isMediaInitialized fallback below) can run.
             const videoStream = await Promise.race([
               navigator.mediaDevices.getUserMedia({
-                video: savedCam ? {
-                  deviceId: { exact: savedCam },
-                  width: { ideal: 1280 },
-                  height: { ideal: 720 }
-                } : {
-                  width: { ideal: 1280 },
-                  height: { ideal: 720 }
-                }
+                video: cameraVideoConstraints(savedCam)
               }),
               new Promise<never>((_, reject) =>
                 window.setTimeout(() => reject(Object.assign(new Error('Camera timed out'), { name: 'TimeoutError' })), 15000)),
@@ -12068,13 +12062,16 @@ ${interviewCode}`);
             const pinnedCount = layoutMode === 'grid' ? effectivePinnedKeys.length : 0;
             const fitCount = Math.max(1, totalTiles - pinnedCount);
             const fitAvailH = Math.max(200, stageHeightBase - (pinnedCount > 0 ? 215 : 0));
-            const tileAspectsList = ['local', ...remotePeerKeys].map(k => tileAspectFor(k));
-            const avgAspect = tileAspectsList.reduce((a, b) => a + b, 0) / Math.max(1, tileAspectsList.length);
-            const gridFit = fitGrid(fitCount, stageWidth, fitAvailH, fitGap, avgAspect);
+            const fitKeys = ['local', ...remotePeerKeys].filter(k => layoutMode !== 'grid' || !effectivePinnedKeys.includes(k));
+            const tileAspectsList = fitKeys.map(k => tileAspectFor(k));
+            const gridFit = fitMixedGrid(tileAspectsList, stageWidth, fitAvailH, fitGap, isPhoneStage);
+            void fitCount;
             const othersCount = Math.max(0, totalTiles - 1);
-            const filmstripW = othersCount > 0
-              ? Math.max(56, Math.min(170, Math.floor((stageWidth - fitGap * (othersCount - 1)) / othersCount)))
-              : 170;
+            const othersAspects = ['local', ...remotePeerKeys].filter(k => k !== computedSpotlightKey).map(k => tileAspectFor(k));
+            const filmstripH = othersCount > 0
+              ? Math.max(52, Math.min(isPhoneStage ? 84 : 118, Math.floor((stageWidth - fitGap * (othersCount - 1)) / Math.max(0.6, othersAspects.reduce((a, b) => a + b, 0)))))
+              : 96;
+            const filmstripW = Math.floor(filmstripH * 16 / 9);
             const railTileH = othersCount > 0
               ? Math.max(48, Math.floor((stageHeightBase - fitGap * (othersCount - 1)) / othersCount))
               : stageHeightBase;
@@ -12807,17 +12804,16 @@ ${interviewCode}`);
                         width: '100%',
                         height: layoutMode === 'grid' ? `${fitAvailH}px` : undefined,
                         maxHeight: layoutMode === 'grid' ? `${fitAvailH}px` : undefined,
-                        display: layoutMode === 'grid' || (layoutMode === 'side' && window.innerWidth >= 768) ? 'grid' : 'flex',
-                        gridTemplateColumns: layoutMode === 'grid'
-                          ? `repeat(${gridFit.cols}, minmax(0, 1fr))`
-                          : layoutMode === 'side' && window.innerWidth >= 768 ? 'minmax(0, 1fr) 240px' : undefined,
-                        gridTemplateRows: layoutMode === 'grid' ? `repeat(${gridFit.rows}, minmax(0, 1fr))` : undefined,
-                        flexWrap: 'wrap',
+                        display: layoutMode === 'side' && window.innerWidth >= 768 ? 'grid' : 'flex',
+                        gridTemplateColumns: layoutMode === 'side' && window.innerWidth >= 768 ? 'minmax(0, 1fr) 240px' : undefined,
+                        flexDirection: layoutMode === 'grid' ? 'column' : undefined,
+                        flexWrap: layoutMode === 'grid' ? 'nowrap' : 'wrap',
                         gap: `${fitGap}px`,
                         justifyContent: 'center',
                         alignContent: 'center',
                         alignItems: 'center',
-                        ['--fit-cell-h' as any]: `${Math.floor(gridFit.cellHeight)}px`,
+                        ['--fit-tile-h' as any]: `${Math.floor(gridFit.tileHeight)}px`,
+                        ['--filmstrip-h' as any]: `${filmstripH}px`,
                         ['--filmstrip-w' as any]: `${filmstripW}px`,
                         ['--rail-tile-h' as any]: `${railTileH}px`,
                       }}>
@@ -12832,8 +12828,12 @@ ${interviewCode}`);
                           </>
                         ) : (
                           <>
-                            {visibleGridTiles.map((el: any, i: number) => (
-                              <React.Fragment key={el?.key ?? `grid-${gridPageStart + i}`}>{el}</React.Fragment>
+                            {Array.from({ length: Math.ceil(visibleGridTiles.length / gridFit.cols) }, (_, row) => (
+                              <div key={`grid-row-${row}`} style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: `${fitGap}px`, width: '100%' }}>
+                                {visibleGridTiles.slice(row * gridFit.cols, (row + 1) * gridFit.cols).map((el: any, i: number) => (
+                                  <React.Fragment key={el?.key ?? `grid-${row}-${i}`}>{el}</React.Fragment>
+                                ))}
+                              </div>
                             ))}
                           </>
                         )}

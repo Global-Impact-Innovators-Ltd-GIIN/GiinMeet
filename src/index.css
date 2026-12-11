@@ -1998,8 +1998,7 @@ button:disabled {
    sides. The width is capped by the visible height (top bar + toolbar
    + grid padding) so the tile never overflows the room. */
 .meeting-tiles.solo-tiles .meeting-card {
-  flex: 1 1 100%;
-  max-width: min(100%, calc((100dvh - 230px) * 16 / 9));
+  flex: none;
 }
 
 .meeting-card.speaking {
@@ -2576,21 +2575,17 @@ button:disabled {
   overflow: hidden;
 }
 .meeting-tiles.fit-grid .meeting-card {
-  width: min(100%, calc(var(--fit-cell-h, 300px) * var(--tile-aspect, 1.778)));
+  width: calc(var(--fit-tile-h, 300px) * var(--tile-aspect, 1.778));
+  height: var(--fit-tile-h, 300px);
   max-width: 100%;
-  max-height: 100%;
-  justify-self: center;
-  align-self: center;
   flex: none !important;
 }
 /* Speaker filmstrip: tiles shrink so everyone fits the row. */
 .meeting-grid.speaker-mode .meeting-card:not(.spotlight) {
   flex: 0 0 auto !important;
-  width: min(var(--filmstrip-w, 170px), calc(var(--filmstrip-w, 170px) * var(--tile-aspect, 1.778) / 1.778)) !important;
-  max-width: var(--filmstrip-w, 170px) !important;
-}
-.meeting-grid.speaker-mode .meeting-card.portrait-tile:not(.spotlight) {
-  width: calc(var(--filmstrip-w, 170px) * 0.66) !important;
+  height: var(--filmstrip-h, 96px) !important;
+  width: calc(var(--filmstrip-h, 96px) * var(--tile-aspect, 1.778)) !important;
+  max-width: none !important;
 }
 /* Side rail: tiles shrink in height so nobody is cut off. */
 .meeting-grid.side-mode .meeting-card:not(.spotlight) {
@@ -2611,17 +2606,18 @@ button:disabled {
   }
   /* Phone fit grid beats the old one-tile-per-row scroll rules. */
   .meeting-grid .meeting-tiles.fit-grid {
-    display: grid !important;
-    flex-direction: initial !important;
-    flex-wrap: initial !important;
+    display: flex !important;
+    flex-direction: column !important;
+    flex-wrap: nowrap !important;
+    justify-content: center !important;
+    align-items: center !important;
     overflow: hidden !important;
-    height: auto;
   }
   .meeting-grid .meeting-tiles.fit-grid .meeting-card:not(.spotlight) {
     flex: none !important;
-    width: min(100%, calc(var(--fit-cell-h, 300px) * var(--tile-aspect, 1.778))) !important;
+    width: calc(var(--fit-tile-h, 300px) * var(--tile-aspect, 1.778)) !important;
+    height: var(--fit-tile-h, 300px) !important;
     max-width: 100% !important;
-    align-self: center;
   }
 }
 

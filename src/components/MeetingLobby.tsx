@@ -8,6 +8,7 @@ import { buildJoinLink } from '../supabaseClient';
 import { ShortLinkBox } from './ShortLinkBox';
 import { CameraOffAvatar } from './CameraOffAvatar';
 import { t } from '../i18n';
+import { cameraVideoConstraints } from '../utils/cameraConstraints';
 
 interface MeetingLobbyProps {
   meetingId: string;
@@ -63,7 +64,7 @@ export const MeetingLobby: React.FC<MeetingLobbyProps> = ({
   useEffect(() => {
     if (isVideoOn) {
       const constraints = {
-        video: selectedCamera ? { deviceId: { exact: selectedCamera }, width: { ideal: 1280 }, height: { ideal: 720 } } : { width: { ideal: 1280 }, height: { ideal: 720 } },
+        video: cameraVideoConstraints(selectedCamera),
         audio: false
       };
       navigator.mediaDevices.getUserMedia(constraints)
