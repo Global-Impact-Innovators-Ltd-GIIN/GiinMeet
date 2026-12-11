@@ -2355,3 +2355,62 @@ h1, h2, h3, h4, h5, h6 {
     max-width: none !important;
   }
 }
+
+/* Zoom-style hover controls on the local video tile: mute/unmute and
+   the background-setup icon. Hidden until hover or keyboard focus on
+   desktop; always visible on touch screens, which have no hover.
+   Remote tiles keep the host mute pill (.tile-mute-btn) on hover. */
+.tile-hover-controls {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+.meeting-card:hover .tile-hover-controls,
+.meeting-card:focus-within .tile-hover-controls,
+.local-hover-tile:hover .tile-hover-controls,
+.local-hover-tile:focus-within .tile-hover-controls {
+  opacity: 1;
+  pointer-events: auto;
+}
+.tile-hover-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background-color: rgba(7, 9, 14, 0.78);
+  color: white;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(4px);
+}
+.tile-hover-btn:hover {
+  background-color: rgba(18, 41, 77, 0.95);
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+@media (hover: none), (max-width: 768px) {
+  .tile-hover-controls {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+/* Solid popover cards over video: invite/share card, device picker,
+   remote control panel, mark-a-moment form. Some UI styles make
+   --bg-card translucent (glassmorphism: rgba(30,41,59,0.4)), which
+   left these cards unreadable over the video. Force a solid navy
+   surface with readable text in every theme. */
+.solid-popover {
+  background-color: #0B1526 !important;
+  background-image: none !important;
+  color: #F1F5F9;
+  border: 1px solid #263650;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.6);
+  --text-main: #F1F5F9;
+  --text-muted: #A8B6CC;
+  --border-color: #263650;
+  --bg-card: #0B1526;
+}

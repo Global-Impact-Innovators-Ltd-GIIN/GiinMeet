@@ -313,6 +313,14 @@ export const startBackgroundFx = async (
   // the watchdog below decides when the model has truly stalled.
   const loop = () => {
     if (stopped) return;
+    // Camera toggled off mid-effect: pause instead of feeding
+    // the model black frames; the watchdog pauses the same
+    // way, so off and back on keeps the chosen background.
+    if (!sourceTrack.enabled) {
+      lastResultAt = Date.now();
+      rafId = requestAnimationFrame(loop);
+      return;
+    }
     if (sendInFlight || video.readyState < 2 || video.videoWidth === 0) {
       rafId = requestAnimationFrame(loop);
       return;
@@ -331,6 +339,17 @@ export const startBackgroundFx = async (
   // back to the normal camera instead of a frozen or black picture.
   const watchdogId = window.setInterval(() => {
     if (stopped) return;
+    if (!sourceTrack.enabled) {
+      // Camera intentionally off: not a stall.
+      lastResultAt = Date.now();
+      return;
+    }
+    if (sourceTrack.readyState === 'ended') {
+      // Source camera died under the effect: fall back at
+      // once so the caller can restore a real camera.
+      reportFrameError();
+      return;
+    }
     if (firstFrameDone && Date.now() - lastResultAt > STALL_TIMEOUT_MS) {
       reportFrameError();
     }

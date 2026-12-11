@@ -650,7 +650,7 @@ export function RemoteControlPanel({ meetingId, myKey, sharerKey, sharerName, st
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', padding: '0.6rem 0.75rem', backgroundColor: 'rgba(255,255,255,0.04)', border: '1px solid #1E293B', borderRadius: '8px' }}>
+    <div className="solid-popover" style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', padding: '0.6rem 0.75rem', borderRadius: '8px' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
         <Monitor size={14} color="var(--color-accent)" />
         <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'white' }}>{t('c2b.remote_control')}</span>
@@ -678,7 +678,7 @@ export function RemoteControlPanel({ meetingId, myKey, sharerKey, sharerName, st
       ) : myGrant ? (
         <>
           <p style={{ margin: 0, fontSize: '0.75rem', color: 'white', lineHeight: 1.45 }}>
-            You are controlling {sharerName}&#39;s shared screen. Move your pointer over the shared screen to point, click to act on it.
+            You are controlling {sharerName}&#39;s shared screen. Move your pointer over the shared screen to point and click. Arrow keys, Space and Page Up or Down turn the pages of a document open in GiinMeet.
           </p>
           <p style={{ margin: 0, fontSize: '0.7rem', color: 'var(--text-muted)' }}>{t('c2b.control_works_on_the_shared')}</p>
           <button onClick={() => act(() => giinApi.remoteControl(meetingId, 'revoke'))} disabled={busy} className="premium-btn premium-btn-secondary" style={{ fontSize: '0.8rem', padding: '0.45rem 0.6rem', alignSelf: 'flex-start' }}>
@@ -688,7 +688,7 @@ export function RemoteControlPanel({ meetingId, myKey, sharerKey, sharerName, st
       ) : (
         <>
           <p style={{ margin: 0, fontSize: '0.75rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>
-            {sharerName} is sharing. With their permission, you can click and type on the shared screen from your own computer.
+            {sharerName} is sharing. With their permission, you can point and click on their shared screen, and turn document pages with the arrow keys. A browser cannot control apps on their computer.
           </p>
           <button
             onClick={() => act(async () => { await giinApi.remoteControl(meetingId, 'request', { sharerKey }); setAsked(true); })}

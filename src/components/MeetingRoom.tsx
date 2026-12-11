@@ -9,7 +9,7 @@ import {
   SendHorizontal, Edit2, ShieldCheck, AlertTriangle, Copy, Check, Settings,
   MoreHorizontal, BarChart3, Volume2, VolumeX, Info, Languages, Sparkles, Sliders, Minimize2, Maximize2, Smile,
   LogOut, UserCheck, User, Keyboard, X, Hand, Paperclip, ListChecks, Plus, Trash2, GripVertical, ExternalLink,
-  ChevronUp, HelpCircle, Download, Search, GraduationCap, Share2, RotateCcw
+  ChevronUp, HelpCircle, Download, Search, GraduationCap, Share2, RotateCcw, Image as ImageIcon
 } from 'lucide-react';
 import { Tooltip } from './Tooltip';
 import { ScreenAnnotation } from './ScreenAnnotation';
@@ -1029,6 +1029,13 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   const [localCameraLive, setLocalCameraLive] = useState(false);
   const [localCameraRecovering, setLocalCameraRecovering] = useState(false);
   const localCameraRecoverRef = useRef({ inFlight: false, attempts: 0, lastAt: 0 });
+  // Background-effect session + the RAW camera track it reads from.
+  // Declared here, before publishLiveKitTrack, because publishing the
+  // processed track must never stop this raw source track: stopping it
+  // starves the segmenter, the watchdog then tears the effect down and
+  // the camera is left off (the 2026-12-11 background bug).
+  const bgFxSessionRef = useRef<{ track: MediaStreamTrack; stop: () => void } | null>(null);
+  const bgFxRawTrackRef = useRef<MediaStreamTrack | null>(null);
   const livekitRoomRef = useRef<any>(null);
   // The room slug/id of the LiveKit room we minted for, so the token
   // refresh can re-mint for the same room without re-running the whole
@@ -1193,15 +1200,32 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
       if (existing && existing.track) {
         // An ended track is not "already published": unpublish it so the
         // fresh track below actually replaces it instead of early-returning.
-        if (existing.track === track && existing.track.readyState === 'live') return; // already published
+        // existing.track is the LiveKit LocalTrack WRAPPER; the raw
+        // MediaStreamTrack lives on .mediaStreamTrack. Comparing the
+        // wrapper to the raw track never matched, so every republish
+        // of the same track fell through to unpublish + stop() below
+        // and killed the very track being republished. That is what
+        // killed every screen share about 1.5 s after it started
+        // (the share verify loop republishing) and it also broke
+        // background effects. Compare raw to raw.
+        if (existing.track.mediaStreamTrack === track && track.readyState === 'live') return; // already published
         const oldTrack = existing.track;
+        const oldRawTrack = oldTrack.mediaStreamTrack;
         await room.localParticipant.unpublishTrack(oldTrack);
         // The room runs with stopLocalTrackOnUnpublish:false (the Studio
         // Voice enhancer feeds off the raw mic track, so unpublishing it
         // must not stop it, the SDK default would kill the chain).
         // Stop a replaced track explicitly here instead, unless it is
-        // the enhancer's live source, which the chain still needs.
-        if (oldTrack !== enhancerChainRef.current?.rawTrack) {
+        // a live source another pipeline still reads from: the voice
+        // enhancer's raw mic, or the background effect's raw camera.
+        // Stopping the background raw camera was the bug where picking
+        // blur / GIIN / photo background turned the camera off: the
+        // segmenter lost its source, frames stalled, and the fallback
+        // had no live camera left to restore.
+        // Never stop: the track being (re)published itself, the voice
+        // enhancer's raw mic source, or the background effect's raw
+        // camera source. All comparisons are raw track to raw track.
+        if (oldRawTrack !== track && oldRawTrack !== enhancerChainRef.current?.rawTrack && oldRawTrack !== bgFxRawTrackRef.current) {
           try { oldTrack.stop(); } catch (e) {}
         }
       }
@@ -1462,6 +1486,10 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   // Phase B (16): blur / virtual background state.
   const [bgFxMode, setBgFxMode] = useState<BackgroundFxMode>('none');
   const [bgFxStatus, setBgFxStatus] = useState<string | null>(null);
+  // Brief gold outline on the Background section when it is opened
+  // straight from the hover icon on the local tile, so the eye lands
+  // on it immediately instead of hunting through the panel.
+  const [bgSectionFlash, setBgSectionFlash] = useState(false);
   // Phase 3 (A4): the user's own photo background, saved on this device
   // as a data URL (giin_background_image) so it survives a rejoin. The
   // ref mirrors the state for the camera-switch restart and the pre-join
@@ -1472,8 +1500,6 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   const bgFxImageRef = useRef<string | null>(null);
   const bgFxFileInputRef = useRef<HTMLInputElement | null>(null);
   useEffect(() => { bgFxImageRef.current = bgFxImage; }, [bgFxImage]);
-  const bgFxSessionRef = useRef<{ track: MediaStreamTrack; stop: () => void } | null>(null);
-  const bgFxRawTrackRef = useRef<MediaStreamTrack | null>(null);
   // Every enable / disable of the background effect bumps this, so an
   // effect that finishes loading after the user already turned it off
   // (or switched it) is stopped instead of published.
@@ -1816,6 +1842,15 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   const [myParticipantRowId] = useState<string | null>(() => {
     try { return localStorage.getItem(`giin_participant_row_${meetingId}`); } catch (e) { return null; }
   });
+  // Canonical key: the ONE identity the server and LiveKit know us by.
+  // Signed-in users: their user id. Guests: their participant row id
+  // (the token route uses it as the LiveKit identity, and the
+  // remote-control routes store it as sharer/controller key). myKey
+  // for a guest is a random per-visit UUID that matches NEITHER, so
+  // comparing server grant keys against myKey made remote control
+  // dead whenever a guest was involved. Use this key for every
+  // remote-control comparison and for naming the sharer.
+  const myCanonicalKey = currentUser?.id || myParticipantRowId || myKey;
 
 
   // ------------------------------------------------------------------
@@ -3190,7 +3225,7 @@ ${interviewCode}`);
             return;
           }
           const grant = remoteGrantRef.current;
-          if (!grant || grant.sharerKey !== myKey) return;
+          if (!grant || grant.sharerKey !== myCanonicalKey) return;
           if (!participant || participant.identity !== grant.controllerKey) return;
           if (!livekitScreenTrackRef.current) return;
           if (msg.kind !== 'remote-control') return;
@@ -3201,6 +3236,19 @@ ${interviewCode}`);
             const click = { x: Math.min(1, Math.max(0, msg.x)), y: Math.min(1, Math.max(0, msg.y)), id: Date.now() };
             setRemoteClick(click);
             window.setTimeout(() => setRemoteClick((prev) => (prev && prev.id === click.id ? null : prev)), 800);
+          } else if (msg.type === 'slide' && (msg.dir === 1 || msg.dir === -1)) {
+            // Granted controller pressed a slide key. Turn the page
+            // of the document open in the viewer, if one is open.
+            // The server re-checks the grant on the page action, and
+            // the viewer polls, so everyone sees the same page.
+            void (async () => {
+              try {
+                const doc: any = await giinApi.getDocViewer(meetingId);
+                if (!doc?.open) return;
+                const next = Math.min(doc.pageCount || 1, Math.max(1, (doc.currentPage || 1) + msg.dir));
+                if (next !== doc.currentPage) await giinApi.setDocPage(meetingId, next);
+              } catch (e) { /* no document open, or turn refused */ }
+            })();
           } else if (msg.type === 'key' && typeof msg.key === 'string') {
             // Type into whatever editable element the sharer has
             // focused (the shared notes pad, normally). A synthetic
@@ -4088,12 +4136,12 @@ ${interviewCode}`);
   // remoteScreenStreams exist).
   // Who is sharing right now (myKey when I share, else their room key).
   const currentSharerKey = isScreenSharing
-    ? myKey
-    : (Object.keys(peerStates).find(k => peerStates[k]?.isScreenSharing) || Object.keys(remoteScreenStreams)[0] || null);
+    ? myCanonicalKey
+    : (Object.keys(remoteScreenStreams)[0] || Object.keys(peerStates).find(k => peerStates[k]?.isScreenSharing) || null);
   const currentSharerName = isScreenSharing
     ? (currentUser?.name || 'You')
     : (currentSharerKey ? (peerStates[currentSharerKey]?.name || 'Participant') : '');
-  const amRemoteController = !!(remoteControlStatus?.grant && remoteControlStatus.grant.controller_key === myKey && remoteControlStatus.grant.sharer_key === currentSharerKey);
+  const amRemoteController = !!(remoteControlStatus?.grant && remoteControlStatus.grant.controller_key === myCanonicalKey && remoteControlStatus.grant.sharer_key === currentSharerKey);
   // Interpretation muting: when I listen to the interpreter, every
   // voice except the interpreter's is muted for me only.
   const activeListenChannel = (interpretation?.channels && interpretation.channels.length > 0)
@@ -4571,7 +4619,10 @@ ${interviewCode}`);
     // broadcast carries it to everyone, who play it on receipt (above).
     // Other emoji reactions stay visual-only.
     if (emoji === '👏') playSynthesizedSound('applause');
-    setShowEmojiReactions(false);
+    // Zoom behaviour: the picker STAYS OPEN. Every click sends the
+    // reaction again (click ten times, ten reactions float up), and
+    // it closes only on an outside click (useClickOutside on
+    // emojiMenuRef) or by tapping the Reactions button again.
   };
 
   const triggerReaction = (senderKey: string, emoji: string) => {
@@ -6543,7 +6594,11 @@ ${interviewCode}`);
         for (let attempt = 0; attempt < 8 && !screenPublished; attempt++) {
           try {
             const pub = livekitRoom.localParticipant.getTrackPublication(Track.Source.ScreenShare);
-            screenPublished = !!pub?.track && pub.track.readyState === 'live';
+            // pub.track is the LiveKit wrapper; readyState lives on
+            // the raw track. Checking the wrapper always read
+            // undefined, so this loop always "retried" by
+            // republishing, which used to stop the live share.
+            screenPublished = !!pub?.track && pub.track.mediaStreamTrack.readyState === 'live';
           } catch (e) { /* publication unreadable: retry below */ }
           if (screenPublished) break;
           if (attempt < 7) {
@@ -6565,7 +6620,7 @@ ${interviewCode}`);
               if (!track || track.readyState !== 'live' || !room || room.state !== 'connected') return;
               try {
                 const pub = room.localParticipant.getTrackPublication(Track.Source.ScreenShare);
-                if (pub?.track && pub.track.readyState === 'live') return;
+                if (pub?.track && pub.track.mediaStreamTrack.readyState === 'live') return;
               } catch (e) { /* retry below */ }
               await publishLiveKitTrack(track, Track.Source.ScreenShare);
             }
@@ -6691,7 +6746,7 @@ ${interviewCode}`);
   const sendRemoteControlData = (msg: Record<string, unknown>) => {
     const room = livekitRoomRef.current;
     const grant = remoteGrantRef.current;
-    if (!room || !grant || grant.controllerKey !== myKey) return;
+    if (!room || !grant || grant.controllerKey !== myCanonicalKey) return;
     try {
       const data = new TextEncoder().encode(JSON.stringify({ kind: 'remote-control', ...msg }));
       room.localParticipant.publishData(data, { reliable: true, destinationIdentities: [grant.sharerKey] });
@@ -6720,7 +6775,19 @@ ${interviewCode}`);
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return;
-      if (e.key.length === 1 || e.key === 'Backspace' || e.key === 'Enter') {
+      // Slide keys first: next, next, next. These turn the pages of
+      // a document open in GiinMeet's document viewer on the
+      // sharer's side (handled there). A browser cannot press keys
+      // inside PowerPoint or any other app on the sharer's computer,
+      // so OS-level slide control is not something this can do; the
+      // document viewer is the real in-app slide path.
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === 'PageDown' || e.key === ' ') {
+        e.preventDefault();
+        sendRemoteControlData({ type: 'slide', dir: 1 });
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'PageUp') {
+        e.preventDefault();
+        sendRemoteControlData({ type: 'slide', dir: -1 });
+      } else if (e.key.length === 1 || e.key === 'Backspace' || e.key === 'Enter') {
         sendRemoteControlData({ type: 'key', key: e.key });
       }
     };
@@ -7425,6 +7492,12 @@ ${interviewCode}`);
           // serving it, a publication lost during a reconnect is
           // otherwise never repaired, and remotes keep a black tile.
           current.enabled = true;
+          // If a background effect is on, `current` is the processed
+          // track; its raw camera source must be re-enabled too, or
+          // the segmenter keeps reading black frames.
+          if (bgFxRawTrackRef.current && bgFxRawTrackRef.current !== current) {
+            bgFxRawTrackRef.current.enabled = true;
+          }
           setLocalCameraLive(true);
           publishLiveKitTrack(current, Track.Source.Camera);
         }
@@ -7436,6 +7509,12 @@ ${interviewCode}`);
         // so without this they see a black tile instead of "Camera Off".
         if (localVideoTrackRef.current) {
           localVideoTrackRef.current.enabled = false;
+        }
+        // Camera off must really stop capture even with a background
+        // effect on: disable the raw source too, not only the
+        // processed track, so the camera light goes out.
+        if (bgFxRawTrackRef.current) {
+          bgFxRawTrackRef.current.enabled = false;
         }
         setLocalCameraLive(false);
         unpublishLiveKitTrack(Track.Source.Camera);
@@ -8561,7 +8640,22 @@ ${interviewCode}`);
         setBgFxStatus(null);
         try { localStorage.setItem('giin_background_fx', 'none'); } catch (e) { /* best effort */ }
       }
+      // The raw camera may have been disabled while the effect was on
+      // (camera toggled off and on); restore it in step with the
+      // camera toggle so the tile never shows black with video on.
+      raw.enabled = isVideoOnRef.current;
       await replaceLocalVideoTrack(raw);
+    } else if (session && isVideoOnRef.current) {
+      // Safety net: the raw camera is gone (ended under the effect).
+      // Never leave the stopped processed track in the tile, that is
+      // the "camera went off" failure. Re-acquire a real camera.
+      setBgFxMode('none');
+      if (!silent) {
+        setBgFxStatus(null);
+        try { localStorage.setItem('giin_background_fx', 'none'); } catch (e) { /* best effort */ }
+      }
+      setLocalCameraLive(false);
+      void reacquireLocalCamera('background-fx-restore');
     } else {
       setBgFxMode('none');
       if (!silent) {
@@ -8631,6 +8725,60 @@ ${interviewCode}`);
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isMediaInitialized]);
+
+  // Open the Background setup straight from the local tile. The
+  // background controls live in the AV enhancements (filters) panel,
+  // below noise cleaning, studio voice and camera filters, which made
+  // them hard to locate. This opens that panel, scrolls the
+  // Background section into view and flashes a gold outline on it.
+  const openBackgroundPanel = () => {
+    setActivePanel('filters');
+    setBgSectionFlash(true);
+    window.setTimeout(() => {
+      try {
+        document.getElementById('giin-background-section')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      } catch (e) { /* panel still open, section reachable by scroll */ }
+    }, 80);
+    window.setTimeout(() => setBgSectionFlash(false), 2200);
+  };
+
+  // Zoom-style hover controls for the local tile: mute/unmute plus a
+  // background icon that jumps straight to background setup. Shown on
+  // hover and keyboard focus (CSS .tile-hover-controls), always shown
+  // on touch screens where there is no hover. Remote tiles already
+  // have the host mute pill on hover (.tile-mute-btn).
+  const renderLocalTileHoverControls = () => (
+    <div className="tile-hover-controls" style={{
+      position: 'absolute',
+      top: '10px',
+      left: '10px',
+      display: 'flex',
+      gap: '6px',
+      zIndex: 12
+    }}>
+      <button
+        type="button"
+        className="tile-hover-btn"
+        onClick={(e) => { e.stopPropagation(); toggleMute(); }}
+        title={isMuted ? 'Unmute microphone' : 'Mute microphone'}
+        aria-label={isMuted ? 'Unmute microphone' : 'Mute microphone'}
+        aria-pressed={isMuted}
+      >
+        {isMuted ? <MicOff size={15} /> : <Mic size={15} />}
+      </button>
+      <button
+        type="button"
+        className="tile-hover-btn"
+        onClick={(e) => { e.stopPropagation(); openBackgroundPanel(); }}
+        title="Background: blur, GIIN backdrop or your photo"
+        aria-label="Open background setup"
+        aria-pressed={bgFxMode !== 'none'}
+        style={bgFxMode !== 'none' ? { backgroundColor: 'var(--color-accent)', color: 'black' } : undefined}
+      >
+        <ImageIcon size={15} />
+      </button>
+    </div>
+  );
 
   const broadcastVideoFilter = (filter: string, studioLight: boolean) => {
     if (sigChannelRef.current) {
@@ -10306,14 +10454,13 @@ ${interviewCode}`);
         <div ref={infoCardRef} style={{
           position: 'absolute',
           top: '80px',
-          right: '24px',
+          right: '16px',
           zIndex: 100,
-          width: '320px',
+          width: 'min(320px, calc(100vw - 32px))',
           animation: 'slide-in var(--transition-normal)'
         }}>
-          <div className="glass-panel" style={{
+          <div className="glass-panel solid-popover" style={{
             padding: '1.5rem',
-            backgroundColor: 'var(--bg-card)',
             border: '1px solid var(--border-color)',
             display: 'flex',
             flexDirection: 'column',
@@ -10759,7 +10906,7 @@ ${interviewCode}`);
             )}
 
             {/* Floating PiP Local Preview Card */}
-            <div style={{
+            <div className="local-hover-tile" style={{
               position: 'absolute',
               top: '24px',
               right: '24px',
@@ -10773,6 +10920,7 @@ ${interviewCode}`);
               zIndex: 50,
               transition: 'all 0.3s ease'
             }}>
+              {renderLocalTileHoverControls()}
               {isVideoOn && stream && localCameraLive ? (
                 <video 
                   ref={el => {
@@ -10865,7 +11013,8 @@ ${interviewCode}`);
                 alignSelf: 'center',
                 width: '100%',
                 maxWidth: 'calc((100dvh - 280px) * 16 / 9)'
-              }}>
+              }} className="local-hover-tile">
+                {renderLocalTileHoverControls()}
                 {isVideoOn && stream && localCameraLive ? (
                   <>
                     <video 
@@ -10981,7 +11130,12 @@ ${interviewCode}`);
             const hasScreenShare = isScreenSharing || Object.keys(peerStates).some(k => peerStates[k].isScreenSharing) || Object.keys(remoteScreenStreams).length > 0;
             // Who is sharing: the broadcast flag first, the screen-track
             // map second (same missed-broadcast case as above).
-            const screenSharePeerKey = Object.keys(peerStates).find(k => peerStates[k].isScreenSharing) || Object.keys(remoteScreenStreams)[0] || null;
+            // Prefer the key that actually HAS a stream (the LiveKit
+            // identity). A guest sharer's broadcast key is a random
+            // UUID while their stream arrives under the participant
+            // row id; picking the broadcast key first left the share
+            // tile on "Waiting for screen stream" forever.
+            const screenSharePeerKey = Object.keys(remoteScreenStreams)[0] || Object.keys(peerStates).find(k => peerStates[k].isScreenSharing) || null;
 
             // Phase B (14 + 15): the spotlight is the host's pick first
             // (for everyone in the room), then your own pin, then whoever
@@ -11078,6 +11232,7 @@ ${interviewCode}`);
                 border: isSpeaking && !isMuted ? '3px solid var(--color-accent)' : '2px solid #1E293B',
                 transition: 'all 0.25s ease'
               }}>
+                {renderLocalTileHoverControls()}
                 {/* Pin to spotlight (speaker view) */}
                 <button
                   onClick={(e) => {
@@ -11167,7 +11322,7 @@ ${interviewCode}`);
                 {localHandRaised && (
                   <div style={{
                     position: 'absolute',
-                    top: '12px',
+                    top: '52px',
                     left: '12px',
                     display: 'flex',
                     alignItems: 'center',
@@ -11672,7 +11827,7 @@ ${interviewCode}`);
                       <div style={{ position: 'absolute', top: '12px', right: '12px', zIndex: 30, width: 'min(320px, calc(100% - 24px))' }}>
                         <RemoteControlPanel
                           meetingId={meetingId}
-                          myKey={myKey}
+                          myKey={myCanonicalKey}
                           sharerKey={currentSharerKey}
                           sharerName={currentSharerName}
                           status={remoteControlStatus}
@@ -14082,7 +14237,7 @@ ${interviewCode}`);
 
               {/* Phase B (16): true background blur / GIIN virtual
                   background, via on-device segmentation. */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+              <div id="giin-background-section" style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', borderRadius: '10px', padding: bgSectionFlash ? '0.6rem' : '0', outline: bgSectionFlash ? '2px solid var(--color-accent)' : '2px solid transparent', transition: 'outline-color 0.3s ease, padding 0.3s ease' }}>
                 <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)' }}>BACKGROUND</span>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '0.5rem', minWidth: 0 }}>
                   {[
@@ -14787,13 +14942,12 @@ ${interviewCode}`);
               kept inside the viewport: the old centred menu floated over
               the middle of the video and, on glassy UI styles, the video
               showed through its translucent rows. */}
-          <div className="scroll-refined device-menu" style={{
+          <div className="scroll-refined device-menu solid-popover" style={{
             position: 'fixed',
             bottom: deviceMenuAnchor ? window.innerHeight - deviceMenuAnchor.top + 8 : 77,
             left: deviceMenuAnchor ? Math.min(Math.max(8, deviceMenuAnchor.left), Math.max(8, window.innerWidth - Math.min(300, window.innerWidth - 16) - 8)) : '50%',
             transform: deviceMenuAnchor ? 'none' : 'translateX(-50%)',
             width: 'min(300px, calc(100vw - 16px))',
-            backgroundColor: 'var(--bg-card)',
             border: '1px solid var(--border-color)',
             borderRadius: '12px',
             padding: '0.75rem',
@@ -16661,7 +16815,7 @@ ${interviewCode}`);
               what just happened. No clip is cut here. */}
           {showHighlightForm && (
             <div style={{ position: 'fixed', inset: 0, zIndex: 16000, backgroundColor: 'rgba(2, 6, 23, 0.7)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }} onClick={() => setShowHighlightForm(false)}>
-              <div className="glass-panel" style={{ width: '100%', maxWidth: '420px', padding: '1.25rem 1.5rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }} onClick={(e) => e.stopPropagation()}>
+              <div className="glass-panel solid-popover" style={{ width: '100%', maxWidth: '420px', padding: '1.25rem 1.5rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }} onClick={(e) => e.stopPropagation()}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
                   <Sparkles size={18} color="var(--color-accent)" />
                   <h3 style={{ fontSize: '1.05rem', fontFamily: 'var(--font-heading)', margin: 0 }}>{t('highlights.mark_moment')}</h3>
