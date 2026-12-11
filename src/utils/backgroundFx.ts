@@ -184,11 +184,13 @@ const drawGiinBackdrop = (ctx: CanvasRenderingContext2D, width: number, height: 
   ctx.fill();
 };
 
-// Branding overlay drawn over every background mode (Suku,
-// 2026-12-11): the name GiinMeet on the LEFT, the GiinMeet logo
-// (three speech-bubble rings, one gold, two silver) smaller like a
-// watermark on the RIGHT. Drawn in the composite itself, never in
-// the mirrored preview layer, so it can never flip.
+// Branding overlay, Giin backgrounds ONLY (Suku, 2026-12-11):
+// Giin Navy, Giin Gold and Giin Purple carry the name GiinMeet on
+// the LEFT and the real logo smaller on the RIGHT. Blur, Emerald,
+// Sunset, Office and uploaded photos stay clean, no title, no logo.
+// Drawn in the composite itself, never in the mirrored preview
+// layer, so it can never flip.
+const BRANDED_BACKDROPS: GiinBackdropVariant[] = ['navy', 'gold', 'purple'];
 
 // The actual GiinMeet logo asset, loaded once. When it finishes
 // loading after a branding canvas was already drawn, the pending
@@ -548,7 +550,11 @@ export const startBackgroundFx = async (
         personCtx.putImageData(personData, 0, 0);
       }
       ctx.drawImage(personCanvas, 0, 0, width, height);
-      ctx.drawImage(brandingCanvas, 0, 0);
+      // Branding only on the Giin backdrops, checked per frame so
+      // switching backdrop live adds or removes it at once.
+      if (mode === 'giin' && BRANDED_BACKDROPS.includes(backdropVariant)) {
+        ctx.drawImage(brandingCanvas, 0, 0);
+      }
       if (manualFrames && outTrack && typeof (outTrack as any).requestFrame === 'function') {
         (outTrack as any).requestFrame();
       }
