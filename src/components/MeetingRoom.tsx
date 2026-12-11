@@ -2061,6 +2061,19 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   const [remoteClick, setRemoteClick] = useState<{ x: number; y: number; id: number } | null>(null);
   const remoteGrantRef = useRef<{ sharerKey: string; controllerKey: string } | null>(null);
   const remotePointerLastSentRef = useRef(0);
+  // Shared screen chrome auto-hide (Suku, 2026-12-11): nothing may
+  // block reading the shared screen. The sharing label, Stop share
+  // and Ask to control show briefly, then fade away completely.
+  // Moving the pointer, hovering or tapping the share brings them
+  // back for a few seconds.
+  const [shareChromeVisible, setShareChromeVisible] = useState(true);
+  const shareChromeTimerRef = useRef<number | null>(null);
+  const showShareChrome = useCallback(() => {
+    setShareChromeVisible(true);
+    if (shareChromeTimerRef.current) window.clearTimeout(shareChromeTimerRef.current);
+    shareChromeTimerRef.current = window.setTimeout(() => setShareChromeVisible(false), 4000);
+  }, []);
+  useEffect(() => () => { if (shareChromeTimerRef.current) window.clearTimeout(shareChromeTimerRef.current); }, []);
   // Screen share with sound (5): the sharer's sound toggle.
   const [shareSoundOn, setShareSoundOn] = useState(true);
   const shareSoundOnRef = useRef(true);
@@ -4542,6 +4555,10 @@ ${interviewCode}`);
     ? (currentUser?.name || 'You')
     : (currentSharerKey ? (peerStates[currentSharerKey]?.name || 'Participant') : '');
   const amRemoteController = !!(remoteControlStatus?.grant && remoteControlStatus.grant.controller_key === myCanonicalKey && remoteControlStatus.grant.sharer_key === currentSharerKey);
+  // Show the share chrome briefly whenever a share starts or the
+  // sharer changes, then it auto-hides (see showShareChrome).
+  useEffect(() => { if (currentSharerKey) showShareChrome(); }, [currentSharerKey, showShareChrome]);
+  const remoteControlNeedsAttention = !!((remoteControlStatus?.requests?.length || 0) > 0 || remoteControlStatus?.grant);
   // Interpretation muting: when I listen to the interpreter, every
   // voice except the interpreter's is muted for me only.
   const activeListenChannel = (interpretation?.channels && interpretation.channels.length > 0)
@@ -11562,7 +11579,7 @@ ${interviewCode}`);
                   <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>{t('room.camera_off')}</span>
                 </div>
               )}
-              <div style={{
+              <div className="tile-name-label" style={{
                 position: 'absolute',
                 bottom: '8px',
                 left: '8px',
@@ -12270,7 +12287,7 @@ ${interviewCode}`);
                     </div>
                   )}
 
-                  <div style={{
+                  <div className="tile-name-label" style={{
                     position: 'absolute',
                     bottom: '12px',
                     left: '12px',
@@ -12340,8 +12357,8 @@ ${interviewCode}`);
                 }}>
                   {/* Main Screen Share Frame */}
                   <div
-                    onPointerMove={(e) => handleSharePointer(e, 'move')}
-                    onPointerDown={(e) => handleSharePointer(e, 'down')}
+                    onPointerMove={(e) => { showShareChrome(); handleSharePointer(e, 'move'); }}
+                    onPointerDown={(e) => { showShareChrome(); handleSharePointer(e, 'down'); }}
                     style={{
                     flex: 1,
                     position: 'relative',
@@ -12411,7 +12428,7 @@ ${interviewCode}`);
                       <span style={{ position: 'absolute', left: `${remoteClick.x * 100}%`, top: `${remoteClick.y * 100}%`, transform: 'translate(-50%, -50%)', width: '28px', height: '28px', borderRadius: '50%', border: '2px solid var(--color-accent)', backgroundColor: 'rgba(250,189,2,0.25)', zIndex: 30, pointerEvents: 'none', animation: 'pop-in 0.25s ease' }} />
                     )}
                     {currentSharerKey && (
-                      <div style={{ position: 'absolute', top: '12px', right: '12px', zIndex: 30, maxWidth: 'calc(100% - 24px)', display: 'flex', justifyContent: 'flex-end' }}>
+                      <div style={{ position: 'absolute', top: '12px', right: '12px', zIndex: 30, maxWidth: 'calc(100% - 24px)', display: 'flex', justifyContent: 'flex-end', opacity: (shareChromeVisible || remoteControlNeedsAttention) ? 1 : 0, pointerEvents: (shareChromeVisible || remoteControlNeedsAttention) ? 'auto' : 'none', transition: 'opacity 0.35s ease' }}>
                         <RemoteControlPanel
                           meetingId={meetingId}
                           myKey={myCanonicalKey}
@@ -12462,7 +12479,10 @@ ${interviewCode}`);
                       alignItems: 'center',
                       gap: '0.6rem',
                       zIndex: 25,
-                      backdropFilter: 'blur(4px)'
+                      backdropFilter: 'blur(4px)',
+                      opacity: shareChromeVisible ? 1 : 0,
+                      pointerEvents: shareChromeVisible ? 'auto' : 'none',
+                      transition: 'opacity 0.35s ease'
                     }}>
                       {isScreenSharing && (
                         <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#EF4444', animation: 'pulse-red 1.5s infinite', flexShrink: 0 }} />
