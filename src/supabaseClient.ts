@@ -4166,12 +4166,15 @@ export const giinApi = {
       const byUser = new Map<string, any>();
       const out: any[] = [];
       for (const row of (data || []) as any[]) {
-        if (!row.user_id) { out.push(row); continue; }
-        const prev = byUser.get(row.user_id);
-        if (!prev) { byUser.set(row.user_id, row); out.push(row); continue; }
+        // Guests have no user_id: stale guest rows from a previous
+        // join ghosted as a third card. Dedupe guests by name too,
+        // keeping the most recently updated row.
+        const dedupeKey = row.user_id || `guest:${String(row.name || '').trim().toLowerCase()}`;
+        const prev = byUser.get(dedupeKey);
+        if (!prev) { byUser.set(dedupeKey, row); out.push(row); continue; }
         if (String(row.updated_at || '') > String(prev.updated_at || '')) {
           out[out.indexOf(prev)] = row;
-          byUser.set(row.user_id, row);
+          byUser.set(dedupeKey, row);
         }
       }
       return out;

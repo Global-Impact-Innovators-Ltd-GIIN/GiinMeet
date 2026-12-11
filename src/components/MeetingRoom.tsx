@@ -6053,8 +6053,14 @@ ${interviewCode}`);
             enterEndedState('removed');
             return;
           }
+          // Ghost card fix (Suku, 2026-12-11): participant saw 3
+          // cards, host saw 2. Our own previous identity row was
+          // not filtered, only currentUser.id was. Exclude every
+          // key that is us: account id, per-visit guest key and
+          // participant row id, in either column.
+          const selfKeys = new Set([currentUser?.id, myKey, myParticipantRowId].filter(Boolean));
           const mapped: Participant[] = list
-            .filter((p: any) => p.user_id !== currentUser?.id && p.id !== currentUser?.id)
+            .filter((p: any) => !selfKeys.has(p.user_id) && !selfKeys.has(p.id))
             .map((p: any) => {
               const initials = getParticipantInitials(p.name);
               let hash = 0;
@@ -6093,7 +6099,12 @@ ${interviewCode}`);
             prev.forEach(p => {
               // If it's a peer discovered over the signalling channel (not in the database list), preserve it so it is not wiped out by the database sync
               const isDynamic = p.id.startsWith('user-signals-') || !mapped.some(m => m.id === p.id || m.userId === p.userId);
-              const isStillActive = !!(pcsRef.current[p.id] || pcsRef.current[p.userId || ''] || peerStates[p.id] || peerStates[p.userId || ''] || p.id.startsWith('user-signals-'));
+              // A remembered peerState alone is not proof of life:
+              // it never expires, so a previous identity ghosted
+              // forever. Dynamic peers survive only with a live
+              // connection or stream, and never when they are us.
+              const isSelf = selfKeys.has(p.id) || (p.userId ? selfKeys.has(p.userId) : false);
+              const isStillActive = !isSelf && !!(pcsRef.current[p.id] || pcsRef.current[p.userId || ''] || remoteStreamsRef.current[p.id] || remoteStreamsRef.current[p.userId || '']);
               if (isDynamic && isStillActive) {
                 if (!merged.some(m => m.id === p.id || m.userId === p.userId)) {
                   merged.push(p);

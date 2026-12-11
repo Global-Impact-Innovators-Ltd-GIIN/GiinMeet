@@ -1,78 +1,153 @@
-// Phase B (16): blur and virtual backgrounds — real background
-// segmentation in the browser, not a CSS blur over the whole video.
-//
-// How it works: the local camera track is fed through MediaPipe Selfie
-// Segmentation (loaded at runtime from the jsDelivr CDN — no new npm
-// dependency, no key, no account). Each frame is composited on a canvas:
-// the person stays sharp and the background is either blurred or replaced
-// with the GIIN branded backdrop. The canvas stream is published as the
-// camera track, so everyone else in the room sees the effect.
-//
-// The camera must never go black because of an effect, so a session
-// only starts after proof, not on hope:
-//   1. The source video must be ready (real dimensions, frames flowing)
-//      before the first frame is sent to the model. play() alone can
-//      resolve before the first frame arrives, and sending an empty
-//      video to the model produces no results at all, which used to
-//      publish a black canvas track while the room showed
-//      "Background blur is on".
-//   2. startBackgroundFx resolves only after the first frame has been
-//      composited onto the canvas. Until then the caller still shows
-//      the normal camera, so a model that never produces a frame can
-//      never publish a black track. If no frame arrives within a few
-//      seconds, the promise rejects and the caller keeps the normal
-//      camera with a plain message.
-//   3. A watchdog watches for stalled frames mid-call: if the model
-//      stops producing results, onFrameError fires once and the caller
-//      falls back to the normal camera instead of a frozen or black
-//      picture. A single bad frame never kills the loop, it just
-//      retries on the next frame.
-//   4. The person cutout uses the mask as an alpha (luminance) mask, so
-//      it works whether the model returns a mask with a transparent
-//      background or an opaque black one. The old composite drew the
-//      mask over the already opaque background and then used source-in,
-//      which drew the full sharp camera image over the whole frame, so
-//      the blur was invisible even when the model worked.
-// Low-bandwidth mode (feature 21) and the Phase A quality step-down
-// both turn the effect off first, because segmentation costs CPU and
-// uplink that a weak connection cannot spare.
-
-export type BackgroundFxMode = 'none' | 'blur' | 'giin' | 'image';
-
-// Phase 3 (A4): a custom photo background. The caller loads the user's
-// uploaded image (already validated for type and size) and passes the
-// decoded element here; it is drawn cover-fit behind the person, the
-// same way the GIIN backdrop is drawn.
-export type GiinBackdropVariant = 'navy' | 'gold' | 'purple' | 'emerald' | 'sunset' | 'office';
-
-export const GIIN_BACKDROP_VARIANTS: { id: GiinBackdropVariant; label: string; swatch: string }[] = [
-  { id: 'navy', label: 'GIIN Navy', swatch: 'linear-gradient(135deg, #0B1E3A, #1D4ED8)' },
-  { id: 'gold', label: 'GIIN Gold', swatch: 'linear-gradient(135deg, #3A2A05, #B8860B)' },
-  { id: 'purple', label: 'GIIN Purple', swatch: 'linear-gradient(135deg, #2A1E4A, #6A5BA4)' },
-  { id: 'emerald', label: 'Emerald', swatch: 'linear-gradient(135deg, #052E22, #059669)' },
-  { id: 'sunset', label: 'Sunset', swatch: 'linear-gradient(135deg, #3B1032, #F07D2B)' },
-  { id: 'office', label: 'Office', swatch: 'linear-gradient(135deg, #334155, #94A3B8)' },
-];
-
-export interface BackgroundFxOptions {
-  image?: HTMLImageElement | null;
-  /** Blur radius in pixels for blur mode, 4 to 30. Default 14. */
-  blurStrength?: number;
-  /** Touch-up lighting strength, 0 to 1. Default 0. */
-  touchUp?: number;
-  /** Which GIIN gallery backdrop to draw in giin mode. */
-  backdrop?: GiinBackdropVariant;
-}
-
-const SEGMENTATION_SCRIPT_URL =
-  'https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation@0.1/selfie_segmentation.js';
-const SEGMENTATION_VERSION = '0.1';
-
-// The first frame must arrive within this long, else the effect is
-// unavailable and the caller keeps the normal camera.
-const FIRST_FRAME_TIMEOUT_MS = 8000;
-// Mid-call, this long without a frame means the model stalled.
-const STALL_TIMEOUT_MS = 4000;
+// Phase B (16): blur and virtual backgrounds — real background
+
+// segmentation in the browser, not a CSS blur over the whole video.
+
+//
+
+// How it works: the local camera track is fed through MediaPipe Selfie
+
+// Segmentation (loaded at runtime from the jsDelivr CDN — no new npm
+
+// dependency, no key, no account). Each frame is composited on a canvas:
+
+// the person stays sharp and the background is either blurred or replaced
+
+// with the GIIN branded backdrop. The canvas stream is published as the
+
+// camera track, so everyone else in the room sees the effect.
+
+//
+
+// The camera must never go black because of an effect, so a session
+
+// only starts after proof, not on hope:
+
+//   1. The source video must be ready (real dimensions, frames flowing)
+
+//      before the first frame is sent to the model. play() alone can
+
+//      resolve before the first frame arrives, and sending an empty
+
+//      video to the model produces no results at all, which used to
+
+//      publish a black canvas track while the room showed
+
+//      "Background blur is on".
+
+//   2. startBackgroundFx resolves only after the first frame has been
+
+//      composited onto the canvas. Until then the caller still shows
+
+//      the normal camera, so a model that never produces a frame can
+
+//      never publish a black track. If no frame arrives within a few
+
+//      seconds, the promise rejects and the caller keeps the normal
+
+//      camera with a plain message.
+
+//   3. A watchdog watches for stalled frames mid-call: if the model
+
+//      stops producing results, onFrameError fires once and the caller
+
+//      falls back to the normal camera instead of a frozen or black
+
+//      picture. A single bad frame never kills the loop, it just
+
+//      retries on the next frame.
+
+//   4. The person cutout uses the mask as an alpha (luminance) mask, so
+
+//      it works whether the model returns a mask with a transparent
+
+//      background or an opaque black one. The old composite drew the
+
+//      mask over the already opaque background and then used source-in,
+
+//      which drew the full sharp camera image over the whole frame, so
+
+//      the blur was invisible even when the model worked.
+
+// Low-bandwidth mode (feature 21) and the Phase A quality step-down
+
+// both turn the effect off first, because segmentation costs CPU and
+
+// uplink that a weak connection cannot spare.
+
+
+
+export type BackgroundFxMode = 'none' | 'blur' | 'giin' | 'image';
+
+
+
+// Phase 3 (A4): a custom photo background. The caller loads the user's
+
+// uploaded image (already validated for type and size) and passes the
+
+// decoded element here; it is drawn cover-fit behind the person, the
+
+// same way the GIIN backdrop is drawn.
+
+export type GiinBackdropVariant = 'navy' | 'gold' | 'purple' | 'emerald' | 'sunset' | 'office';
+
+
+
+export const GIIN_BACKDROP_VARIANTS: { id: GiinBackdropVariant; label: string; swatch: string }[] = [
+
+  { id: 'navy', label: 'GIIN Navy', swatch: 'linear-gradient(135deg, #0B1E3A, #1D4ED8)' },
+
+  { id: 'gold', label: 'GIIN Gold', swatch: 'linear-gradient(135deg, #3A2A05, #B8860B)' },
+
+  { id: 'purple', label: 'GIIN Purple', swatch: 'linear-gradient(135deg, #2A1E4A, #6A5BA4)' },
+
+  { id: 'emerald', label: 'Emerald', swatch: 'linear-gradient(135deg, #052E22, #059669)' },
+
+  { id: 'sunset', label: 'Sunset', swatch: 'linear-gradient(135deg, #3B1032, #F07D2B)' },
+
+  { id: 'office', label: 'Office', swatch: 'linear-gradient(135deg, #334155, #94A3B8)' },
+
+];
+
+
+
+export interface BackgroundFxOptions {
+
+  image?: HTMLImageElement | null;
+
+  /** Blur radius in pixels for blur mode, 4 to 30. Default 14. */
+
+  blurStrength?: number;
+
+  /** Touch-up lighting strength, 0 to 1. Default 0. */
+
+  touchUp?: number;
+
+  /** Which GIIN gallery backdrop to draw in giin mode. */
+
+  backdrop?: GiinBackdropVariant;
+
+}
+
+
+
+const SEGMENTATION_SCRIPT_URL =
+
+  'https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation@0.1/selfie_segmentation.js';
+
+const SEGMENTATION_VERSION = '0.1';
+
+
+
+// The first frame must arrive within this long, else the effect is
+
+// unavailable and the caller keeps the normal camera.
+
+const FIRST_FRAME_TIMEOUT_MS = 8000;
+
+// Mid-call, this long without a frame means the model stalled.
+
+const STALL_TIMEOUT_MS = 4000;
+
 // Quality tiers, best first. The pipeline starts at the top tier a
 // modest laptop can hold and steps DOWN automatically when measured
 // frame time says the device cannot keep up (Suku, 2026-12-11: blur
@@ -81,109 +156,213 @@ const STALL_TIMEOUT_MS = 4000;
 // The selfie model itself works at 256x256 internally, so feeding it
 // more than about 320 wide only costs upload and downscale time.
 interface FxTier { output: number; person: number; model: number; bg: number; fps: number }
+// Person layer is FULL output resolution at every tier (Suku,
+// 2026-12-11: parts of his own video looked blurred). The old
+// 448-wide person layer stretched to a 720 output softened the
+// face and body, exactly what Google Meet and Zoom never do.
+// Only the background and the model input stay small, they are
+// blurred or invisible anyway. Adaptive step-down still guards
+// weak laptops.
 const FX_TIERS: FxTier[] = [
-  { output: 720, person: 448, model: 320, bg: 360, fps: 24 },
-  { output: 640, person: 320, model: 256, bg: 320, fps: 20 },
-  { output: 480, person: 256, model: 256, bg: 256, fps: 15 },
+  { output: 960, person: 960, model: 320, bg: 360, fps: 24 },
+  { output: 720, person: 720, model: 256, bg: 320, fps: 20 },
+  { output: 540, person: 540, model: 256, bg: 256, fps: 15 },
 ];
 
-declare global {
-  interface Window {
-    SelfieSegmentation?: any;
-  }
-}
-
-let scriptLoadPromise: Promise<void> | null = null;
-// One shared segmenter, created and warmed ahead of time. The model
-// files download from the CDN on first use, which took 10 to 15
-// seconds when that first use was the Blur click itself (Suku,
-// 2026-12-11). Preloading when the room or AV panel opens makes the
-// click near instant.
-let sharedSegmenter: any = null;
-let preloadPromise: Promise<void> | null = null;
-
-const createSegmenter = () => {
-  const SelfieSegmentation = (window as any).SelfieSegmentation;
-  if (!SelfieSegmentation) return null;
-  if (!sharedSegmenter) {
-    sharedSegmenter = new SelfieSegmentation({
-      locateFile: (file: string) =>
-        `https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation@${SEGMENTATION_VERSION}/${file}`,
-    });
-    // Square model: much faster than the landscape model, made for
-    // upper-body framing, which is what a meeting tile shows.
-    sharedSegmenter.setOptions({ modelSelection: 0 });
-  }
-  return sharedSegmenter;
-};
-
-export const preloadBackgroundFx = (): Promise<void> => {
-  if (typeof window === 'undefined') return Promise.resolve();
-  if (preloadPromise) return preloadPromise;
-  preloadPromise = (async () => {
-    await loadSegmentationScript();
-    const segmenter = createSegmenter();
-    if (!segmenter) return;
-    try {
-      const warm = document.createElement('canvas');
-      warm.width = 64; warm.height = 64;
-      const wctx = warm.getContext('2d');
-      if (wctx) { wctx.fillStyle = '#888'; wctx.fillRect(0, 0, 64, 64); }
-      if (typeof segmenter.initialize === 'function') await segmenter.initialize();
-      await segmenter.send({ image: warm });
-    } catch (e) { /* warm-up only, real start retries properly */ }
-  })().catch(() => { preloadPromise = null; });
-  return preloadPromise;
-};
-
-const loadSegmentationScript = (): Promise<void> => {
-  if (typeof window === 'undefined') return Promise.reject(new Error('Background effects need a browser.'));
-  if ((window as any).SelfieSegmentation) return Promise.resolve();
-  if (scriptLoadPromise) return scriptLoadPromise;
-  scriptLoadPromise = new Promise<void>((resolve, reject) => {
-    const script = document.createElement('script');
-    script.src = SEGMENTATION_SCRIPT_URL;
-    script.async = true;
-    script.onload = () => resolve();
-    script.onerror = () => {
-      scriptLoadPromise = null;
-      reject(new Error('Background effects could not be loaded — check your connection and try again. Your video stays normal.'));
-    };
-    document.head.appendChild(script);
-  });
-  return scriptLoadPromise;
-};
-
-// The GIIN branded backdrop, drawn on the canvas behind the person:
-// deep navy-to-blue gradient, the GIIN wordmark and the gold accent.
-const BACKDROP_PALETTES: Record<GiinBackdropVariant, [string, string, string]> = {
-  navy: ['#0B1E3A', '#12294D', '#1D4ED8'],
-  gold: ['#241A02', '#4A3606', '#B8860B'],
-  purple: ['#1E1438', '#3B2A6B', '#6A5BA4'],
-  emerald: ['#04231B', '#065F46', '#059669'],
-  sunset: ['#2A0A24', '#7C2D4E', '#F07D2B'],
-  office: ['#1E293B', '#475569', '#94A3B8'],
-};
-
-const drawGiinBackdrop = (ctx: CanvasRenderingContext2D, width: number, height: number, variant: GiinBackdropVariant = 'navy') => {
-  const [c0, c1, c2] = BACKDROP_PALETTES[variant] || BACKDROP_PALETTES.navy;
-  const grad = ctx.createLinearGradient(0, 0, width, height);
-  grad.addColorStop(0, c0);
-  grad.addColorStop(0.55, c1);
-  grad.addColorStop(1, c2);
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, width, height);
-  // Soft gold arc, bottom-right — the brand accent, kept subtle.
-  ctx.beginPath();
-  ctx.arc(width * 0.92, height * 1.05, width * 0.45, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(250, 189, 2, 0.14)';
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(width * 0.06, -height * 0.08, width * 0.3, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
-  ctx.fill();
-};
-
+declare global {
+
+  interface Window {
+
+    SelfieSegmentation?: any;
+
+  }
+
+}
+
+
+
+let scriptLoadPromise: Promise<void> | null = null;
+
+// One shared segmenter, created and warmed ahead of time. The model
+
+// files download from the CDN on first use, which took 10 to 15
+
+// seconds when that first use was the Blur click itself (Suku,
+
+// 2026-12-11). Preloading when the room or AV panel opens makes the
+
+// click near instant.
+
+let sharedSegmenter: any = null;
+
+let preloadPromise: Promise<void> | null = null;
+
+
+
+const createSegmenter = () => {
+
+  const SelfieSegmentation = (window as any).SelfieSegmentation;
+
+  if (!SelfieSegmentation) return null;
+
+  if (!sharedSegmenter) {
+
+    sharedSegmenter = new SelfieSegmentation({
+
+      locateFile: (file: string) =>
+
+        `https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation@${SEGMENTATION_VERSION}/${file}`,
+
+    });
+
+    // Square model: much faster than the landscape model, made for
+
+    // upper-body framing, which is what a meeting tile shows.
+
+    sharedSegmenter.setOptions({ modelSelection: 0 });
+
+  }
+
+  return sharedSegmenter;
+
+};
+
+
+
+export const preloadBackgroundFx = (): Promise<void> => {
+
+  if (typeof window === 'undefined') return Promise.resolve();
+
+  if (preloadPromise) return preloadPromise;
+
+  preloadPromise = (async () => {
+
+    await loadSegmentationScript();
+
+    const segmenter = createSegmenter();
+
+    if (!segmenter) return;
+
+    try {
+
+      const warm = document.createElement('canvas');
+
+      warm.width = 64; warm.height = 64;
+
+      const wctx = warm.getContext('2d');
+
+      if (wctx) { wctx.fillStyle = '#888'; wctx.fillRect(0, 0, 64, 64); }
+
+      if (typeof segmenter.initialize === 'function') await segmenter.initialize();
+
+      await segmenter.send({ image: warm });
+
+    } catch (e) { /* warm-up only, real start retries properly */ }
+
+  })().catch(() => { preloadPromise = null; });
+
+  return preloadPromise;
+
+};
+
+
+
+const loadSegmentationScript = (): Promise<void> => {
+
+  if (typeof window === 'undefined') return Promise.reject(new Error('Background effects need a browser.'));
+
+  if ((window as any).SelfieSegmentation) return Promise.resolve();
+
+  if (scriptLoadPromise) return scriptLoadPromise;
+
+  scriptLoadPromise = new Promise<void>((resolve, reject) => {
+
+    const script = document.createElement('script');
+
+    script.src = SEGMENTATION_SCRIPT_URL;
+
+    script.async = true;
+
+    script.onload = () => resolve();
+
+    script.onerror = () => {
+
+      scriptLoadPromise = null;
+
+      reject(new Error('Background effects could not be loaded — check your connection and try again. Your video stays normal.'));
+
+    };
+
+    document.head.appendChild(script);
+
+  });
+
+  return scriptLoadPromise;
+
+};
+
+
+
+// The GIIN branded backdrop, drawn on the canvas behind the person:
+
+// deep navy-to-blue gradient, the GIIN wordmark and the gold accent.
+
+const BACKDROP_PALETTES: Record<GiinBackdropVariant, [string, string, string]> = {
+
+  navy: ['#0B1E3A', '#12294D', '#1D4ED8'],
+
+  gold: ['#241A02', '#4A3606', '#B8860B'],
+
+  purple: ['#1E1438', '#3B2A6B', '#6A5BA4'],
+
+  emerald: ['#04231B', '#065F46', '#059669'],
+
+  sunset: ['#2A0A24', '#7C2D4E', '#F07D2B'],
+
+  office: ['#1E293B', '#475569', '#94A3B8'],
+
+};
+
+
+
+const drawGiinBackdrop = (ctx: CanvasRenderingContext2D, width: number, height: number, variant: GiinBackdropVariant = 'navy') => {
+
+  const [c0, c1, c2] = BACKDROP_PALETTES[variant] || BACKDROP_PALETTES.navy;
+
+  const grad = ctx.createLinearGradient(0, 0, width, height);
+
+  grad.addColorStop(0, c0);
+
+  grad.addColorStop(0.55, c1);
+
+  grad.addColorStop(1, c2);
+
+  ctx.fillStyle = grad;
+
+  ctx.fillRect(0, 0, width, height);
+
+  // Soft gold arc, bottom-right — the brand accent, kept subtle.
+
+  ctx.beginPath();
+
+  ctx.arc(width * 0.92, height * 1.05, width * 0.45, 0, Math.PI * 2);
+
+  ctx.fillStyle = 'rgba(250, 189, 2, 0.14)';
+
+  ctx.fill();
+
+  ctx.beginPath();
+
+  ctx.arc(width * 0.06, -height * 0.08, width * 0.3, 0, Math.PI * 2);
+
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
+
+  ctx.fill();
+
+};
+
+
+
 // Branding overlay, Giin backgrounds ONLY (Suku, 2026-12-11):
 // Giin Navy, Giin Gold and Giin Purple carry the name GiinMeet on
 // the LEFT and the real logo smaller on the RIGHT. Blur, Emerald,
@@ -238,89 +417,172 @@ const drawBrandingOverlay = (ctx: CanvasRenderingContext2D, width: number, heigh
   ctx.restore();
 };
 
-// Draw an image cover-fit onto the canvas: it fills the frame, the
-// overflow is cropped, never stretched. Used for a custom photo
-// background (Phase 3 A4).
-const drawImageCover = (ctx: CanvasRenderingContext2D, img: HTMLImageElement, width: number, height: number) => {
-  const imgW = img.naturalWidth || img.width;
-  const imgH = img.naturalHeight || img.height;
-  if (!imgW || !imgH) return;
-  const scale = Math.max(width / imgW, height / imgH);
-  const drawW = imgW * scale;
-  const drawH = imgH * scale;
-  ctx.drawImage(img, (width - drawW) / 2, (height - drawH) / 2, drawW, drawH);
-};
-
-export interface BackgroundFxSession {
-  /** The processed track to publish/show instead of the raw camera. */
-  track: MediaStreamTrack;
-  stop: () => void;
-  /** Live-adjust the blur radius without restarting the effect. */
-  setBlurStrength: (px: number) => void;
-  /** Live-adjust touch-up lighting, 0 to 1. */
-  setTouchUp: (strength: number) => void;
-  /** Live-switch the GIIN gallery backdrop. */
-  setBackdrop: (variant: GiinBackdropVariant) => void;
-}
-
-// Feed `sourceTrack` through segmentation and return a processed track.
-// The caller owns publishing the track and restoring the raw track on
-// stop. `onFrameError` fires (once) if the model fails mid-call, so the
-// caller can fall back to the normal camera instead of a frozen frame.
-//
-// The promise only resolves after the first frame has been composited,
-// so the caller never publishes an empty (black) canvas. It rejects
-// when the model cannot start, and the caller then keeps the normal
-// camera.
-export const startBackgroundFx = async (
-  sourceTrack: MediaStreamTrack,
-  mode: Exclude<BackgroundFxMode, 'none'>,
-  onFrameError?: () => void,
-  options?: BackgroundFxOptions
-): Promise<BackgroundFxSession> => {
-  // Phase 3 (A4): an image mode with no image cannot draw anything, so
-  // fail before the camera is touched and the caller keeps the normal
-  // camera with a plain message.
-  if (mode === 'image' && !options?.image) {
-    throw new Error('Choose a photo first to use it as your background.');
-  }
-  await preloadBackgroundFx();
-  const SelfieSegmentation = (window as any).SelfieSegmentation;
-  if (!SelfieSegmentation) {
-    throw new Error('Background effects could not be loaded — your video stays normal.');
-  }
-
-  // The source video element the model reads from. It is never shown.
-  // Wait until it really has frames: play() alone can resolve before
-  // the first frame arrives, and sending an empty video to the model
-  // produces no results at all.
-  const video = document.createElement('video');
-  video.muted = true;
-  video.playsInline = true;
-  video.srcObject = new MediaStream([sourceTrack]);
-  const videoReady = await new Promise<boolean>((resolve) => {
-    const timer = window.setTimeout(() => resolve(false), 5000);
-    const check = () => {
-      if (video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0) {
-        window.clearTimeout(timer);
-        resolve(true);
-      }
-    };
-    video.addEventListener('loadedmetadata', check);
-    video.addEventListener('canplay', check);
-    video.play().then(check).catch(() => {
-      window.clearTimeout(timer);
-      resolve(false);
-    });
-    // The track may already be flowing, so check right away too.
-    check();
-  });
-  if (!videoReady) {
-    try { video.pause(); } catch (e) { /* ignore */ }
-    throw new Error('Background effects could not start, your video stays normal.');
-  }
-  // Size the canvas from the video that is actually flowing, not just
-  // from the track settings, which can be 0 before the first frame.
+// Draw an image cover-fit onto the canvas: it fills the frame, the
+
+// overflow is cropped, never stretched. Used for a custom photo
+
+// background (Phase 3 A4).
+
+const drawImageCover = (ctx: CanvasRenderingContext2D, img: HTMLImageElement, width: number, height: number) => {
+
+  const imgW = img.naturalWidth || img.width;
+
+  const imgH = img.naturalHeight || img.height;
+
+  if (!imgW || !imgH) return;
+
+  const scale = Math.max(width / imgW, height / imgH);
+
+  const drawW = imgW * scale;
+
+  const drawH = imgH * scale;
+
+  ctx.drawImage(img, (width - drawW) / 2, (height - drawH) / 2, drawW, drawH);
+
+};
+
+
+
+export interface BackgroundFxSession {
+
+  /** The processed track to publish/show instead of the raw camera. */
+
+  track: MediaStreamTrack;
+
+  stop: () => void;
+
+  /** Live-adjust the blur radius without restarting the effect. */
+
+  setBlurStrength: (px: number) => void;
+
+  /** Live-adjust touch-up lighting, 0 to 1. */
+
+  setTouchUp: (strength: number) => void;
+
+  /** Live-switch the GIIN gallery backdrop. */
+
+  setBackdrop: (variant: GiinBackdropVariant) => void;
+
+}
+
+
+
+// Feed `sourceTrack` through segmentation and return a processed track.
+
+// The caller owns publishing the track and restoring the raw track on
+
+// stop. `onFrameError` fires (once) if the model fails mid-call, so the
+
+// caller can fall back to the normal camera instead of a frozen frame.
+
+//
+
+// The promise only resolves after the first frame has been composited,
+
+// so the caller never publishes an empty (black) canvas. It rejects
+
+// when the model cannot start, and the caller then keeps the normal
+
+// camera.
+
+export const startBackgroundFx = async (
+
+  sourceTrack: MediaStreamTrack,
+
+  mode: Exclude<BackgroundFxMode, 'none'>,
+
+  onFrameError?: () => void,
+
+  options?: BackgroundFxOptions
+
+): Promise<BackgroundFxSession> => {
+
+  // Phase 3 (A4): an image mode with no image cannot draw anything, so
+
+  // fail before the camera is touched and the caller keeps the normal
+
+  // camera with a plain message.
+
+  if (mode === 'image' && !options?.image) {
+
+    throw new Error('Choose a photo first to use it as your background.');
+
+  }
+
+  await preloadBackgroundFx();
+
+  const SelfieSegmentation = (window as any).SelfieSegmentation;
+
+  if (!SelfieSegmentation) {
+
+    throw new Error('Background effects could not be loaded — your video stays normal.');
+
+  }
+
+
+
+  // The source video element the model reads from. It is never shown.
+
+  // Wait until it really has frames: play() alone can resolve before
+
+  // the first frame arrives, and sending an empty video to the model
+
+  // produces no results at all.
+
+  const video = document.createElement('video');
+
+  video.muted = true;
+
+  video.playsInline = true;
+
+  video.srcObject = new MediaStream([sourceTrack]);
+
+  const videoReady = await new Promise<boolean>((resolve) => {
+
+    const timer = window.setTimeout(() => resolve(false), 5000);
+
+    const check = () => {
+
+      if (video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0) {
+
+        window.clearTimeout(timer);
+
+        resolve(true);
+
+      }
+
+    };
+
+    video.addEventListener('loadedmetadata', check);
+
+    video.addEventListener('canplay', check);
+
+    video.play().then(check).catch(() => {
+
+      window.clearTimeout(timer);
+
+      resolve(false);
+
+    });
+
+    // The track may already be flowing, so check right away too.
+
+    check();
+
+  });
+
+  if (!videoReady) {
+
+    try { video.pause(); } catch (e) { /* ignore */ }
+
+    throw new Error('Background effects could not start, your video stays normal.');
+
+  }
+
+  // Size the canvas from the video that is actually flowing, not just
+
+  // from the track settings, which can be 0 before the first frame.
+
   const srcWidth = video.videoWidth;
   const srcHeight = video.videoHeight;
   const aspect = srcHeight / srcWidth;
@@ -403,8 +665,9 @@ export const startBackgroundFx = async (
     erodeCanvas.width = personWidth; erodeCanvas.height = personHeight;
     prevMaskCanvas.width = personWidth; prevMaskCanvas.height = personHeight;
     backdropDirty = true;
-    ctx.imageSmoothingQuality = 'low';
-    personCtx.imageSmoothingQuality = 'low';
+    ctx.imageSmoothingQuality = 'high';
+    personCtx.imageSmoothingQuality = 'high';
+    maskCtx.imageSmoothingQuality = 'medium';
     inputCtx.imageSmoothingQuality = 'low';
   };
   applyTier();
@@ -515,11 +778,18 @@ export const startBackgroundFx = async (
         maskCtx.drawImage(erodeCanvas, 0, 1);
         maskCtx.drawImage(erodeCanvas, 0, -1);
         // Temporal smoothing: last frame mask at low weight.
-        maskCtx.globalAlpha = 0.35;
+        maskCtx.globalAlpha = 0.22;
         maskCtx.drawImage(prevMaskCanvas, 0, 0);
         maskCtx.globalAlpha = 1;
       }
+      // Harden the mask alpha: drawing the mask over itself
+      // pushes soft interior alpha toward solid (0.8 becomes
+      // 0.96), so blurred background no longer bleeds into the
+      // face, hair and shoulders and softens the person. The
+      // eroded edge keeps the halo away in blur mode, dilation
+      // keeps the body whole in gallery mode.
       maskCtx.globalCompositeOperation = 'source-over';
+      maskCtx.drawImage(maskCanvas, 0, 0);
       // Remember this mask for the next frame.
       prevMaskCtx.globalCompositeOperation = 'source-over';
       prevMaskCtx.clearRect(0, 0, personWidth, personHeight);
