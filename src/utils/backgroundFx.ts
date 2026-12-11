@@ -189,6 +189,22 @@ const drawGiinBackdrop = (ctx: CanvasRenderingContext2D, width: number, height: 
 // (three speech-bubble rings, one gold, two silver) smaller like a
 // watermark on the RIGHT. Drawn in the composite itself, never in
 // the mirrored preview layer, so it can never flip.
+
+// The actual GiinMeet logo asset, loaded once. When it finishes
+// loading after a branding canvas was already drawn, the pending
+// redraw callback repaints that canvas with the real logo.
+let realLogo: HTMLImageElement | null = null;
+let logoRedraw: (() => void) | null = null;
+const getRealLogo = (): HTMLImageElement | null => {
+  if (typeof Image === 'undefined') return null;
+  if (!realLogo) {
+    realLogo = new Image();
+    realLogo.src = '/logo.png';
+    realLogo.onload = () => { if (logoRedraw) logoRedraw(); };
+  }
+  return realLogo;
+};
+
 const drawBrandingOverlay = (ctx: CanvasRenderingContext2D, width: number, height: number) => {
   ctx.save();
   ctx.clearRect(0, 0, width, height);
@@ -205,21 +221,17 @@ const drawBrandingOverlay = (ctx: CanvasRenderingContext2D, width: number, heigh
   ctx.fillStyle = 'rgba(250,189,2,0.95)';
   ctx.fillText('Meet', pad + giinW, pad);
   ctx.shadowBlur = 0;
-  // Logo rings, top right, watermark weight.
+  // Real GiinMeet logo (public/logo.png, three speech-bubble rings,
+  // one gold two silver), same small size and top-right position as
+  // the drawn approximation it replaces (Suku, 2026-12-11). Source
+  // rect crops the transparent margin baked into the asset.
   const r = Math.max(9, Math.round(height * 0.038));
-  const cx = width - pad - r * 1.7;
-  const cy = pad + r * 1.15;
-  const rings: Array<[number, number, string]> = [
-    [cx, cy - r * 0.55, 'rgba(250,189,2,0.65)'],
-    [cx - r * 0.62, cy + r * 0.5, 'rgba(226,232,240,0.55)'],
-    [cx + r * 0.62, cy + r * 0.5, 'rgba(203,213,225,0.55)'],
-  ];
-  ctx.lineWidth = Math.max(2, r * 0.22);
-  for (const [x, y, color] of rings) {
-    ctx.beginPath();
-    ctx.arc(x, y, r * 0.72, 0, Math.PI * 2);
-    ctx.strokeStyle = color;
-    ctx.stroke();
+  const size = r * 2.7;
+  const logo = getRealLogo();
+  if (logo && logo.complete && logo.naturalWidth > 0) {
+    ctx.globalAlpha = 0.9;
+    ctx.drawImage(logo, 170, 167, 1650, 1711, width - pad - size, pad, size, size);
+    ctx.globalAlpha = 1;
   }
   ctx.restore();
 };
@@ -382,6 +394,7 @@ export const startBackgroundFx = async (
     backdropCanvas.width = width; backdropCanvas.height = height;
     brandingCanvas.width = width; brandingCanvas.height = height;
     drawBrandingOverlay(brandingCtx, width, height);
+    logoRedraw = () => drawBrandingOverlay(brandingCtx, width, height);
     erodeCanvas.width = personWidth; erodeCanvas.height = personHeight;
     backdropDirty = true;
     ctx.imageSmoothingQuality = 'low';

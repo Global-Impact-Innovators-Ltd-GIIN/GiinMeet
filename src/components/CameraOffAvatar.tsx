@@ -30,12 +30,8 @@ export const CameraOffAvatar: React.FC<{
         background: 'radial-gradient(ellipse 90% 70% at 50% 0%, rgba(250,189,2,0.14), transparent 60%), radial-gradient(ellipse 80% 65% at 50% 115%, rgba(37,99,235,0.28), transparent 65%), linear-gradient(150deg, #0A2456 0%, #001A4C 55%, #050D24 100%)',
       }}
     >
-      {/* GiinMeet three-ring motif, subtle, behind the avatar */}
-      <svg aria-hidden="true" viewBox="0 0 200 120" style={{ position: 'absolute', width: '72%', maxWidth: '340px', opacity: 0.16, pointerEvents: 'none' }}>
-        <circle cx="70" cy="60" r="42" fill="none" stroke="#FABD02" strokeWidth="7" />
-        <circle cx="118" cy="42" r="30" fill="none" stroke="#E2E8F0" strokeWidth="6" />
-        <circle cx="128" cy="82" r="24" fill="none" stroke="#94A3B8" strokeWidth="5" />
-      </svg>
+      {/* Real GiinMeet logo, subtle, behind the avatar */}
+      <img aria-hidden="true" src="/logo.png" alt="" style={{ position: 'absolute', width: '72%', maxWidth: '340px', opacity: 0.16, pointerEvents: 'none' }} />
       <div
         className={speaking ? 'camera-off-avatar speaking' : 'camera-off-avatar'}
         style={{
