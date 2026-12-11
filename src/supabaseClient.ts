@@ -4111,17 +4111,21 @@ export const giinApi = {
 
   // Check waiting status for a participant. On any database error the
   // participant stays 'Waiting' (fail closed), never auto-admitted.
-  checkParticipantStatus: async (participantId: string, meetingId?: string) => {
+  checkParticipantStatus: async (participantId: string, meetingId?: string, guestName?: string) => {
     // Server poll first: the direct anon read below can be refused
     // by row security, which read as Waiting forever even after the
     // host admitted the guest.
     if (meetingId) {
       try {
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timer = controller ? setTimeout(() => controller.abort(), 6000) : null;
         const res = await fetch('/api/meetings/waiting-room', {
           method: 'POST',
+          cache: 'no-store',
+          signal: controller ? controller.signal : undefined,
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'status', meetingId, participantRowId: participantId }),
-        });
+          body: JSON.stringify({ action: 'status', meetingId, participantRowId: participantId, guestName: guestName || undefined }),
+        }).finally(() => { if (timer) clearTimeout(timer); });
         const data = await res.json().catch(() => ({}));
         if (res.ok && data && typeof data.status === 'string') return data.status;
       } catch (e) { /* fall through to the direct read */ }

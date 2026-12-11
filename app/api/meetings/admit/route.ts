@@ -376,6 +376,7 @@ export async function POST(req: NextRequest) {
     // their card in the room (Suku, 2026-12-11). The room list
     // dedupes admitted rows to one card, so this stays one person.
     const duplicateIds: string[] = [participantId];
+    let admittedName = '';
     try {
       const { data: targetRow } = await admin
         .from('meeting_participants')
@@ -390,7 +391,8 @@ export async function POST(req: NextRequest) {
           .eq('meeting_id', meetingId)
           .eq('status', 'Waiting')
           .neq('id', participantId);
-        const targetName = String((targetRow as any).name || '').trim().toLowerCase();
+        admittedName = String((targetRow as any).name || '');
+        const targetName = admittedName.trim().toLowerCase();
         for (const r of (waitingRows || []) as any[]) {
           const samePerson = (targetRow as any).user_id
             ? r.user_id === (targetRow as any).user_id
@@ -422,7 +424,7 @@ export async function POST(req: NextRequest) {
       // One targeted broadcast per duplicate row id, so the guest
       // device hears the decision whichever row it holds.
       for (const targetKey of duplicateIds) {
-        await broadcastToRoom(admin, meetingId, 'waitroom-response', { server: true, targetKey, status });
+        await broadcastToRoom(admin, meetingId, 'waitroom-response', { server: true, targetKey, targetName: admittedName || undefined, status });
       }
       if (settings && typeof settings === 'object') {
         // Security audit: client settings must never override the

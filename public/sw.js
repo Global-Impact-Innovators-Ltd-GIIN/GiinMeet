@@ -11,7 +11,7 @@
 //     those are always live, so a stale cache can never show an old
 //     meeting state or another user's data.
 // Bump CACHE_NAME when the shell changes, so old caches are dropped.
-const CACHE_NAME = 'giinmeet-v2';
+const CACHE_NAME = 'giinmeet-v3';
 const SHELL_URLS = [
   '/',
   '/favicon.ico',

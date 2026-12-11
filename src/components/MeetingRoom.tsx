@@ -12078,8 +12078,8 @@ ${interviewCode}`);
             // untouched and still lists everyone.
             const totalTiles = liveParticipants.length + 1;
             const isPhoneStage = viewportSize.width < 768;
-            const panelWidth = activePanel !== 'none' && !isPhoneStage ? 340 : 0;
-            const stageWidth = Math.max(280, viewportSize.width - panelWidth - (isPhoneStage ? 16 : 48));
+            const panelWidth = activePanel !== 'none' && !isPhoneStage ? 362 : 0;
+            const stageWidth = Math.max(280, viewportSize.width - panelWidth - (isPhoneStage ? 28 : 72));
             const stageHeightBase = Math.max(240, viewportSize.height - (isPhoneStage ? 150 : 175));
             const pageSizeFor = (availH: number): number => {
               if (layoutMode === 'focus') return totalTiles;
@@ -12114,7 +12114,7 @@ ${interviewCode}`);
             const fitGap = isPhoneStage ? 8 : 12;
             const pinnedCount = layoutMode === 'grid' ? effectivePinnedKeys.length : 0;
             const fitCount = Math.max(1, totalTiles - pinnedCount);
-            const fitAvailH = Math.max(200, stageHeightBase - (pinnedCount > 0 ? 215 : 0));
+            const fitAvailH = Math.max(200, stageHeightBase - (isPhoneStage ? 24 : 56) - (pinnedCount > 0 ? 215 : 0));
             const fitKeys = ['local', ...remotePeerKeys].filter(k => layoutMode !== 'grid' || !effectivePinnedKeys.includes(k));
             const tileAspectsList = fitKeys.map(k => tileAspectFor(k));
             const gridFit = fitMixedGrid(tileAspectsList, stageWidth, fitAvailH, fitGap, isPhoneStage);

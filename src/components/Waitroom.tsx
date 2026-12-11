@@ -430,10 +430,12 @@ export const Waitroom: React.FC<WaitroomProps> = ({
     let active = true;
 
     // 1. Database fallback checking (if participantId is available)
+    let checking = false;
     const checkStatus = async () => {
-      if (!participantId || !active) return;
+      if (!active || checking) return;
+      checking = true;
       try {
-        const status = await giinApi.checkParticipantStatus(participantId, meetingId);
+        const status = await giinApi.checkParticipantStatus(participantId, meetingId, displayName);
         if (status === 'Admitted' && active) {
           setWaitingStatus('Admitted');
           localStorage.setItem(`admitted_meeting_${meetingId}`, 'true');
@@ -446,12 +448,12 @@ export const Waitroom: React.FC<WaitroomProps> = ({
         }
       } catch (err) {
         console.error('Waiting status check failure:', err);
+      } finally {
+        checking = false;
       }
     };
 
-    if (participantId) {
-      checkStatus();
-    }
+    checkStatus();
 
     // 2. Instant Broadcast Channel subscription
     const waitChannel = supabase.channel(`sig-webrtc-${meetingId}`, {
@@ -469,7 +471,7 @@ export const Waitroom: React.FC<WaitroomProps> = ({
       })
       .on('broadcast', { event: 'waitroom-response' }, (payload: any) => {
         const data = payload.payload;
-        if (data.targetKey === guestKey || (participantId && data.targetKey === participantId)) {
+        if (data.targetKey === guestKey || (participantId && data.targetKey === participantId) || (data.targetName && displayName && String(data.targetName).trim().toLowerCase() === displayName.trim().toLowerCase())) {
           if (data.status === 'Admitted' && active) {
             setWaitingStatus('Admitted');
             localStorage.setItem(`admitted_meeting_${meetingId}`, 'true');
@@ -501,18 +503,26 @@ export const Waitroom: React.FC<WaitroomProps> = ({
       });
     }, 2000);
 
-    // Standby database polling fallback every 4 seconds
-    const pollInterval = setInterval(() => {
-      if (participantId) {
-        checkStatus();
-      }
-    }, 4000);
+    // Standby database polling fallback every 2 seconds. iPhone
+    // Safari suspends timers when the tab sleeps, so waking the
+    // phone, returning to the tab, or coming back online checks
+    // admission at once instead of waiting for a throttled timer.
+    const pollInterval = setInterval(checkStatus, 2000);
+    const wakeCheck = () => { if (document.visibilityState === 'visible') checkStatus(); };
+    document.addEventListener('visibilitychange', wakeCheck);
+    window.addEventListener('focus', wakeCheck);
+    window.addEventListener('pageshow', wakeCheck);
+    window.addEventListener('online', wakeCheck);
 
     return () => {
       active = false;
       supabase.removeChannel(waitChannel);
       clearInterval(broadcastInterval);
       clearInterval(pollInterval);
+      document.removeEventListener('visibilitychange', wakeCheck);
+      window.removeEventListener('focus', wakeCheck);
+      window.removeEventListener('pageshow', wakeCheck);
+      window.removeEventListener('online', wakeCheck);
     };
   }, [participantId, waitingStatus, meetingDetails, displayName, onAdmitted, onDeclined, guestKey, meetingId]);
 

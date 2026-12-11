@@ -31,7 +31,7 @@ export default function RootLayout({
             still works exactly as before, just without the offline shell. */}
         <script
           dangerouslySetInnerHTML={{
-            __html: `if ('serviceWorker' in navigator) { var hadController = !!navigator.serviceWorker.controller; navigator.serviceWorker.addEventListener('controllerchange', function () { if (hadController && !sessionStorage.getItem('giin_sw_reloaded')) { sessionStorage.setItem('giin_sw_reloaded', '1'); window.location.reload(); } }); window.addEventListener('load', function () { navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(function () {}); }); }`,
+            __html: `if ('serviceWorker' in navigator) { var hadController = !!navigator.serviceWorker.controller; navigator.serviceWorker.addEventListener('controllerchange', function () { var last = Number(sessionStorage.getItem('giin_sw_reloaded_at') || 0); if (hadController && Date.now() - last > 30000) { sessionStorage.setItem('giin_sw_reloaded_at', String(Date.now())); window.location.reload(); } }); window.addEventListener('load', function () { navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).then(function (reg) { reg.update().catch(function () {}); document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') reg.update().catch(function () {}); }); }).catch(function () {}); }); }`,
           }}
         />
       </head>

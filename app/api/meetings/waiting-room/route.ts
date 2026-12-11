@@ -208,8 +208,25 @@ export async function POST(req: NextRequest) {
     // ---- status: a waiting guest polls their own row. ----
     if (action === 'status') {
       const participantRowId = typeof body.participantRowId === 'string' ? body.participantRowId : '';
-      if (!isUuid(participantRowId)) {
+      const guestName = typeof body.guestName === 'string' ? body.guestName.trim().toLowerCase() : '';
+      if (!isUuid(participantRowId) && !guestName) {
         return errorWithSecurity('BAD_REQUEST', 'That participant id is not valid.', 400);
+      }
+      if (!isUuid(participantRowId) && guestName) {
+        // iPhone path: the device may not hold its row id yet.
+        // Admission is for the person, so an admitted guest row
+        // with this name in this meeting admits this device too.
+        const { data: named } = await admin
+          .from('meeting_participants')
+          .select('id,status,user_id,name,updated_at')
+          .eq('meeting_id', meetingId)
+          .order('updated_at', { ascending: false });
+        const mine = (named || []).filter((r: any) => !r.user_id && String(r.name || '').trim().toLowerCase() === guestName);
+        if (mine.some((r: any) => r.status === 'Admitted')) {
+          return jsonWithSecurity({ ok: true, status: 'Admitted' });
+        }
+        const newest = mine[0];
+        return jsonWithSecurity({ ok: true, status: newest?.status || 'Waiting' });
       }
       const { data: row } = await admin
         .from('meeting_participants')
@@ -409,13 +426,14 @@ export async function POST(req: NextRequest) {
       let seatsLeft = maxCapacity - ((admittedCount ?? 0) + 1);
       const { data: waiting } = await admin
         .from('meeting_participants')
-        .select('id')
+        .select('id,name')
         .eq('meeting_id', meetingId)
         .eq('status', 'Waiting')
         .order('updated_at', { ascending: true });
       const rows = (waiting || []) as any[];
       let admitted = 0;
       const admittedIds: string[] = [];
+      const admittedNames = new Map<string, string>();
       for (const row of rows) {
         if (seatsLeft <= 0) break;
         const { error } = await admin
@@ -427,6 +445,7 @@ export async function POST(req: NextRequest) {
           admitted += 1;
           seatsLeft -= 1;
           admittedIds.push(row.id);
+          admittedNames.set(row.id, row.name || '');
         }
       }
       // One targeted broadcast per guest: the guest client only reacts
@@ -437,6 +456,7 @@ export async function POST(req: NextRequest) {
           await broadcastToRoom(admin, meetingId, 'waitroom-response', {
             server: true,
             targetKey: id,
+            targetName: admittedNames.get(id) || undefined,
             status: 'Admitted',
           });
         } catch (e) {

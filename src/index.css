@@ -3018,3 +3018,26 @@ body.giin-data-saver .meeting-card.participant-tile video { filter: grayscale(0.
   .chat-composer { gap: 0.4rem !important; }
   .chat-composer input { font-size: 16px !important; height: 48px !important; padding: 0.7rem 1rem !important; }
 }
+
+/* Nothing cut off (Suku, 2026-12-11): video cards stay fully inside
+   the stage on phone and laptop. Rows never exceed the stage, tiles
+   never exceed the viewport, grid never scrolls sideways. */
+.meeting-grid { overflow-x: hidden !important; box-sizing: border-box; }
+.meeting-tiles { max-width: 100%; box-sizing: border-box; }
+.meeting-tiles.fit-grid .meeting-card {
+  max-width: min(100%, calc(100vw - 32px)) !important;
+  box-sizing: border-box;
+}
+.meeting-grid.speaker-mode .meeting-card.spotlight,
+.meeting-grid.focus-mode .meeting-card.spotlight {
+  max-height: calc(100vh - 270px);
+  max-height: calc(100dvh - 270px);
+}
+@media (max-width: 768px) {
+  .meeting-grid.speaker-mode .meeting-card.spotlight,
+  .meeting-grid.focus-mode .meeting-card.spotlight {
+    max-height: calc(100vh - 240px);
+    max-height: calc(100dvh - 240px);
+  }
+  .meeting-tiles.fit-grid .meeting-card { max-width: calc(100vw - 28px) !important; }
+}
