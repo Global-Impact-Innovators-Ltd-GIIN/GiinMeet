@@ -2200,7 +2200,7 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   const reactionsBtnRef = useRef<HTMLButtonElement | null>(null);
   const reactionsBtnRect = reactionsBtnRef.current?.getBoundingClientRect();
   const reactionsPickerAnchored = !!reactionsBtnRect && reactionsBtnRect.width > 0;
-  const reactionsPickerWidth = 356;
+  const reactionsPickerWidth = 384;
   const reactionsPickerLeft = reactionsBtnRect && reactionsBtnRect.width > 0
     ? Math.min(Math.max(8, reactionsBtnRect.left + reactionsBtnRect.width / 2 - reactionsPickerWidth / 2), Math.max(8, window.innerWidth - reactionsPickerWidth - 8))
     : 0;
@@ -5185,10 +5185,7 @@ ${interviewCode}`);
       emoji: emoji
     });
     triggerReaction(myKey, emoji);
-    // 👏 is the toolbar twin of the soundboard Applause: the 'reaction'
-    // broadcast carries it to everyone, who play it on receipt (above).
-    // Other emoji reactions stay visual-only.
-    if (emoji === '👏') playSynthesizedSound('applause');
+    // Reactions are silent (Suku, 2026-12-11): visual only, no sound.
     // Zoom behaviour: the picker STAYS OPEN. Every click sends the
     // reaction again (click ten times, ten reactions float up), and
     // it closes only on an outside click (useClickOutside on
@@ -6865,6 +6862,8 @@ ${interviewCode}`);
       })
       .on('broadcast', { event: 'play-sound' }, (payload: any) => {
         const data = payload.payload;
+        // Clapping stays silent (Suku, 2026-12-11), even from older clients.
+        if (data.soundType === 'applause') return;
         playSynthesizedSound(data.soundType);
       })
       .on('broadcast', { event: 'applause-rain' }, () => { setRainTrigger(Date.now()); })
@@ -6969,9 +6968,7 @@ ${interviewCode}`);
       .on('broadcast', { event: 'reaction' }, (payload: any) => {
         const data = payload.payload;
         triggerReaction(data.senderKey, data.emoji);
-        // 👏 is the toolbar twin of the soundboard Applause, it plays the
-        // same sound for everyone. Other emoji reactions stay visual-only.
-        if (data.emoji === '👏') playSynthesizedSound('applause');
+        // Reactions are silent (Suku, 2026-12-11): visual only, no sound.
       })
       .on('broadcast', { event: 'new-question' }, (payload: any) => {
         const data = payload.payload;
@@ -9766,6 +9763,7 @@ ${interviewCode}`);
   };
 
   const triggerSoundboard = (soundType: string) => {
+    if (soundType === 'applause') return;
     playSynthesizedSound(soundType);
     broadcastEvent('play-sound', { soundType });
   };
@@ -11603,7 +11601,7 @@ ${interviewCode}`);
                           bottom: '40px',
                           left: `${50 + (r.offset || 0)}%`,
                           transform: 'translateX(-50%)',
-                          fontSize: '3rem',
+                          fontSize: '4rem',
                           pointerEvents: 'none',
                           zIndex: 100
                         }}
@@ -11794,7 +11792,7 @@ ${interviewCode}`);
                       bottom: '40px',
                       left: `${50 + (r.offset || 0)}%`,
                       transform: 'translateX(-50%)',
-                      fontSize: '3rem',
+                      fontSize: '4rem',
                       pointerEvents: 'none',
                       zIndex: 100
                     }}
@@ -12069,7 +12067,7 @@ ${interviewCode}`);
                       bottom: '40px',
                       left: `${50 + (r.offset || 0)}%`,
                       transform: 'translateX(-50%)',
-                      fontSize: '2.5rem',
+                      fontSize: '3.25rem',
                       pointerEvents: 'none',
                       zIndex: 100
                     }}
@@ -12375,7 +12373,7 @@ ${interviewCode}`);
                         bottom: '30px',
                         left: `${50 + (r.offset || 0)}%`,
                         transform: 'translateX(-50%)',
-                        fontSize: '2.5rem',
+                        fontSize: '3.25rem',
                         pointerEvents: 'none',
                         zIndex: 100
                       }}
@@ -15913,7 +15911,6 @@ ${interviewCode}`);
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
                 {[
-                  { id: 'applause', label: t('room.applause') },
                   { id: 'bell', label: t('room.bell_chime') },
                   { id: 'horn', label: t('room.party_horn') },
                   { id: 'alert', label: t('room.warning') },
@@ -17534,7 +17531,7 @@ ${interviewCode}`);
                   boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.5)',
                   zIndex: 9999
                 }}>
-                  <div style={{ display: 'flex', gap: '12px' }}>
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', justifyContent: 'center' }}>
                   {['👏', '👍', '❤️', '😂', '😮', '🎉'].map(emoji => (
                     <button
                       key={emoji}
@@ -17542,12 +17539,12 @@ ${interviewCode}`);
                       style={{
                         background: 'none',
                         border: 'none',
-                        fontSize: '1.5rem',
+                        fontSize: '2rem',
                         cursor: 'pointer',
                         transition: 'transform 0.15s ease',
                         padding: 0,
-                        width: '44px',
-                        height: '44px',
+                        width: '52px',
+                        height: '52px',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center'

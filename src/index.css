@@ -1968,11 +1968,11 @@ button:disabled {
 
 /* Yes and No float as gold word pills on the sender's card. */
 .floating-word-bubble {
-  font-size: 1.05rem !important;
+  font-size: 1.35rem !important;
   font-weight: 800;
   color: #0B1E3A;
   background: #FABD02;
-  padding: 0.3rem 0.85rem;
+  padding: 0.45rem 1.1rem;
   border-radius: 999px;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
   white-space: nowrap;
