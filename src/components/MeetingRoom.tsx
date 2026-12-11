@@ -1224,7 +1224,11 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
     applyCountdownEndsAt(endsAt);
     broadcastCountdown(endsAt);
     try {
-      if (endsAt) localStorage.setItem(`giin_countdown_${meetingId}`, String(endsAt));
+      // Fix 2026-12-12: store when the timer was armed, not just
+      // when it ends. A personal room reuses the same meeting id
+      // every day, so a bare future end time restored on a later
+      // day could end a meeting nobody timed.
+      if (endsAt) localStorage.setItem(`giin_countdown_${meetingId}`, JSON.stringify({ endsAt, armedAt: Date.now() }));
       else localStorage.removeItem(`giin_countdown_${meetingId}`);
     } catch (e) { /* storage is best effort */ }
     triggerToast(minutes ? `Meeting timer set. This meeting ends in ${minutes} minutes.` : 'Meeting timer turned off.');
@@ -1234,7 +1238,7 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
     const endsAt = base + minutes * 60 * 1000;
     applyCountdownEndsAt(endsAt);
     broadcastCountdown(endsAt);
-    try { localStorage.setItem(`giin_countdown_${meetingId}`, String(endsAt)); } catch (e) { /* best effort */ }
+    try { localStorage.setItem(`giin_countdown_${meetingId}`, JSON.stringify({ endsAt, armedAt: Date.now() })); } catch (e) { /* best effort */ }
     triggerToast(`Meeting extended by ${minutes} minutes.`);
   };
   // Arm from the schedule, or restore the host timer after a refresh.
@@ -1242,9 +1246,17 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
     let active = true;
     (async () => {
       try {
-        const saved = Number(localStorage.getItem(`giin_countdown_${meetingId}`) || 0);
-        if (active && saved > Date.now() && !countdownEndsAtRef.current) {
-          applyCountdownEndsAt(saved);
+        // Fix 2026-12-12: only restore a timer armed in the last
+        // 6 hours (a host refresh), never a stale one from an
+        // earlier use of the same room. The old bare-number format
+        // is ignored on purpose: the host can set the timer again,
+        // a surprise end cannot be undone.
+        const rawSaved = localStorage.getItem(`giin_countdown_${meetingId}`);
+        const saved = rawSaved ? JSON.parse(rawSaved) : null;
+        if (active && saved && typeof saved.endsAt === 'number' && typeof saved.armedAt === 'number'
+          && saved.endsAt > Date.now() && Date.now() - saved.armedAt < 6 * 60 * 60 * 1000
+          && !countdownEndsAtRef.current) {
+          applyCountdownEndsAt(saved.endsAt);
           return;
         }
       } catch (e) { /* best effort */ }
@@ -1252,7 +1264,14 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
         const { data } = await giinApi.getMeetingDetails(meetingId);
         if (!active || !data || countdownEndsAtRef.current) return;
         const startMs = data.time ? new Date(data.time).getTime() : NaN;
-        const durationMinutes = parseDurationMinutes(data.duration);
+        // Fix 2026-12-12: only an explicit stored duration arms the
+        // automatic end. parseDurationMinutes falls back to 60 for
+        // a missing or unknown value (null, "Active now"), so every
+        // instant or personal-room meeting with a start time got a
+        // 60-minute hard end nobody set, and the call ended by
+        // itself (2026-12-11 meeting: 09:29 elapsed, 41:10 left).
+        const hasExplicitDuration = typeof data.duration === 'string' && /\d/.test(data.duration);
+        const durationMinutes = hasExplicitDuration ? parseDurationMinutes(data.duration) : 0;
         if (Number.isFinite(startMs) && durationMinutes > 0) {
           const endsAt = startMs + durationMinutes * 60 * 1000;
           // Only arm from the schedule while the planned end is still
@@ -1704,27 +1723,27 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   // stale (stopped) track. Safe to call when LiveKit is not connected ,
   // it simply does nothing.
   const publishLiveKitTrack = async (track: MediaStreamTrack, source: any, attempt = 0) => {
+    if (!track || track.readyState !== 'live') return;
     const room = livekitRoomRef.current;
-    if (!room || !track) return;
-    try {
-      // A camera re-acquired while the room is reconnecting used to be
-      // silently dropped (early return, never retried), the remote side
-      // then never saw video again until the next toggle. Retry a few
-      // times instead: a screen share that never publishes is the
-      // same failure, and the sharer cannot see that nobody sees it.
-      // Phase A (1): bounded, 5 tries, 2 s apart, then give up so a
-      // dead room cannot spin forever.
-      if (room.state !== 'connected') {
-        if (attempt < 5 && track.readyState === 'live') {
-          setTimeout(() => {
-            const retryRoom = livekitRoomRef.current;
-            if (retryRoom && track.readyState === 'live') {
-              void publishLiveKitTrack(track, source, attempt + 1);
-            }
-          }, 2000);
-        }
-        return;
+    // Fix 2026-12-12: a publish attempted before the room object
+    // exists, or while it is still connecting on a slow network,
+    // used to be dropped after about 10 seconds (or at once, when
+    // there was no room yet). The mic then looked on and published
+    // nothing, and unmuting never repaired it (2026-12-11 meeting).
+    // Keep retrying for up to about 3 minutes while the track is
+    // live; the chain stops by itself when the track ends (leave /
+    // teardown stops it), so a dead room cannot spin forever.
+    if (!room || room.state !== 'connected') {
+      if (attempt < 90) {
+        setTimeout(() => {
+          if (track.readyState === 'live') {
+            void publishLiveKitTrack(track, source, attempt + 1);
+          }
+        }, 2000);
       }
+      return;
+    }
+    try {
       const existing = room.localParticipant.getTrackPublication(source);
       if (existing && existing.track) {
         // An ended track is not "already published": unpublish it so the
@@ -1795,7 +1814,7 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
       // verify below then blamed the user. Retry quietly a few times
       // instead, never surfacing it as an error.
       console.warn('[LiveKit] Could not publish track, retrying quietly:', e);
-      if (attempt < 3 && track.readyState === 'live') {
+      if (attempt < 90 && track.readyState === 'live') {
         setTimeout(() => {
           const retryRoom = livekitRoomRef.current;
           if (retryRoom && track.readyState === 'live') {
@@ -4135,6 +4154,18 @@ ${interviewCode}`);
           const audioTrack = stream.getAudioTracks()[0];
           if (videoTrack) await publishLiveKitTrack(videoTrack, Track.Source.Camera);
           if (audioTrack) await publishLiveKitTrack(audioTrack, Track.Source.Microphone);
+        }
+        // Fix 2026-12-12: also publish from the refs. `stream` here is
+        // the closure captured when this effect started (deliberately
+        // not a dependency), so a mic or camera acquired after that
+        // was missing from it and never published on connect. The
+        // helper early-returns when that exact track is already
+        // published, so this is safe on reconnects.
+        if (localVideoTrackRef.current && localVideoTrackRef.current.readyState === 'live') {
+          await publishLiveKitTrack(localVideoTrackRef.current, Track.Source.Camera);
+        }
+        if (localAudioTrackRef.current && localAudioTrackRef.current.readyState === 'live') {
+          await publishLiveKitTrack(localAudioTrackRef.current, Track.Source.Microphone);
         }
         if (livekitScreenTrackRef.current) {
           await publishLiveKitTrack(livekitScreenTrackRef.current, Track.Source.ScreenShare);
@@ -7249,6 +7280,12 @@ ${interviewCode}`);
         }
       })
       .on('broadcast', { event: 'meeting-countdown' }, (payload: any) => {
+        // Fix 2026-12-12: the host is the source of truth for the
+        // timer and sets it locally; a host client never takes a
+        // countdown from the broadcast channel. Before, any
+        // participant could broadcast an end time and the host
+        // client would arm it and end the meeting for everyone.
+        if (isAdminRef.current) return;
         const endsAt = typeof payload.payload?.endsAt === 'number' ? payload.payload.endsAt : null;
         // Ignore heartbeats that repeat the value we already have, so
         // the alert thresholds are not re-armed every 30 seconds.
@@ -7888,6 +7925,10 @@ ${interviewCode}`);
     const admitKey = participantId + ':' + status;
     if (admitInFlightRef.current.has(admitKey)) return;
     admitInFlightRef.current.add(admitKey);
+    // Fix 2026-12-12: the guard is cleared in the finally below, on
+    // every path. Before, a hung admit request left the guard set
+    // and every later tap on that guest silently did nothing.
+    try {
     try {
       const result = await giinApi.admitParticipant(meetingId, participantId, status, {
         isWaitingRoomEnabled,
@@ -7900,7 +7941,6 @@ ${interviewCode}`);
         triggerToast(t('room.that_guest_is_no_longer'));
       }
     } catch (err: any) {
-      admitInFlightRef.current.delete(admitKey);
       triggerToast(err?.message || 'Could not admit the participant - please try again.');
       return;
     }
@@ -7931,9 +7971,11 @@ ${interviewCode}`);
     } catch (err) {
       console.error(err);
     }
-    // Phase 1 (item 4): the call has settled, so the same guest
-    // can be admitted again later if they leave and rejoin.
-    admitInFlightRef.current.delete(admitKey);
+    } finally {
+      // Phase 1 (item 4): the call has settled, so the same guest
+      // can be admitted again later if they leave and rejoin.
+      admitInFlightRef.current.delete(admitKey);
+    }
   };
 
   // Phase D (38): admit everyone waiting, up to the tier capacity.
@@ -8593,6 +8635,11 @@ ${interviewCode}`);
     if (isAudience) return;
     const nextMuted = !isMuted;
     setIsMuted(nextMuted);
+    // Fix 2026-12-12: keep the ref in step now, not in the effect
+    // after render. publishMicTrack reads isMutedRef to set
+    // track.enabled, so republishing below with a stale ref would
+    // publish a disabled (silent) track.
+    isMutedRef.current = nextMuted;
     if (nextMuted) {
       if (localAudioTrackRef.current) {
         localAudioTrackRef.current.enabled = false;
@@ -8612,8 +8659,20 @@ ${interviewCode}`);
             broadcastMediaState({ isMuted: true });
           }
         });
-      } else if (localAudioTrackRef.current) {
-        localAudioTrackRef.current.enabled = true;
+      } else {
+        // Fix 2026-12-12: unmuting must also (re)publish. If the
+        // join-time publish was dropped on a slow connection there
+        // is no LiveKit publication to unmute, and flipping
+        // track.enabled alone left the person looking unmuted and
+        // silent, toggling off and on repeating the same no-op
+        // (2026-12-11 meeting). publishMicTrack is the single mic
+        // funnel and publishLiveKitTrack early-returns when this
+        // exact track is already published, so this is safe.
+        const toPublish = (localAudioTrackRef.current && localAudioTrackRef.current.readyState === 'live')
+          ? localAudioTrackRef.current
+          : raw;
+        toPublish.enabled = true;
+        void publishMicTrack(toPublish);
       }
       // If the host muted us at the LiveKit server, unmute the
       // publication too, or the mic stays silent for everyone even

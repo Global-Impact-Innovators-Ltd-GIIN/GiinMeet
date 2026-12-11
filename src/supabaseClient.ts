@@ -3012,13 +3012,30 @@ export const giinApi = {
     let participantRowId: string | null = null;
     try { participantRowId = localStorage.getItem(`giin_participant_row_${meetingId}`); } catch (e) { /* storage unavailable */ }
     if (!session?.access_token && !participantRowId) {
-      throw new Error('Only the host or a co-host can admit people.');
+      throw new Error('Only the host or a co-host can admit people. Sign in as the host, then tap Admit again.');
     }
-    const res = await fetch('/api/meetings/admit', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ meetingId, participantId, status, accessToken: session?.access_token || undefined, participantRowId: participantRowId || undefined, settings }),
-    });
+    // Fix 2026-12-12: bounded. A hung admit request used to leave
+    // the in-flight guard set in MeetingRoom, so every later tap on
+    // that guest silently did nothing and the button looked dead.
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 10000) : null;
+    let res: Response;
+    try {
+      res = await fetch('/api/meetings/admit', {
+        method: 'POST',
+        cache: 'no-store',
+        signal: controller ? controller.signal : undefined,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ meetingId, participantId, status, accessToken: session?.access_token || undefined, participantRowId: participantRowId || undefined, settings }),
+      });
+    } catch (e: any) {
+      if (e?.name === 'AbortError') {
+        throw new Error('Admitting took too long and was stopped. Check your connection, then tap Admit again.');
+      }
+      throw e;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
     const data = await res.json().catch(() => ({}));
     if (!res.ok || data.error) {
       throw new Error(data.message || data.error || 'Could not admit the participant.');
@@ -4889,14 +4906,35 @@ export const giinApi = {
   // so. Never throws: the caller shows the honest reason instead.
   // The PIN itself is never stored here and never logged.
   getPinStatus: async () => {
+    // Fix 2026-12-12: bounded, like checkParticipantStatus. The
+    // unbounded getSession + fetch could hang forever, and because
+    // App.tsx gates the whole app on this answer, one hung request
+    // locked a signed-in user out completely. Five seconds, then
+    // fail open with an honest reason.
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
-      const res = await fetch(`/api/security/pin?accessToken=${encodeURIComponent(session.access_token)}`);
-      const data = await res.json().catch(() => ({}));
-      return data || { ok: false, reason: 'BAD_RESPONSE' };
+      const work = (async () => {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
+        const res = await fetch(`/api/security/pin?accessToken=${encodeURIComponent(session.access_token)}`, {
+          cache: 'no-store',
+          signal: controller ? controller.signal : undefined,
+        });
+        const data = await res.json().catch(() => ({}));
+        return data || { ok: false, reason: 'BAD_RESPONSE' };
+      })();
+      const timeout = new Promise<{ ok: boolean; reason: string }>((resolve) => {
+        timer = setTimeout(() => {
+          if (controller) controller.abort();
+          resolve({ ok: false, reason: 'TIMEOUT' });
+        }, 5000);
+      });
+      return await Promise.race([work, timeout]);
     } catch (e: any) {
       return { ok: false, reason: String(e?.message || e) };
+    } finally {
+      if (timer) clearTimeout(timer);
     }
   },
 

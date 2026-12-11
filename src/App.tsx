@@ -259,11 +259,31 @@ function App() {
       }
     } catch { /* session storage unavailable: check the server */ }
     let cancelled = false;
+    let settled = false;
+    // Fix 2026-12-12: the check must never hang the whole app. A
+    // hung request used to leave pinGateNeeded null forever, so a
+    // signed-in user sat on "Checking your PIN..." with no error
+    // and no way in (Djamila, 2026-12-11 meeting). After 6 seconds
+    // the gate fails open, exactly as the comment above promises,
+    // and a late answer is ignored so the gate cannot slam shut
+    // mid-meeting.
+    const timer = setTimeout(() => {
+      if (cancelled || settled) return;
+      settled = true;
+      setPinGateNeeded(false);
+    }, 6000);
     giinApi.getPinStatus().then((status: any) => {
-      if (cancelled) return;
+      if (cancelled || settled) return;
+      settled = true;
+      clearTimeout(timer);
       setPinGateNeeded(!!(status?.ok && status.enabled));
+    }).catch(() => {
+      if (cancelled || settled) return;
+      settled = true;
+      clearTimeout(timer);
+      setPinGateNeeded(false);
     });
-    return () => { cancelled = true; };
+    return () => { cancelled = true; clearTimeout(timer); };
   }, [user]);
 
   const handlePinVerified = () => {

@@ -153,15 +153,46 @@ export async function POST(req: NextRequest) {
       }
       callerUserId = user.id;
       isHost = isCurrentHost(meeting, user.id);
+      // Fix 2026-12-12: the client already treats the verified-email
+      // match as host (isMeetingHostForUser, split identity: same
+      // person, two auth UUIDs) and shows them the Admit button.
+      // This route only accepted the exact UUID, so that host saw a
+      // working-looking button the server refused every time and
+      // guests waited outside (2026-12-11 meeting). Accept the same
+      // match here: the caller's own verified auth email against
+      // the meeting creator's profile email. Nothing weaker: an
+      // unverified email never counts.
+      if (!isHost && user.email && (user as any).email_confirmed_at) {
+        const creatorId = meeting.admin_id || meeting.user_id;
+        if (creatorId) {
+          const { data: creatorProfile } = await admin
+            .from('profiles')
+            .select('email')
+            .eq('id', creatorId)
+            .maybeSingle();
+          const creatorEmail = String((creatorProfile as any)?.email || '').trim().toLowerCase();
+          if (creatorEmail && creatorEmail === String(user.email).trim().toLowerCase()) {
+            isHost = true;
+          }
+        }
+      }
       if (!isHost) {
-        const { data: coRow } = await admin
+        // Fix 2026-12-12: limit(1), not maybeSingle(). Duplicate
+        // participant rows are a known recurring state; maybeSingle
+        // errors and returns null on duplicates, which read a real
+        // co-host as not a co-host and refused every admit. CoHost
+        // sorts before Moderator, so a person holding both rows is
+        // read as CoHost.
+        const { data: coRows } = await admin
           .from('meeting_participants')
           .select('id, role')
           .eq('meeting_id', meetingId)
           .eq('user_id', user.id)
           .in('role', ['CoHost', 'Moderator'])
           .eq('status', 'Admitted')
-          .maybeSingle();
+          .order('role', { ascending: true })
+          .limit(1);
+        const coRow = Array.isArray(coRows) ? coRows[0] : null;
         isCoHost = !!coRow;
         callerRoleName = (coRow as any)?.role || null;
       }
@@ -173,7 +204,7 @@ export async function POST(req: NextRequest) {
         .eq('meeting_id', meetingId)
         .maybeSingle();
       if (!grow || grow.status !== 'Admitted' || (grow.role !== 'CoHost' && grow.role !== 'Moderator')) {
-        return NextResponse.json({ error: 'FORBIDDEN', message: 'Only the host or a co-host can admit people.' }, { status: 403 });
+        return NextResponse.json({ error: 'FORBIDDEN', message: 'Only the host or a co-host can admit people. Ask the host to admit them, or to make you a co-host first.' }, { status: 403 });
       }
       isCoHost = true;
       callerUserId = grow.user_id || null;
@@ -181,10 +212,10 @@ export async function POST(req: NextRequest) {
       isHost = isCurrentHost(meeting, grow.user_id);
     }
     if (!isHost && !isCoHost) {
-      return NextResponse.json({ error: 'FORBIDDEN', message: 'Only the host or a co-host can admit people.' }, { status: 403 });
+      return NextResponse.json({ error: 'FORBIDDEN', message: 'Only the host or a co-host can admit people. If you are the host, sign in with the account that created this meeting, then tap Admit again.' }, { status: 403 });
     }
     if (!isHost && !(await hasPerm(admin, meetingId, callerRoleName, 'admit'))) {
-      return NextResponse.json({ error: 'FORBIDDEN', message: 'The host has not given your role permission to admit people.' }, { status: 403 });
+      return NextResponse.json({ error: 'FORBIDDEN', message: 'The host has not given your role permission to admit people. Ask the host to admit them, or to turn on admit permission for your role.' }, { status: 403 });
     }
 
     // Phase 3 (Feature 3) — team meetings: only a team member may be
