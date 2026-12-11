@@ -19,7 +19,7 @@ import { getParticipantInitials } from '../utils/getParticipantInitials';
 import { fitGrid } from '../utils/gridFit';
 import { sortHandRaiseQueue, nextLayoutMode, layoutModeHint } from '../utils/phaseB';
 import { downloadSavedChat } from '../utils/savedChat';
-import { startBackgroundFx, GIIN_BACKDROP_VARIANTS, type BackgroundFxMode, type GiinBackdropVariant } from '../utils/backgroundFx';
+import { startBackgroundFx, preloadBackgroundFx, GIIN_BACKDROP_VARIANTS, type BackgroundFxMode, type GiinBackdropVariant } from '../utils/backgroundFx';
 import { getLocalBrandName } from '../utils/brand';
 import { recordRecentMeeting } from '../utils/recent';
 import { countLocalHighlightsForMeeting, formatHighlightClock, markLocalHighlightServerSaved, newHighlightId, saveLocalHighlight, type MeetingHighlight } from '../utils/highlights';
@@ -466,6 +466,12 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   onMinimizeToggle,
   interview
 }) => {
+  // Warm the background model in the background so Blur applies
+  // near instantly instead of downloading on click (Suku 2026-12-11).
+  useEffect(() => {
+    const t = window.setTimeout(() => { void preloadBackgroundFx(); }, 2500);
+    return () => window.clearTimeout(t);
+  }, []);
   const sigChannelRef = useRef<any>(null);
   // Fix Round 7 (#1): set once our own participant row has been seen
   // in a participants poll - the self-row-gone check only fires after
@@ -5115,20 +5121,23 @@ ${interviewCode}`);
     }
   };
 
-  // Quick feedback for the presenter: yes, no, slower, faster. Counts
-  // show live for everyone and fade after a minute of quiet.
-  const [quickFeedback, setQuickFeedback] = useState<{ yes: number; no: number; slower: number; faster: number; lastAt: number }>({ yes: 0, no: 0, slower: 0, faster: 0, lastAt: 0 });
-  const registerQuickFeedback = (kind: 'yes' | 'no' | 'slower' | 'faster') => {
+  // Yes and No feedback (Suku, 2026-12-11): Slower and Faster are
+  // gone. Yes and No behave like emoji reactions: every click sends
+  // one, it floats up on the sender's video card for everyone, ten
+  // clicks show ten. The live tally shows for the presenter.
+  const [quickFeedback, setQuickFeedback] = useState<{ yes: number; no: number; lastAt: number }>({ yes: 0, no: 0, lastAt: 0 });
+  const registerQuickFeedback = (kind: 'yes' | 'no') => {
     setQuickFeedback(prev => {
       const fresh = Date.now() - prev.lastAt > 60000;
-      const base = fresh ? { yes: 0, no: 0, slower: 0, faster: 0 } : prev;
+      const base = fresh ? { yes: 0, no: 0 } : prev;
       return { ...base, [kind]: base[kind] + 1, lastAt: Date.now() };
     });
   };
-  const sendQuickFeedback = (kind: 'yes' | 'no' | 'slower' | 'faster') => {
+  const sendQuickFeedback = (kind: 'yes' | 'no') => {
     registerQuickFeedback(kind);
+    triggerReaction(myKey, kind === 'yes' ? 'Yes' : 'No');
     if (sigChannelRef.current) {
-      sigChannelRef.current.send({ type: 'broadcast', event: 'quick-feedback', payload: { kind } });
+      sigChannelRef.current.send({ type: 'broadcast', event: 'quick-feedback', payload: { kind, senderKey: myKey } });
     }
   };
 
@@ -6859,8 +6868,12 @@ ${interviewCode}`);
       })
       .on('broadcast', { event: 'quick-feedback' }, (payload: any) => {
         const kind = payload.payload?.kind;
-        if (kind === 'yes' || kind === 'no' || kind === 'slower' || kind === 'faster') {
+        if (kind === 'yes' || kind === 'no') {
           registerQuickFeedback(kind);
+          const senderKey = payload.payload?.senderKey;
+          if (typeof senderKey === 'string' && senderKey) {
+            triggerReaction(senderKey, kind === 'yes' ? 'Yes' : 'No');
+          }
         }
       })
       .on('broadcast', { event: 'agenda-update' }, (payload: any) => {
@@ -11470,7 +11483,7 @@ ${interviewCode}`);
                     {activeReactions.filter(r => r.senderKey === peerKey).map(r => (
                       <div 
                         key={r.id} 
-                        className="floating-emoji-bubble"
+                        className={r.emoji === 'Yes' || r.emoji === 'No' ? 'floating-emoji-bubble floating-word-bubble' : 'floating-emoji-bubble'}
                         style={{
                           position: 'absolute',
                           bottom: '40px',
@@ -11714,7 +11727,7 @@ ${interviewCode}`);
                 {activeReactions.filter(r => r.senderKey === myKey).map(r => (
                   <div 
                     key={r.id} 
-                    className="floating-emoji-bubble"
+                    className={r.emoji === 'Yes' || r.emoji === 'No' ? 'floating-emoji-bubble floating-word-bubble' : 'floating-emoji-bubble'}
                     style={{
                       position: 'absolute',
                       bottom: '40px',
@@ -12016,7 +12029,7 @@ ${interviewCode}`);
                 {activeReactions.filter(r => r.senderKey === myKey).map(r => (
                   <div 
                     key={r.id} 
-                    className="floating-emoji-bubble"
+                    className={r.emoji === 'Yes' || r.emoji === 'No' ? 'floating-emoji-bubble floating-word-bubble' : 'floating-emoji-bubble'}
                     style={{
                       position: 'absolute',
                       bottom: '40px',
@@ -12351,7 +12364,7 @@ ${interviewCode}`);
                   {activeReactions.filter(r => r.senderKey === peerKey).map(r => (
                     <div 
                       key={r.id} 
-                      className="floating-emoji-bubble"
+                      className={r.emoji === 'Yes' || r.emoji === 'No' ? 'floating-emoji-bubble floating-word-bubble' : 'floating-emoji-bubble'}
                       style={{
                         position: 'absolute',
                         bottom: '30px',
@@ -15323,8 +15336,8 @@ ${interviewCode}`);
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '0.5rem', minWidth: 0 }}>
                   {[
                     { id: 'none', label: 'Off' },
-                    { id: 'blur', label: t('room.blur_background') },
-                    { id: 'giin', label: t('room.giin_background') },
+                    { id: 'blur', label: 'Blur' },
+                    { id: 'giin', label: 'Giin' },
                     { id: 'image', label: t('room.custom_background') }
                   ].map(f => (
                     <button
@@ -17432,7 +17445,7 @@ ${interviewCode}`);
                   ))}
                   </div>
                   <div style={{ display: 'flex', gap: '6px', borderTop: '1px solid #1E293B', paddingTop: '8px' }}>
-                    {([['yes', 'Yes'], ['no', 'No'], ['slower', 'Slower'], ['faster', 'Faster']] as const).map(([kind, label]) => (
+                    {([['yes', 'Yes'], ['no', 'No']] as const).map(([kind, label]) => (
                       <button
                         key={kind}
                         onClick={() => sendQuickFeedback(kind)}
@@ -17448,7 +17461,7 @@ ${interviewCode}`);
                           minHeight: '36px',
                         }}
                       >
-                        {label}
+                        {label} {quickFeedback[kind] > 0 ? quickFeedback[kind] : ''}
                       </button>
                     ))}
                   </div>
@@ -18805,7 +18818,7 @@ ${interviewCode}`);
       )}
 
       {/* Quick feedback counts for the presenter */}
-      {Date.now() - quickFeedback.lastAt < 60000 && (quickFeedback.yes + quickFeedback.no + quickFeedback.slower + quickFeedback.faster) > 0 && (
+      {Date.now() - quickFeedback.lastAt < 60000 && (quickFeedback.yes + quickFeedback.no) > 0 && (
         <div style={{
           position: 'fixed',
           top: '64px',
@@ -18826,8 +18839,6 @@ ${interviewCode}`);
         }}>
           <span>Yes {quickFeedback.yes}</span>
           <span>No {quickFeedback.no}</span>
-          <span>Slower {quickFeedback.slower}</span>
-          <span>Faster {quickFeedback.faster}</span>
         </div>
       )}
 

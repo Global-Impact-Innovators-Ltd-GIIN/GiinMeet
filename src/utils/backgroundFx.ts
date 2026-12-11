@@ -76,7 +76,19 @@ const STALL_TIMEOUT_MS = 4000;
 // The person cutout is composited at most this wide: the model output
 // is low resolution anyway, and per-pixel alpha work at full camera
 // resolution would burn CPU for no visible gain.
-const PERSON_LAYER_MAX_WIDTH = 480;
+const PERSON_LAYER_MAX_WIDTH = 512;
+// Output is capped: publishing a 1080p canvas composite costs CPU and
+// uplink for no visible gain on a meeting tile.
+const OUTPUT_MAX_WIDTH = 960;
+// The model only ever sees a downscaled frame. Uploading a full
+// camera frame to it every tick was a major lag source.
+const MODEL_INPUT_MAX_WIDTH = 640;
+// Blurred background is drawn small and upscaled: blur hides the
+// upscale completely and the filter cost drops sharply.
+const BG_LAYER_MAX_WIDTH = 480;
+// Cap processed frames so a slow device degrades to a steady rate
+// instead of juddering at whatever inference speed it manages.
+const MAX_PROCESS_FPS = 25;
 
 declare global {
   interface Window {
@@ -85,6 +97,47 @@ declare global {
 }
 
 let scriptLoadPromise: Promise<void> | null = null;
+// One shared segmenter, created and warmed ahead of time. The model
+// files download from the CDN on first use, which took 10 to 15
+// seconds when that first use was the Blur click itself (Suku,
+// 2026-12-11). Preloading when the room or AV panel opens makes the
+// click near instant.
+let sharedSegmenter: any = null;
+let preloadPromise: Promise<void> | null = null;
+
+const createSegmenter = () => {
+  const SelfieSegmentation = (window as any).SelfieSegmentation;
+  if (!SelfieSegmentation) return null;
+  if (!sharedSegmenter) {
+    sharedSegmenter = new SelfieSegmentation({
+      locateFile: (file: string) =>
+        `https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation@${SEGMENTATION_VERSION}/${file}`,
+    });
+    // Square model: much faster than the landscape model, made for
+    // upper-body framing, which is what a meeting tile shows.
+    sharedSegmenter.setOptions({ modelSelection: 0 });
+  }
+  return sharedSegmenter;
+};
+
+export const preloadBackgroundFx = (): Promise<void> => {
+  if (typeof window === 'undefined') return Promise.resolve();
+  if (preloadPromise) return preloadPromise;
+  preloadPromise = (async () => {
+    await loadSegmentationScript();
+    const segmenter = createSegmenter();
+    if (!segmenter) return;
+    try {
+      const warm = document.createElement('canvas');
+      warm.width = 64; warm.height = 64;
+      const wctx = warm.getContext('2d');
+      if (wctx) { wctx.fillStyle = '#888'; wctx.fillRect(0, 0, 64, 64); }
+      if (typeof segmenter.initialize === 'function') await segmenter.initialize();
+      await segmenter.send({ image: warm });
+    } catch (e) { /* warm-up only, real start retries properly */ }
+  })().catch(() => { preloadPromise = null; });
+  return preloadPromise;
+};
 
 const loadSegmentationScript = (): Promise<void> => {
   if (typeof window === 'undefined') return Promise.reject(new Error('Background effects need a browser.'));
@@ -189,7 +242,7 @@ export const startBackgroundFx = async (
   if (mode === 'image' && !options?.image) {
     throw new Error('Choose a photo first to use it as your background.');
   }
-  await loadSegmentationScript();
+  await preloadBackgroundFx();
   const SelfieSegmentation = (window as any).SelfieSegmentation;
   if (!SelfieSegmentation) {
     throw new Error('Background effects could not be loaded — your video stays normal.');
@@ -226,8 +279,11 @@ export const startBackgroundFx = async (
   }
   // Size the canvas from the video that is actually flowing, not just
   // from the track settings, which can be 0 before the first frame.
-  const width = video.videoWidth;
-  const height = video.videoHeight;
+  const srcWidth = video.videoWidth;
+  const srcHeight = video.videoHeight;
+  const outScale = Math.min(1, OUTPUT_MAX_WIDTH / srcWidth);
+  const width = Math.max(2, Math.round(srcWidth * outScale));
+  const height = Math.max(2, Math.round(srcHeight * outScale));
 
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -236,9 +292,12 @@ export const startBackgroundFx = async (
   if (!ctx) throw new Error('Background effects are not available in this browser, your video stays normal.');
 
   // Offscreen canvas holding the blurred background frame.
+  const bgScale = Math.min(1, BG_LAYER_MAX_WIDTH / width);
+  const bgWidth = Math.max(2, Math.round(width * bgScale));
+  const bgHeight = Math.max(2, Math.round(height * bgScale));
   const bgCanvas = document.createElement('canvas');
-  bgCanvas.width = width;
-  bgCanvas.height = height;
+  bgCanvas.width = bgWidth;
+  bgCanvas.height = bgHeight;
   const bgCtx = bgCanvas.getContext('2d');
   if (!bgCtx) throw new Error('Background effects are not available in this browser, your video stays normal.');
 
@@ -259,6 +318,14 @@ export const startBackgroundFx = async (
   const maskCtx = maskCanvas.getContext('2d', { willReadFrequently: true });
   if (!maskCtx) throw new Error('Background effects are not available in this browser, your video stays normal.');
 
+  // Downscaled frame fed to the model each tick.
+  const inputScale = Math.min(1, MODEL_INPUT_MAX_WIDTH / srcWidth);
+  const inputCanvas = document.createElement('canvas');
+  inputCanvas.width = Math.max(2, Math.round(srcWidth * inputScale));
+  inputCanvas.height = Math.max(2, Math.round(srcHeight * inputScale));
+  const inputCtx = inputCanvas.getContext('2d');
+  if (!inputCtx) throw new Error('Background effects are not available in this browser, your video stays normal.');
+
   let stopped = false;
   let blurStrengthPx = Math.min(30, Math.max(4, options?.blurStrength ?? 14));
   let touchUpStrength = Math.min(1, Math.max(0, options?.touchUp ?? 0));
@@ -268,6 +335,7 @@ export const startBackgroundFx = async (
   let lastResultAt = 0;
   let rafId = 0;
   let sendInFlight = false;
+  let lastSendAt = 0;
 
   let firstFrameResolve!: () => void;
   let firstFrameReject!: (err: Error) => void;
@@ -287,11 +355,10 @@ export const startBackgroundFx = async (
     onFrameError?.();
   };
 
-  const segmenter = new SelfieSegmentation({
-    locateFile: (file: string) =>
-      `https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation@${SEGMENTATION_VERSION}/${file}`,
-  });
-  segmenter.setOptions({ modelSelection: 1 });
+  const segmenter = createSegmenter();
+  if (!segmenter) {
+    throw new Error('Background effects could not be loaded, your video stays normal.');
+  }
   segmenter.onResults((results: any) => {
     if (stopped) return;
     try {
@@ -300,9 +367,9 @@ export const startBackgroundFx = async (
       ctx.clearRect(0, 0, width, height);
       if (mode === 'blur') {
         bgCtx.save();
-        bgCtx.clearRect(0, 0, width, height);
-        bgCtx.filter = `blur(${blurStrengthPx}px)`;
-        bgCtx.drawImage(results.image, 0, 0, width, height);
+        bgCtx.clearRect(0, 0, bgWidth, bgHeight);
+        bgCtx.filter = `blur(${Math.max(2, Math.round(blurStrengthPx * bgScale))}px)`;
+        bgCtx.drawImage(video, 0, 0, bgWidth, bgHeight);
         bgCtx.restore();
         ctx.drawImage(bgCanvas, 0, 0, width, height);
       } else if (mode === 'image' && options?.image) {
@@ -324,18 +391,22 @@ export const startBackgroundFx = async (
       } else {
         personCtx.filter = 'none';
       }
-      personCtx.drawImage(results.image, 0, 0, personWidth, personHeight);
+      personCtx.drawImage(video, 0, 0, personWidth, personHeight);
       personCtx.filter = 'none';
       const personData = personCtx.getImageData(0, 0, personWidth, personHeight);
       maskCtx.clearRect(0, 0, personWidth, personHeight);
+      maskCtx.filter = 'blur(1px)';
       maskCtx.drawImage(results.segmentationMask, 0, 0, personWidth, personHeight);
+      maskCtx.filter = 'none';
       const maskData = maskCtx.getImageData(0, 0, personWidth, personHeight);
       const personPixels = personData.data;
       const maskPixels = maskData.data;
       for (let i = 0; i < personPixels.length; i += 4) {
         // The mask is greyscale: white where the person is, black
-        // elsewhere. Use its brightness as the alpha.
-        personPixels[i + 3] = maskPixels[i];
+        // elsewhere. Use its brightness as the alpha, with a soft
+        // curve so edges feather cleanly instead of haloing.
+        const m = maskPixels[i];
+        personPixels[i + 3] = m <= 32 ? 0 : m >= 224 ? 255 : Math.round(((m - 32) / 192) * 255);
       }
       personCtx.putImageData(personData, 0, 0);
       ctx.drawImage(personCanvas, 0, 0, width, height);
@@ -364,12 +435,15 @@ export const startBackgroundFx = async (
       rafId = requestAnimationFrame(loop);
       return;
     }
-    if (sendInFlight || video.readyState < 2 || video.videoWidth === 0) {
+    const nowMs = performance.now();
+    if (sendInFlight || video.readyState < 2 || video.videoWidth === 0 || nowMs - lastSendAt < 1000 / MAX_PROCESS_FPS) {
       rafId = requestAnimationFrame(loop);
       return;
     }
+    lastSendAt = nowMs;
     sendInFlight = true;
-    segmenter.send({ image: video }).catch(() => {
+    inputCtx.drawImage(video, 0, 0, inputCanvas.width, inputCanvas.height);
+    segmenter.send({ image: inputCanvas }).catch(() => {
       // A bad frame is not a dead model, keep trying.
     }).finally(() => {
       sendInFlight = false;
@@ -414,7 +488,7 @@ export const startBackgroundFx = async (
     cancelAnimationFrame(rafId);
     window.clearInterval(watchdogId);
     window.clearTimeout(firstFrameTimer);
-    try { segmenter.close(); } catch (e) { /* already closed */ }
+    try { segmenter.onResults(() => {}); } catch (e) { /* shared segmenter stays warm for the next start */ }
     try { video.pause(); } catch (e) { /* ignore */ }
     try { video.srcObject = null; } catch (e) { /* ignore */ }
     try { outTrack.stop(); } catch (e) { /* ignore */ }
