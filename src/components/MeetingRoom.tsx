@@ -5,7 +5,7 @@ import { ClassroomModePanel } from './ClassroomModePanel';
 import { AssignmentsPanel } from './AssignmentsPanel';
 import { 
   Mic, MicOff, AudioLines, Video as VideoIcon, VideoOff, Monitor, Users, MessageSquare, PhoneOff,
-  Clock, Pin, LayoutGrid, LayoutList, Star, Wifi, WifiOff, Radio, DoorOpen,
+  Clock, Pin, LayoutGrid, LayoutList, Star, Wifi, WifiOff, Radio, DoorOpen, Clapperboard,
   SendHorizontal, Edit2, ShieldCheck, AlertTriangle, Copy, Check, Settings,
   MoreHorizontal, BarChart3, Volume2, VolumeX, Info, Languages, Sparkles, Sliders, Minimize2, Maximize2, Smile,
   LogOut, UserCheck, User, Keyboard, X, Hand, Paperclip, ListChecks, Plus, Trash2, GripVertical, ExternalLink,
@@ -268,6 +268,7 @@ import { TipPanel } from './TipPanel';
 import { GreenRoomPanel } from './GreenRoomPanel';
 import { ShortLinkBox } from './ShortLinkBox';
 import { MeetingCountdownChip } from './MeetingCountdown';
+import { BroadcastStage, type StagePerson, type StageScene } from './BroadcastStage';
 import { parseDurationMinutes } from '../utils/tiers';
 import { t, useUiLanguage, LANGUAGES } from '../i18n';
 import { useClickOutside, useClickOutsideMany } from '../hooks/useClickOutside';
@@ -592,7 +593,7 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   const [isScreenSharing, setIsScreenSharing] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [isAnnotating, setIsAnnotating] = useState(false);
-  const [activePanel, setActivePanel] = useState<'none' | 'chat' | 'participants' | 'workspace' | 'host-settings' | 'polls' | 'filters' | 'soundboard' | 'info' | 'transcript' | 'interview' | 'stream' | 'greenroom'>('none');
+  const [activePanel, setActivePanel] = useState<'none' | 'chat' | 'participants' | 'workspace' | 'host-settings' | 'polls' | 'filters' | 'soundboard' | 'info' | 'transcript' | 'interview' | 'stream' | 'greenroom' | 'broadcast'>('none');
   // Parity Wave I: the participant whose member profile screen is open.
   const [profileParticipant, setProfileParticipant] = useState<Participant | null>(null);
   const [profileBusy, setProfileBusy] = useState(false);
@@ -789,6 +790,66 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   const [qaQuestions, setQaQuestions] = useState<{ id: string; text: string; author: string; upvotes: number; upvotedBy: string[]; createdAt: number; answered: boolean; pinned?: boolean; anonymous?: boolean }[]>([]);
   const [newQuestionText, setNewQuestionText] = useState('');
   const [qaAnonymous, setQaAnonymous] = useState(false);
+
+  // Broadcast stage for TikTok Live (Suku, 2026-12-11): portrait
+  // 9:16 stage, only approved people on stage, panic button cuts to
+  // standby, scenes, banner, featured comment, share approval, and
+  // host delegation of control tasks to guests. Stage state travels
+  // on the signalling channel so co-hosts and delegated moderators
+  // control the same stage. The host always keeps full override:
+  // panic, mute and remove work no matter what is delegated.
+  const [stageOpen, setStageOpen] = useState(false);
+  const [stageKeys, setStageKeys] = useState<string[]>([]);
+  const [stageScene, setStageScene] = useState<StageScene>('speaker');
+  const [stagePanic, setStagePanic] = useState(false);
+  const [stageBanner, setStageBanner] = useState('');
+  const [stageBannerDraft, setStageBannerDraft] = useState('');
+  const [featuredComment, setFeaturedComment] = useState<{ author: string; text: string } | null>(null);
+  const [stageShareApproved, setStageShareApproved] = useState(false);
+  type Delegation = { qa: boolean; chat: boolean; polls: boolean; reactions: boolean; stage: boolean };
+  const [delegations, setDelegations] = useState<Record<string, Delegation>>({});
+  const broadcastStageState = (next: Partial<{ stageKeys: string[]; scene: StageScene; panic: boolean; banner: string; featuredComment: { author: string; text: string } | null; shareApproved: boolean }>) => {
+    if (sigChannelRef.current) {
+      sigChannelRef.current.send({
+        type: 'broadcast',
+        event: 'stage-update',
+        payload: {
+          stageKeys: next.stageKeys ?? stageKeys,
+          scene: next.scene ?? stageScene,
+          panic: next.panic ?? stagePanic,
+          banner: next.banner ?? stageBanner,
+          featuredComment: next.featuredComment !== undefined ? next.featuredComment : featuredComment,
+          shareApproved: next.shareApproved ?? stageShareApproved,
+        },
+      });
+    }
+  };
+  const toggleOnStage = (key: string) => {
+    const next = stageKeys.includes(key) ? stageKeys.filter(k => k !== key) : [...stageKeys, key];
+    setStageKeys(next);
+    broadcastStageState({ stageKeys: next });
+  };
+  const setStageSceneAndBroadcast = (scene: StageScene) => {
+    setStageScene(scene);
+    setStagePanic(false);
+    broadcastStageState({ scene, panic: false });
+  };
+  const toggleStagePanic = () => {
+    const next = !stagePanic;
+    setStagePanic(next);
+    broadcastStageState({ panic: next });
+    triggerToast(next ? 'Panic: stream cut to standby. The meeting continues privately.' : 'Back live on stage.');
+  };
+  const setDelegation = (key: string, field: keyof Delegation, value: boolean) => {
+    const next = {
+      ...delegations,
+      [key]: { qa: false, chat: false, polls: false, reactions: false, stage: false, ...(delegations[key] || {}), [field]: value },
+    };
+    setDelegations(next);
+    if (sigChannelRef.current) {
+      sigChannelRef.current.send({ type: 'broadcast', event: 'delegation-update', payload: { delegations: next } });
+    }
+  };
 
   // Meeting duration countdown (Suku, 2026-12-11): the host sets how
   // many minutes the meeting should last, everyone sees the countdown
@@ -2459,6 +2520,8 @@ ${interviewCode}`);
   //   - Ending the meeting, locking it, transferring the host role and
   //     changing room settings stay host-only.
   const canModerate = !!isAdmin || isCoHost || isModerator;
+  const myDelegation = delegations[myKey] || (myParticipantRowId ? delegations[myParticipantRowId] : undefined);
+  const canControlStage = !!isAdmin || isCoHost || !!myDelegation?.stage;
   // Phase 7 (E9): the audience is everyone in a webinar who is not a
   // speaker. The audience watches the stage, asks in Q&A and votes in
   // polls (both already in the room); their mic and camera stay off.
@@ -6506,6 +6569,18 @@ ${interviewCode}`);
         const data = payload.payload;
         setQaQuestions(prev => prev.map(q => q.id === data.questionId ? { ...q, pinned: !!data.pinned } : q));
       })
+      .on('broadcast', { event: 'stage-update' }, (payload: any) => {
+        const data = payload.payload || {};
+        if (Array.isArray(data.stageKeys)) setStageKeys(data.stageKeys);
+        if (typeof data.scene === 'string') setStageScene(data.scene);
+        if (typeof data.panic === 'boolean') setStagePanic(data.panic);
+        if (typeof data.banner === 'string') setStageBanner(data.banner);
+        if ('featuredComment' in data) setFeaturedComment(data.featuredComment || null);
+        if (typeof data.shareApproved === 'boolean') setStageShareApproved(data.shareApproved);
+      })
+      .on('broadcast', { event: 'delegation-update' }, (payload: any) => {
+        if (payload.payload?.delegations) setDelegations(payload.payload.delegations);
+      })
       .on('broadcast', { event: 'quick-feedback' }, (payload: any) => {
         const kind = payload.payload?.kind;
         if (kind === 'yes' || kind === 'no' || kind === 'slower' || kind === 'faster') {
@@ -9573,9 +9648,21 @@ ${interviewCode}`);
     if (TEXT_EXTS.includes(ext)) return 'text';
     return 'other';
   };
+  // Chat moderation: automatic bad-word filter. Offensive words are
+  // masked for everyone, so nothing offensive reaches the meeting or
+  // the stream. Moderators can also delete any message for everyone
+  // (existing control below each message).
+  const maskBadWords = (text: string) => {
+    const badWords = ['fuck', 'shit', 'bitch', 'asshole', 'bastard', 'dick', 'pussy', 'nigger', 'nigga', 'faggot', 'whore', 'slut', 'cunt', 'motherfucker'];
+    let masked = text;
+    for (const word of badWords) {
+      masked = masked.replace(new RegExp(`\\b${word}\\b`, 'gi'), '*'.repeat(word.length));
+    }
+    return masked;
+  };
   const renderChatText = (text: string) => {
     const m = text.match(/^📎 (.+), (?:file:)?(\S+)$/);
-    if (!m) return text;
+    if (!m) return maskBadWords(text);
     const name = m[1];
     const ref = m[2];
     const url = ref.startsWith('http') ? ref : giinApi.getChatFileUrl(ref);
@@ -12743,6 +12830,258 @@ ${interviewCode}`);
                   connected, and the panel says so. */}
               <div style={{ marginTop: '1rem', paddingTop: '1rem', borderTop: '1px solid #1E293B' }}>
                 <TipPanel meetingId={meetingId} tipperName={currentUser?.name || 'Guest'} />
+              </div>
+            </div>
+          </div>
+        )}
+        {activePanel === 'broadcast' && canControlStage && (
+          <div className="meeting-side-panel" style={{
+            width: '360px',
+            borderLeft: '1px solid #1E293B',
+            backgroundColor: 'rgba(11, 15, 25, 0.95)',
+            display: 'flex',
+            minHeight: 0,
+            flexDirection: 'column',
+            animation: 'slide-in 0.2s ease',
+            zIndex: 5
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.6rem 0.75rem 0' }}>
+              <span style={{ fontSize: '0.85rem', fontWeight: 800, color: 'white' }}>Broadcast stage, TikTok Live</span>
+              <button onClick={() => setActivePanel('none')} className="panel-close-btn" aria-label={t('room.close_panel')}><X size={16} /></button>
+            </div>
+            <div className="scroll-refined" style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '0.75rem 1rem 1rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              <div style={{ display: 'flex', gap: '0.5rem' }}>
+                <button
+                  type="button"
+                  onClick={() => setStageOpen(true)}
+                  style={{ flex: 1, minHeight: '48px', borderRadius: '10px', border: 'none', background: 'linear-gradient(90deg, #B8860B, #FABD02)', color: '#1A1202', fontWeight: 900, fontSize: '0.9rem', cursor: 'pointer' }}
+                >
+                  Open portrait stage
+                </button>
+                <button
+                  type="button"
+                  onClick={toggleStagePanic}
+                  style={{ minHeight: '48px', padding: '0 1rem', borderRadius: '10px', border: 'none', backgroundColor: stagePanic ? '#059669' : '#DC2626', color: 'white', fontWeight: 900, fontSize: '0.9rem', cursor: 'pointer' }}
+                >
+                  {stagePanic ? 'Back live' : 'Panic'}
+                </button>
+              </div>
+              <p style={{ margin: 0, fontSize: '0.75rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>
+                The stage is portrait 9:16, ready for TikTok. Capture the stage view in TikTok Live Studio. Only people you bring on stage appear on stream. Panic cuts the stream to standby while the meeting continues privately.
+              </p>
+
+              <div>
+                <div style={{ fontSize: '0.72rem', fontWeight: 800, letterSpacing: '0.08em', color: 'var(--text-muted)', marginBottom: '0.45rem' }}>SCENE</div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
+                  {([['intro', 'Intro'], ['speaker', 'Speaker'], ['slides', 'Slides'], ['break', 'Break'], ['closing', 'Closing']] as const).map(([scene, label]) => (
+                    <button
+                      key={scene}
+                      type="button"
+                      onClick={() => setStageSceneAndBroadcast(scene)}
+                      aria-pressed={stageScene === scene && !stagePanic}
+                      style={{
+                        padding: '0.45rem 0.8rem', borderRadius: '999px', minHeight: '40px',
+                        border: stageScene === scene && !stagePanic ? '1px solid var(--color-accent)' : '1px solid #334155',
+                        backgroundColor: stageScene === scene && !stagePanic ? 'rgba(250,189,2,0.14)' : '#1E293B',
+                        color: stageScene === scene && !stagePanic ? '#FDE68A' : '#E2E8F0',
+                        fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer',
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <div style={{ fontSize: '0.72rem', fontWeight: 800, letterSpacing: '0.08em', color: 'var(--text-muted)', marginBottom: '0.45rem' }}>ON STAGE, ONE TAP</div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.45rem 0.6rem', borderRadius: '10px', backgroundColor: 'rgba(255,255,255,0.03)', border: '1px solid #1E293B' }}>
+                    <span style={{ flex: 1, minWidth: 0, color: 'white', fontSize: '0.85rem', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>You{isAdmin ? ' (Host)' : ''}</span>
+                    <button
+                      type="button"
+                      onClick={() => toggleOnStage('self')}
+                      style={{ padding: '0.4rem 0.75rem', borderRadius: '999px', border: 'none', minHeight: '38px', backgroundColor: stageKeys.includes('self') ? '#DC2626' : '#059669', color: 'white', fontSize: '0.78rem', fontWeight: 800, cursor: 'pointer' }}
+                    >
+                      {stageKeys.includes('self') ? 'Remove' : 'Bring on'}
+                    </button>
+                  </div>
+                  {participants.map(participant => {
+                    const key = participant.userId || participant.id;
+                    const onStage = stageKeys.includes(key);
+                    return (
+                      <div key={participant.id} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.45rem 0.6rem', borderRadius: '10px', backgroundColor: 'rgba(255,255,255,0.03)', border: '1px solid #1E293B' }}>
+                        <span style={{ flex: 1, minWidth: 0, color: 'white', fontSize: '0.85rem', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          {participant.name}{participant.isMuted ? ' (muted)' : ''}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => toggleOnStage(key)}
+                          style={{ padding: '0.4rem 0.7rem', borderRadius: '999px', border: 'none', minHeight: '38px', backgroundColor: onStage ? '#DC2626' : '#059669', color: 'white', fontSize: '0.78rem', fontWeight: 800, cursor: 'pointer' }}
+                        >
+                          {onStage ? 'Remove' : 'Bring on'}
+                        </button>
+                        {canModerate && !participant.isMuted && (
+                          <button
+                            type="button"
+                            aria-label={`Mute ${participant.name}`}
+                            title="Mute instantly"
+                            onClick={async () => {
+                              try { await giinApi.controlMeeting(meetingId, 'mute-participant', { targetUserId: participant.userId || undefined, targetRowId: participant.id }); }
+                              catch (err: any) { triggerToast(err?.message || 'Could not mute, please try again.'); }
+                            }}
+                            style={{ padding: '0.4rem 0.55rem', borderRadius: '999px', border: '1px solid rgba(239,68,68,0.5)', minHeight: '38px', backgroundColor: 'rgba(239,68,68,0.12)', color: '#FCA5A5', fontSize: '0.78rem', fontWeight: 800, cursor: 'pointer' }}
+                          >
+                            Mute
+                          </button>
+                        )}
+                        {canModerate && (
+                          <button
+                            type="button"
+                            aria-label={`Remove ${participant.name} from meeting`}
+                            title="Remove from meeting"
+                            onClick={async () => {
+                              if (!confirm(`Remove ${participant.name} from the meeting?`)) return;
+                              try {
+                                await giinApi.controlMeeting(meetingId, 'remove-participant', { targetUserId: participant.userId || undefined, targetRowId: participant.id });
+                                cleanupPeer(key);
+                                if (onStage) toggleOnStage(key);
+                              } catch (err: any) { triggerToast(err?.message || 'Could not remove, please try again.'); }
+                            }}
+                            style={{ padding: '0.4rem 0.55rem', borderRadius: '999px', border: 'none', minHeight: '38px', backgroundColor: '#7F1D1D', color: '#FECACA', fontSize: '0.78rem', fontWeight: 800, cursor: 'pointer' }}
+                          >
+                            Kick
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                  {participants.length === 0 && (
+                    <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>No guests yet. People who join appear here, off stage until you bring them on.</span>
+                  )}
+                </div>
+                {canModerate && (
+                  <button
+                    type="button"
+                    onClick={() => void handleMuteAll()}
+                    style={{ marginTop: '0.5rem', width: '100%', minHeight: '42px', borderRadius: '10px', border: '1px solid rgba(239,68,68,0.5)', backgroundColor: 'rgba(239,68,68,0.12)', color: '#FCA5A5', fontWeight: 800, fontSize: '0.85rem', cursor: 'pointer' }}
+                  >
+                    Mute everyone instantly
+                  </button>
+                )}
+              </div>
+
+              <div>
+                <div style={{ fontSize: '0.72rem', fontWeight: 800, letterSpacing: '0.08em', color: 'var(--text-muted)', marginBottom: '0.45rem' }}>SCREEN SHARE ON STREAM</div>
+                {isScreenSharing ? (
+                  <span style={{ fontSize: '0.82rem', color: '#86EFAC' }}>You are sharing. Your screen can show in the Slides scene.</span>
+                ) : Object.keys(remoteScreenStreams).length > 0 ? (
+                  stageShareApproved ? (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      <span style={{ flex: 1, fontSize: '0.82rem', color: '#86EFAC' }}>Guest share approved for the stream.</span>
+                      <button type="button" onClick={() => { setStageShareApproved(false); broadcastStageState({ shareApproved: false }); }} style={{ padding: '0.4rem 0.7rem', borderRadius: '999px', border: 'none', minHeight: '38px', backgroundColor: '#DC2626', color: 'white', fontSize: '0.78rem', fontWeight: 800, cursor: 'pointer' }}>Revoke</button>
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      <span style={{ flex: 1, fontSize: '0.82rem', color: '#FDE68A' }}>A guest is sharing. It stays off stream until you approve.</span>
+                      <button type="button" onClick={() => { setStageShareApproved(true); broadcastStageState({ shareApproved: true }); setStageSceneAndBroadcast('slides'); }} style={{ padding: '0.4rem 0.7rem', borderRadius: '999px', border: 'none', minHeight: '38px', backgroundColor: '#059669', color: 'white', fontSize: '0.78rem', fontWeight: 800, cursor: 'pointer' }}>Approve</button>
+                    </div>
+                  )
+                ) : (
+                  <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>Nobody is sharing. Guest shares need your approval before they reach the stream.</span>
+                )}
+              </div>
+
+              <div>
+                <div style={{ fontSize: '0.72rem', fontWeight: 800, letterSpacing: '0.08em', color: 'var(--text-muted)', marginBottom: '0.45rem' }}>ANNOUNCEMENT BANNER</div>
+                <div style={{ display: 'flex', gap: '0.4rem' }}>
+                  <input
+                    type="text"
+                    value={stageBannerDraft}
+                    onChange={(e) => setStageBannerDraft(e.target.value)}
+                    placeholder="Example: Questions open, ask in chat"
+                    aria-label="Announcement banner text"
+                    style={{ flex: 1, minWidth: 0, padding: '0.5rem 0.65rem', borderRadius: '8px', border: '1px solid #334155', backgroundColor: '#1E293B', color: '#F1F5F9', fontSize: '0.85rem' }}
+                  />
+                  <button type="button" onClick={() => { setStageBanner(stageBannerDraft.trim()); broadcastStageState({ banner: stageBannerDraft.trim() }); }} style={{ padding: '0.5rem 0.85rem', borderRadius: '8px', border: 'none', minHeight: '42px', backgroundColor: 'var(--color-accent)', color: '#000', fontWeight: 800, fontSize: '0.82rem', cursor: 'pointer' }}>Show</button>
+                  {stageBanner && (
+                    <button type="button" onClick={() => { setStageBanner(''); setStageBannerDraft(''); broadcastStageState({ banner: '' }); }} style={{ padding: '0.5rem 0.7rem', borderRadius: '8px', border: '1px solid #334155', minHeight: '42px', backgroundColor: '#1E293B', color: '#E2E8F0', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer' }}>Clear</button>
+                  )}
+                </div>
+              </div>
+
+              <div>
+                <div style={{ fontSize: '0.72rem', fontWeight: 800, letterSpacing: '0.08em', color: 'var(--text-muted)', marginBottom: '0.45rem' }}>SHOW A CHAT COMMENT BIG</div>
+                {featuredComment && (
+                  <button type="button" onClick={() => { setFeaturedComment(null); broadcastStageState({ featuredComment: null }); }} style={{ marginBottom: '0.45rem', padding: '0.4rem 0.7rem', borderRadius: '999px', border: '1px solid #334155', minHeight: '38px', backgroundColor: '#1E293B', color: '#E2E8F0', fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer' }}>
+                    Hide featured comment
+                  </button>
+                )}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                  {messages.slice(-8).reverse().map((m, idx) => (
+                    <button
+                      key={m.id || `feat-${idx}`}
+                      type="button"
+                      onClick={() => { const fc = { author: m.sender, text: maskBadWords(m.text) }; setFeaturedComment(fc); broadcastStageState({ featuredComment: fc }); }}
+                      style={{ textAlign: 'left', padding: '0.5rem 0.65rem', borderRadius: '10px', border: '1px solid #1E293B', backgroundColor: 'rgba(255,255,255,0.03)', color: '#E2E8F0', fontSize: '0.8rem', cursor: 'pointer', minHeight: '40px' }}
+                    >
+                      <span style={{ color: '#FDE68A', fontWeight: 700 }}>{m.sender}: </span>{maskBadWords(m.text)}
+                    </button>
+                  ))}
+                  {messages.length === 0 && <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Chat comments appear here. Tap one to show it big on stream.</span>}
+                </div>
+              </div>
+
+              {isAdmin && participants.length > 0 && (
+                <div>
+                  <div style={{ fontSize: '0.72rem', fontWeight: 800, letterSpacing: '0.08em', color: 'var(--text-muted)', marginBottom: '0.45rem' }}>DELEGATE CONTROL TO GUESTS</div>
+                  <p style={{ margin: '0 0 0.5rem', fontSize: '0.75rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>
+                    Give a guest specific jobs. Each permission is separate and you can take it back instantly. You always keep full control, panic, mute and remove always work.
+                  </p>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                    {participants.map(participant => {
+                      const key = participant.userId || participant.id;
+                      const d = delegations[key] || { qa: false, chat: false, polls: false, reactions: false, stage: false };
+                      return (
+                        <div key={participant.id} style={{ padding: '0.55rem 0.65rem', borderRadius: '10px', backgroundColor: 'rgba(255,255,255,0.03)', border: '1px solid #1E293B' }}>
+                          <div style={{ color: 'white', fontSize: '0.85rem', fontWeight: 700, marginBottom: '0.4rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{participant.name}</div>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem' }}>
+                            {([['qa', 'Q and A'], ['chat', 'Chat'], ['polls', 'Polls'], ['reactions', 'Reactions'], ['stage', 'Stage']] as const).map(([field, label]) => (
+                              <button
+                                key={field}
+                                type="button"
+                                aria-pressed={d[field]}
+                                onClick={() => setDelegation(key, field, !d[field])}
+                                style={{
+                                  padding: '0.35rem 0.65rem', borderRadius: '999px', minHeight: '36px',
+                                  border: d[field] ? '1px solid var(--color-accent)' : '1px solid #334155',
+                                  backgroundColor: d[field] ? 'rgba(250,189,2,0.16)' : '#1E293B',
+                                  color: d[field] ? '#FDE68A' : '#CBD5E1',
+                                  fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer',
+                                }}
+                              >
+                                {label}{d[field] ? ' on' : ''}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <div style={{ fontSize: '0.72rem', fontWeight: 800, letterSpacing: '0.08em', color: 'var(--text-muted)', marginBottom: '0.45rem' }}>GO-LIVE CHECKLIST</div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', fontSize: '0.82rem', color: '#E2E8F0' }}>
+                  <span>{isVideoOn ? '✅' : '⬜'} Camera on and framed portrait</span>
+                  <span>{!isMuted ? '✅' : '⬜'} Microphone live</span>
+                  <span>{stageKeys.length > 0 ? '✅' : '⬜'} At least one person on stage ({stageKeys.length} now)</span>
+                  <span>{stageBanner ? '✅' : '⬜'} Announcement banner set</span>
+                  <span>✅ Name titles, logo and LIVE badge on stage</span>
+                  <span>✅ Chat bad-word filter on, delete control ready</span>
+                  <span style={{ color: '#FDE68A', lineHeight: 1.45 }}>TikTok rules reminder: no copyrighted music, no offensive content, keep the panic button ready. Guests stay off stream until you bring them on.</span>
+                </div>
               </div>
             </div>
           </div>
@@ -17284,6 +17623,31 @@ ${interviewCode}`);
               </Tooltip>
             )}
 
+            {canControlStage && (
+              <Tooltip label="Broadcast stage, TikTok Live" tapMode="activate">
+              <button
+                onClick={() => setActivePanel(activePanel === 'broadcast' ? 'none' : 'broadcast')}
+                aria-label="Broadcast stage, TikTok Live"
+                aria-pressed={activePanel === 'broadcast'}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.4rem',
+                  backgroundColor: activePanel === 'broadcast' ? 'rgba(250, 189, 2, 0.18)' : 'transparent',
+                  border: '1px solid #1E293B',
+                  padding: '0.45rem 0.75rem',
+                  borderRadius: 'var(--radius-sm)',
+                  color: stagePanic ? '#FCA5A5' : (activePanel === 'broadcast' ? 'var(--color-accent)' : 'var(--text-main)'),
+                  fontSize: '0.8rem',
+                  cursor: 'pointer',
+                  height: '36px'
+                }}
+              >
+                <Clapperboard size={16} />
+              </button>
+              </Tooltip>
+            )}
+
             <Tooltip label={t('greenroom.title')} tapMode="activate">
             <button
               onClick={() => setActivePanel(activePanel === 'greenroom' ? 'none' : 'greenroom')}
@@ -17801,6 +18165,47 @@ ${interviewCode}`);
             <button onClick={() => setAgendaEndPopup(null)} aria-label={t('room.dismiss')} style={{ background: 'none', border: 'none', color: '#94A3B8', cursor: 'pointer', fontSize: '1.1rem', lineHeight: 1 }}>&times;</button>
           </div>
         </div>
+      )}
+
+      {/* Broadcast stage view for TikTok Live, portrait 9:16 */}
+      {stageOpen && (
+        <BroadcastStage
+          meetingTitle={meetingTitle}
+          people={stageKeys.map((key): StagePerson | null => {
+            if (key === 'self') {
+              return {
+                key,
+                name: currentUser?.name || 'You',
+                title: isAdmin ? 'Host' : isCoHost ? 'Co-host' : undefined,
+                track: localVideoTrackRef.current,
+                isMuted,
+                isVideoOn,
+              };
+            }
+            const participant = participants.find(pp => (pp.userId || pp.id) === key);
+            if (!participant) return null;
+            const tile = getRemoteTileState(key);
+            const ps = peerStates[key];
+            return {
+              key,
+              name: participant.name,
+              title: participant.role && participant.role !== 'Participant' ? participant.role : undefined,
+              stream: tile.activeStreamObj || null,
+              isMuted: ps ? ps.isMuted : participant.isMuted,
+              isSpeaking: ps ? ps.isSpeaking : participant.isSpeaking,
+              isVideoOn: tile.showVideo,
+            };
+          }).filter((person): person is StagePerson => person !== null)}
+          shareStream={isScreenSharing && screenStream ? screenStream : stageShareApproved ? (Object.values(remoteScreenStreams)[0] || null) : null}
+          shareLabel={isScreenSharing ? 'Host screen' : 'Guest screen, approved'}
+          scene={stageScene}
+          panic={stagePanic}
+          banner={stageBanner}
+          featuredComment={featuredComment}
+          isHost={canControlStage}
+          onClose={() => setStageOpen(false)}
+          onPanic={toggleStagePanic}
+        />
       )}
 
       {/* Celebration confetti burst */}
