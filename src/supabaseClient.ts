@@ -64,12 +64,22 @@ export const getMeetingRoomSlug = (meetingId: string): string => `meet-${meeting
 // included when the meeting actually has one - an open meeting (no
 // passcode) gets a clean link with no passcode parameter, so guests are
 // never asked for a code that does not exist.
-export const buildJoinLink = (meetingId: string, passcode?: string | null): string => {
-  // Short Google Meet style link everywhere (Suku, 2026-12-11):
-  // giinmeet.nimdaukus.com/abc-defg-hij. The passcode gate and
-  // waiting room still apply at join. Old long links keep working.
+// One canonical link per room (Suku, 2026-12-11): a personal room
+// session always shows its permanent slug link, the exact link on
+// the dashboard, in the room, in share buttons and calendar invites.
+// Other meetings show the short abc-defg-hij code link.
+export const rememberMeetingSlug = (meetingId: string, slug: string) => {
+  try { if (meetingId && slug) localStorage.setItem(`giin_meeting_slug_${meetingId}`, slug); } catch { /* storage unavailable */ }
+};
+export const meetingSlugFor = (meetingId: string): string | null => {
+  try { return localStorage.getItem(`giin_meeting_slug_${meetingId}`); } catch { return null; }
+};
+
+export const buildJoinLink = (meetingId: string, passcode?: string | null, personalSlug?: string | null): string => {
   void passcode;
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://giinmeet.nimdaukus.com';
+  const slug = personalSlug || meetingSlugFor(meetingId);
+  if (slug) return `${origin}/${slug}`;
   return `${origin}/${meetingCodeForId(meetingId)}`;
 };
 

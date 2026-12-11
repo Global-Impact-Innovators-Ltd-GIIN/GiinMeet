@@ -1271,7 +1271,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       <button
                         onClick={async () => {
                           const full = await withHostPasscode(meeting);
-                          const shareableLink = buildJoinLink(full.id, full.passcode);
+                          const shareableLink = buildJoinLink(full.id, full.passcode, full.personal_room_slug);
                           navigator.clipboard.writeText(shareableLink);
                           setCopiedHistoryId(meeting.id);
                           setTimeout(() => setCopiedHistoryId(null), 2000);
@@ -2135,7 +2135,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     return;
                   }
                   const full = await withHostPasscode(inviteMeeting);
-                  const link = buildJoinLink(full.id, full.passcode);
+                  const link = buildJoinLink(full.id, full.passcode, full.personal_room_slug);
                   const subject = encodeURIComponent(t('dash.invite_subject', { v1: full.title, v2: getLocalBrandName() }));
                   const body = encodeURIComponent(t('dash.please_join_my_video_meeting', { v1: getLocalBrandName(), v2: full.title, v3: new Date(full.time).toLocaleString(), v4: link, v5: full.id, v6: full.passcode || 'none - open link' }));
                   window.location.href = `mailto:${inviteEmail.trim()}?subject=${subject}&body=${body}`;
@@ -2171,7 +2171,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               style={{ width: '100%', justifyContent: 'center' }}
               onClick={async () => {
                 const full = await withHostPasscode(inviteMeeting);
-                navigator.clipboard.writeText(buildJoinLink(full.id, full.passcode));
+                navigator.clipboard.writeText(buildJoinLink(full.id, full.passcode, full.personal_room_slug));
                 setInviteNote('Invite link copied, paste it anywhere (WhatsApp, chat, email).');
               }}
             >
@@ -2197,7 +2197,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   style={{ flex: 1, justifyContent: 'center' }}
                   onClick={async () => {
                     const full = await withHostPasscode(inviteMeeting);
-                    const link = buildJoinLink(full.id, full.passcode);
+                    const link = buildJoinLink(full.id, full.passcode, full.personal_room_slug);
                     window.open(buildWhatsAppInviteUrl(full, link, invitePhone, getLocalBrandName()), '_blank', 'noopener,noreferrer');
                     setInviteNote('WhatsApp opened with the invitation ready to send.');
                   }}
@@ -2227,7 +2227,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                           meetingId: full.id,
                           phone,
                           accessToken: session?.access_token,
-                          link: buildJoinLink(full.id, full.passcode),
+                          link: buildJoinLink(full.id, full.passcode, full.personal_room_slug),
                           title: full.title,
                           time: full.time,
                         }),
@@ -2493,11 +2493,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   readOnly
                   className="premium-input"
                   style={{ fontSize: '0.8rem', backgroundColor: 'rgba(0,0,0,0.1)', flex: 1 }}
-                  value={buildJoinLink(scheduledMeetingDetails.id, scheduledMeetingDetails.passcode)}
+                  value={buildJoinLink(scheduledMeetingDetails.id, scheduledMeetingDetails.passcode, (scheduledMeetingDetails as any).personal_room_slug)}
                 />
                 <button
                   onClick={() => {
-                    const link = buildJoinLink(scheduledMeetingDetails.id, scheduledMeetingDetails.passcode);
+                    const link = buildJoinLink(scheduledMeetingDetails.id, scheduledMeetingDetails.passcode, (scheduledMeetingDetails as any).personal_room_slug);
                     void copyTextHonest('link', link);
                   }}
                   className={`premium-btn ${copiedSuccessId === 'link' ? 'premium-btn-accent' : 'premium-btn-secondary'}`}
@@ -2512,7 +2512,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
             {/* Copy Invitation Details Button */}
             <button
               onClick={() => {
-                const link = buildJoinLink(scheduledMeetingDetails.id, scheduledMeetingDetails.passcode);
+                const link = buildJoinLink(scheduledMeetingDetails.id, scheduledMeetingDetails.passcode, (scheduledMeetingDetails as any).personal_room_slug);
                 const timeStr = (() => {
                   try {
                     return new Date(scheduledMeetingDetails.time).toLocaleString();

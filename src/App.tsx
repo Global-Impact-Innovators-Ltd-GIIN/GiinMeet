@@ -43,7 +43,7 @@ import { InterviewSetup } from './components/InterviewSetup';
 import { InterviewReport } from './components/InterviewReport';
 import { TestsPanel } from './components/TestsPanel';
 import { InterviewPracticeRoom } from './components/InterviewPracticeRoom';
-import { giinApi, supabase, getTransparentLogo, getSystemSettings, isMeetingHost, isMeetingHostForUser } from './supabaseClient';
+import { giinApi, supabase, getTransparentLogo, getSystemSettings, isMeetingHost, isMeetingHostForUser, rememberMeetingSlug } from './supabaseClient';
 import { applyAccentColor, applyBorderRadius, applyFont, applyUiStyle } from './utils/theme';
 import { completeCallLocal, completeLatestDialing, loadCallHistory, markCallAnswered, markLatestDialingAnswered, recordCallStart } from './utils/callHistory';
 import { loadAndApplySharedBrand } from './utils/brand';
@@ -1060,6 +1060,7 @@ function App() {
         setResolvingPersonalRoom(true);
         try {
           const resolved = await giinApi.resolvePersonalRoom(slug);
+          rememberMeetingSlug(resolved.meetingId, slug);
           setResolvingPersonalRoom(false);
           window.location.hash = `#/join?id=${resolved.meetingId}`;
         } catch (e: any) {

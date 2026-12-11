@@ -300,7 +300,7 @@ export const clearStoredBreakout = (meetingId: string) => {
   try { sessionStorage.removeItem(breakoutStorageKey(meetingId)); } catch (e) { /* ignore */ }
 };
 
-import { giinApi, supabase, ensureMeetingRoom, generateMeetingPasscode, buildJoinLink, buildWhatsAppInviteUrl, isMeetingHostForUser, getSystemSettings, getMeetingRoomSlug } from '../supabaseClient';
+import { giinApi, supabase, ensureMeetingRoom, generateMeetingPasscode, buildJoinLink, rememberMeetingSlug, buildWhatsAppInviteUrl, isMeetingHostForUser, getSystemSettings, getMeetingRoomSlug } from '../supabaseClient';
 import { LiveStreamPanel } from './LiveStreamPanel';
 import { TipPanel } from './TipPanel';
 import { GreenRoomPanel } from './GreenRoomPanel';
@@ -641,6 +641,19 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   const [isAnnotating, setIsAnnotating] = useState(false);
   const [activePanel, setActivePanel] = useState<'none' | 'chat' | 'participants' | 'workspace' | 'host-settings' | 'polls' | 'filters' | 'soundboard' | 'info' | 'transcript' | 'interview' | 'stream' | 'greenroom' | 'broadcast'>('none');
   const [studioOpen, setStudioOpen] = useState(false);
+  const [, setSlugTick] = useState(0);
+  useEffect(() => {
+    let active = true;
+    supabase.from('meetings').select('personal_room_slug').eq('id', meetingId).maybeSingle()
+      .then(({ data }: any) => {
+        if (active && data?.personal_room_slug) {
+          rememberMeetingSlug(meetingId, data.personal_room_slug);
+          setSlugTick(v => v + 1);
+        }
+      }).catch(() => {});
+    return () => { active = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [meetingId]);
   const [chromeVisible, setChromeVisible] = useState(true);
   const chromeTimerRef = useRef<number | null>(null);
   const isMobileRoom = typeof window !== 'undefined' && (window.innerWidth < 900 || window.matchMedia('(pointer: coarse)').matches);
