@@ -33,6 +33,7 @@ import { HighlightsPanel } from './components/HighlightsPanel';
 import { ScheduleSection } from './components/ScheduleSection';
 import { LanguageSwitcher } from './components/LanguageSwitcher';
 import { t, useUiLanguage } from './i18n';
+import { startFitText } from './fitText';
 import { useClickOutside } from './hooks/useClickOutside';
 import { Waitroom } from './components/Waitroom';
 import { PreJoinCheck } from './components/PreJoinCheck';
@@ -167,6 +168,7 @@ function App() {
   const [preJoinVideoOn, setPreJoinVideoOn] = useState(true);
   const [preJoinAudioOn, setPreJoinAudioOn] = useState(true);
   const [joinMeetingTitle, setJoinMeetingTitle] = useState('GIIN MEET Call');
+  useEffect(() => startFitText(), []);
   useEffect(() => {
     if (!joinMeetingData) return;
     setPreJoinDone(false);

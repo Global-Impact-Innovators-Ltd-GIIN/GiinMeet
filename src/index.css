@@ -2836,3 +2836,21 @@ body.giin-data-saver .meeting-card.participant-tile video { filter: grayscale(0.
 .giin-immersive.chrome-hidden .meeting-toolbar {
   opacity: 0; transform: translateY(100%); pointer-events: none; position: absolute; bottom: 0; left: 0; right: 0; z-index: 60;
 }
+
+/* Auto shrink to fit (Suku, 2026-12-11): labels stay one line and
+   shrink inside their space in English, French and Kinyarwanda.
+   The fit engine in src/fitText.ts scales the font; these rules
+   give it a bounded box to measure. */
+.meeting-toolbar button,
+[role="tab"],
+.broadcast-tool-tile {
+  min-width: 0;
+}
+.meeting-toolbar button > span,
+[role="tab"] > span,
+.broadcast-tool-tile > span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
