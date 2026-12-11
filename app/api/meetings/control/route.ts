@@ -1,6 +1,6 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest, NextResponse, after } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-import { RoomServiceClient } from 'livekit-server-sdk';
+import { RoomServiceClient, TrackType } from 'livekit-server-sdk';
 import { checkRateLimit, isUuid, readJsonBody } from '../../_lib/security';
 
 // Room controls, host-verified server-side. (Fix Round 7, findings
@@ -226,39 +226,67 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // Phase A (4): also remove the kicked participant from the LiveKit
-    // room itself, so their media stops at the server even if their
-    // client is dead or misses the broadcast — a kicked guest used to
-    // linger in the room until their own client reacted. Best-effort
-    // only: the row removal above + the broadcast are what eject them,
-    // and a LiveKit failure here never fails the kick. They may be in
-    // a breakout room, so try the main room and each breakout room,
-    // and both identity forms (user id for signed-in users, row id
-    // for guests — the LiveKit identity is one or the other).
-    if (action === 'remove-participant' && rowDeleted) {
-      try {
-        const lkUrl = process.env.LIVEKIT_URL;
-        const lkKey = process.env.LIVEKIT_API_KEY;
-        const lkSecret = process.env.LIVEKIT_API_SECRET;
-        if (lkUrl && lkKey && lkSecret) {
-          const { data: roomRow } = await admin.from('rooms').select('slug').eq('slug', 'meet-' + meetingId).eq('is_active', true).maybeSingle();
-          const mainSlug = (roomRow as any)?.slug || ('meet-' + meetingId);
-          const roomService = new RoomServiceClient(lkUrl, lkKey, lkSecret);
-          const identities = Array.from(new Set([targetUserId, targetRowId].filter(Boolean))) as string[];
-          const roomSlugs = [mainSlug, 1, 2, 3, 4, 5].map(n => typeof n === 'number' ? `${mainSlug}-breakout-${n}` : n);
-          for (const slug of roomSlugs) {
-            for (const identity of identities) {
-              try { await roomService.removeParticipant(slug, identity); } catch (e) {
-    if (e instanceof Error && e.message === 'PAYLOAD_TOO_LARGE') {
-      return NextResponse.json({ error: 'PAYLOAD_TOO_LARGE', message: 'That request is too large.' }, { status: 413 });
-    } /* not in this room: try the next */ }
-            }
+    // LiveKit enforcement, in parallel and after the response
+    // (Suku, 2026-12-11: Remove was slow, and host mute must be
+    // instant authority with no acceptance step). The old code
+    // awaited up to twelve sequential LiveKit removals (six rooms
+    // times two identity forms, most of them failing round trips)
+    // BEFORE broadcasting, so the person lingered. Now every attempt
+    // runs at once and none of it blocks the broadcast or the host.
+    // Mute is enforced at the LiveKit server too, so the mic is off
+    // even if the target client is slow, and unmute stays the
+    // person's own choice on their device.
+    const livekitWork = async () => {
+      const lkUrl = process.env.LIVEKIT_URL;
+      const lkKey = process.env.LIVEKIT_API_KEY;
+      const lkSecret = process.env.LIVEKIT_API_SECRET;
+      if (!lkUrl || !lkKey || !lkSecret) return;
+      const { data: roomRow } = await admin.from('rooms').select('slug').eq('slug', 'meet-' + meetingId).eq('is_active', true).maybeSingle();
+      const mainSlug = (roomRow as any)?.slug || ('meet-' + meetingId);
+      const roomService = new RoomServiceClient(lkUrl, lkKey, lkSecret);
+      const roomSlugs = [mainSlug, 1, 2, 3, 4, 5].map(n => typeof n === 'number' ? `${mainSlug}-breakout-${n}` : n);
+      const identities = Array.from(new Set([targetUserId, targetRowId].filter(Boolean))) as string[];
+      const jobs: Promise<unknown>[] = [];
+      if (action === 'remove-participant' && rowDeleted) {
+        for (const slug of roomSlugs) {
+          for (const identity of identities) {
+            jobs.push(roomService.removeParticipant(slug, identity).catch(() => null));
           }
         }
+      }
+      if (action === 'mute-participant') {
+        for (const slug of roomSlugs) {
+          for (const identity of identities) {
+            jobs.push((async () => {
+              const info = await roomService.getParticipant(slug, identity);
+              await Promise.all((info.tracks || [])
+                .filter((tr: any) => tr.type === TrackType.AUDIO)
+                .map((tr: any) => roomService.mutePublishedTrack(slug, identity, tr.sid, true).catch(() => null)));
+            })().catch(() => null));
+          }
+        }
+      }
+      if (action === 'mute-all') {
+        const hostIdentity = meeting.admin_id || meeting.user_id;
+        for (const slug of roomSlugs) {
+          jobs.push((async () => {
+            const list = await roomService.listParticipants(slug);
+            await Promise.all(list
+              .filter((pt: any) => pt.identity !== hostIdentity)
+              .flatMap((pt: any) => (pt.tracks || [])
+                .filter((tr: any) => tr.type === TrackType.AUDIO)
+                .map((tr: any) => roomService.mutePublishedTrack(slug, pt.identity, tr.sid, true).catch(() => null))));
+          })().catch(() => null));
+        }
+      }
+      await Promise.allSettled(jobs);
+    };
+    if (action === 'remove-participant' || action === 'mute-participant' || action === 'mute-all') {
+      try {
+        after(livekitWork);
       } catch (e) {
-    if (e instanceof Error && e.message === 'PAYLOAD_TOO_LARGE') {
-      return NextResponse.json({ error: 'PAYLOAD_TOO_LARGE', message: 'That request is too large.' }, { status: 413 });
-    } /* LiveKit removal is best-effort: the kick already stands */ }
+        void livekitWork().catch(() => null);
+      }
     }
 
     // Broadcast the control event with the server marker. Receivers

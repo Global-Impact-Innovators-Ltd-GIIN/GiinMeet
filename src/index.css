@@ -22,7 +22,7 @@
   --border-color: #E2E8F0;
   
   --text-main: #1E293B;
-  --text-muted: #64748B;
+  --text-muted: #4B5D75;
   --text-inverse: #FFFFFF;
 
   /* Meeting-room stage: light grey in light mode, near-black in dark
@@ -68,7 +68,7 @@
   --color-primary-hover: #2563EB;
   
   --text-main: #F1F5F9;
-  --text-muted: #94A3B8;
+  --text-muted: #B0BFD4;
   --text-inverse: #FFFFFF;       /* White text for contrast on bright blue buttons */
 
   /* Meeting-room stage, dark mode: the previous fixed dark gradient. */
@@ -134,7 +134,7 @@
   --bg-card: #0f141f;
   --border-color: #1e293b;
   --text-main: #F1F5F9;
-  --text-muted: #94A3B8;
+  --text-muted: #B0BFD4;
   /* Dark glass: without this the glass panels fell back to the light
      :root --glass-bg (white 70%) while the text vars are light, so the
      Settings Hub panel was white text on a washed out light grey. */
@@ -167,7 +167,7 @@
   --bg-card: rgba(17, 24, 39, 0.85);
   --border-color: rgba(255, 255, 255, 0.05);
   --text-main: #F1F5F9;
-  --text-muted: #94A3B8;
+  --text-muted: #B0BFD4;
   /* Dark glass, same reason as bento-grid: the glass panels must stay
      dark under this dark theme or their light text washes out. */
   --glass-bg: rgba(17, 24, 39, 0.9);
@@ -441,7 +441,7 @@
   --bg-card: rgba(10, 14, 26, 0.92);
   --border-color: rgba(var(--color-accent-rgb), 0.35);
   --text-main: #e6edf7;
-  --text-muted: #8b98ad;
+  --text-muted: #A8B6CC;
 }
 [data-ui-style="cyberpunk-glow"] .app-sidebar {
   border-right: 1px solid rgba(var(--color-accent-rgb), 0.45);
@@ -830,6 +830,40 @@ h1, h2, h3, h4, h5, h6 {
   border-color: rgba(255, 255, 255, 0.35);
   background-color: rgba(255, 255, 255, 0.06);
 }
+/* Meeting side panels are always near-black, in every theme, but the
+   text variables follow the theme: in the light theme that put dark
+   navy text and icons on a dark panel, very dim (Suku, 2026-12-11,
+   Classroom mode in Participants). Scope readable light-on-dark
+   colours to the panels themselves. Secondary text is a brighter
+   readable grey, not pure white. */
+.meeting-side-panel {
+  --text-main: #F1F5F9;
+  --text-muted: #B6C2D6;
+  --border-color: rgba(255, 255, 255, 0.18);
+  color: var(--text-main);
+}
+.meeting-side-panel .premium-btn-secondary {
+  color: #F1F5F9;
+  border-color: rgba(255, 255, 255, 0.32);
+  background-color: rgba(255, 255, 255, 0.05);
+}
+.meeting-side-panel .premium-btn-secondary:hover {
+  background-color: rgba(255, 255, 255, 0.11);
+  border-color: rgba(255, 255, 255, 0.5);
+}
+.meeting-side-panel input::placeholder,
+.meeting-side-panel textarea::placeholder {
+  color: #9FB0C6;
+  opacity: 1;
+}
+input::placeholder, textarea::placeholder {
+  color: var(--text-muted);
+  opacity: 0.95;
+}
+button:disabled {
+  opacity: 0.62;
+}
+
 .meeting-topbar .premium-btn-secondary:hover {
   background-color: rgba(255, 255, 255, 0.12);
   border-color: rgba(255, 255, 255, 0.55);

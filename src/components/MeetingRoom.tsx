@@ -1979,8 +1979,9 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
     setBusyControlKey(p.id);
     setProfileBusy(true);
     try {
-      await giinApi.controlMeeting(meetingId, 'remove-participant', { targetUserId: p.userId || undefined, targetRowId: p.id });
       cleanupPeer(p.userId || p.id);
+      setParticipants(prev => prev.filter(x => x.id !== p.id));
+      await giinApi.controlMeeting(meetingId, 'remove-participant', { targetUserId: p.userId || undefined, targetRowId: p.id });
       loadRemovedParticipants();
       setProfileParticipant(null);
     } catch (err: any) {
@@ -6645,7 +6646,7 @@ ${interviewCode}`);
           if (localAudioTrackRef.current) {
             localAudioTrackRef.current.enabled = false;
           }
-          alert(t('room.the_host_has_muted_everyone'));
+          triggerToast(t('room.the_host_has_muted_everyone'));
         }
       })
       .on('broadcast', { event: 'mute-participant' }, (payload: any) => {
@@ -6660,7 +6661,7 @@ ${interviewCode}`);
           if (localAudioTrackRef.current) {
             localAudioTrackRef.current.enabled = false;
           }
-          alert(t('room.you_have_been_muted_by'));
+          triggerToast(t('room.you_have_been_muted_by'));
         }
       })
       .on('broadcast', { event: 'remove-participant' }, async (payload: any) => {
@@ -6701,7 +6702,7 @@ ${interviewCode}`);
           if (localVideoTrackRef.current) {
             localVideoTrackRef.current.enabled = false;
           }
-          alert(t('room.the_host_has_disabled_everyones'));
+          triggerToast(t('room.the_host_has_disabled_everyones'));
         }
       })
       .on('broadcast', { event: 'play-sound' }, (payload: any) => {
@@ -8241,6 +8242,20 @@ ${interviewCode}`);
       } else if (localAudioTrackRef.current) {
         localAudioTrackRef.current.enabled = true;
       }
+      // If the host muted us at the LiveKit server, unmute the
+      // publication too, or the mic stays silent for everyone even
+      // though our own tile shows unmuted. Unmuting is our choice.
+      try {
+        const room = livekitRoomRef.current;
+        const pubs = room?.localParticipant?.trackPublications;
+        if (pubs) {
+          pubs.forEach((pub: any) => {
+            if (pub?.kind === 'audio' && pub?.track && typeof pub.track.unmute === 'function') {
+              void pub.track.unmute().catch(() => null);
+            }
+          });
+        }
+      } catch (e) { /* local unmute above still stands */ }
     }
 
     // Broadcast audio state change (through the helper: it reads the live
@@ -13386,9 +13401,10 @@ ${interviewCode}`);
                             onClick={async () => {
                               if (!confirm(`Remove ${participant.name} from the meeting?`)) return;
                               try {
-                                await giinApi.controlMeeting(meetingId, 'remove-participant', { targetUserId: participant.userId || undefined, targetRowId: participant.id });
                                 cleanupPeer(key);
+                                setParticipants(prev => prev.filter(x => x.id !== participant.id));
                                 if (onStage) toggleOnStage(key);
+                                await giinApi.controlMeeting(meetingId, 'remove-participant', { targetUserId: participant.userId || undefined, targetRowId: participant.id });
                               } catch (err: any) { triggerToast(err?.message || 'Could not remove, please try again.'); }
                             }}
                             style={{ padding: '0.4rem 0.55rem', borderRadius: '999px', border: 'none', minHeight: '38px', backgroundColor: '#7F1D1D', color: '#FECACA', fontSize: '0.78rem', fontWeight: 800, cursor: 'pointer' }}
@@ -13949,9 +13965,11 @@ ${interviewCode}`);
                               // check).
                               setBusyControlKey(p.id);
                               try {
-                                await giinApi.controlMeeting(meetingId, 'remove-participant', { targetUserId: p.userId || undefined, targetRowId: p.id });
-                                // Immediately clean up locally for instant UI feedback
+                                // Optimistic: the tile goes now, the
+                                // server call confirms behind it.
                                 cleanupPeer(p.userId || p.id);
+                                setParticipants(prev => prev.filter(x => x.id !== p.id));
+                                await giinApi.controlMeeting(meetingId, 'remove-participant', { targetUserId: p.userId || undefined, targetRowId: p.id });
                                 // Round 9 (9A): the person now shows in
                                 // the Removed section below, with Re-invite.
                                 loadRemovedParticipants();
