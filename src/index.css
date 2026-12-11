@@ -2880,3 +2880,9 @@ body.giin-data-saver .meeting-card.participant-tile video { filter: grayscale(0.
   text-overflow: ellipsis;
   max-width: 100%;
 }
+
+/* Screenshot shield moving watermark (Suku, 2026-12-11). */
+@keyframes shield-watermark-drift {
+  from { transform: translate(-3%, -2%) rotate(-1deg); }
+  to { transform: translate(3%, 2%) rotate(1deg); }
+}

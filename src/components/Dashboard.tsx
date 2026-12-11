@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { Video, UserPlus, Calendar, ArrowRight, Clock, CheckCircle2, Play, AlertCircle, Copy, Check, RefreshCw, Link2, Trash2, Download, ListChecks } from 'lucide-react';
+import { Video, UserPlus, Calendar, ArrowRight, Clock, CheckCircle2, Play, AlertCircle, Copy, Check, RefreshCw, Link2, Pencil, Trash2, Download, ListChecks } from 'lucide-react';
 import { buildJoinLink, buildShortPersonalRoomLink, generateMeetingPasscode, getSystemSettings, downloadICS, giinApi, isDeletableFromHistory, LINK_EXPIRY_OPTIONS, computeLinkExpiry, formatLinkExpiry, buildWhatsAppInviteUrl, buildGoogleCalendarUrl, buildOutlookCalendarUrl, supabase } from '../supabaseClient';
 import { readRecentMeetings } from '../utils/recent';
 import { getLocalBrandName, getLocalBrandSlogan, getLocalLogoUrl } from '../utils/brand';
@@ -1048,20 +1048,22 @@ export const Dashboard: React.FC<DashboardProps> = ({
         ) : personalRoom ? (
           <>
             <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>{t('dash.personalRoomHint')}</p>
-            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
-              <code style={{ fontSize: '0.8rem', padding: '0.5rem 0.75rem', borderRadius: '6px', backgroundColor: 'rgba(255,255,255,0.05)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: '1 1 auto', minWidth: 0 }}>{buildShortPersonalRoomLink(personalRoom.slug)}</code>
-              <button className="premium-btn premium-btn-secondary" style={{ padding: '0.5rem 0.9rem', fontSize: '0.8rem' }} onClick={handleCopyPersonalLink}>{copiedPersonalLink ? <><Check size={14} /> {t('common.copied')}</> : <><Copy size={14} /> {t('dash.copy_link')}</>}</button>
-              <button className="premium-btn premium-btn-primary" style={{ padding: '0.5rem 0.9rem', fontSize: '0.8rem' }} onClick={handleStartPersonalRoom}><Video size={14} /> {t('dash.start_room')}</button>
-            </div>
-            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
-              <button type="button" className="premium-btn premium-btn-secondary" style={{ padding: '0.45rem 0.8rem', fontSize: '0.8rem' }} onClick={() => setShowHandleEditor((v) => !v)}>
-                {showHandleEditor ? 'Hide handle' : 'Change handle'}
+            <code style={{ fontSize: '0.8rem', padding: '0.6rem 0.75rem', borderRadius: '8px', backgroundColor: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>{buildShortPersonalRoomLink(personalRoom.slug)}</code>
+            {/* Personal room actions (Suku, 2026-12-11): proper premium
+                buttons, equal widths, aligned grid. Copy link and
+                Start room top row, Change handle under Copy link,
+                New link under Start room. */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.6rem', width: '100%' }}>
+              <button type="button" onClick={handleCopyPersonalLink} style={{ width: '100%', minHeight: '46px', padding: '0.6rem 0.75rem', borderRadius: '10px', border: '1px solid #2A3F6E', backgroundColor: '#16213A', color: '#F8FAFC', fontSize: '0.85rem', fontWeight: 800, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.45rem', whiteSpace: 'nowrap', overflow: 'hidden' }}>{copiedPersonalLink ? <><Check size={16} /> {t('common.copied')}</> : <><Copy size={16} /> {t('dash.copy_link')}</>}</button>
+              <button type="button" className="premium-btn premium-btn-primary" onClick={handleStartPersonalRoom} style={{ width: '100%', minHeight: '46px', padding: '0.6rem 0.75rem', borderRadius: '10px', fontSize: '0.85rem', fontWeight: 800, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.45rem', whiteSpace: 'nowrap', overflow: 'hidden' }}><Video size={16} /> {t('dash.start_room')}</button>
+              <button type="button" onClick={() => setShowHandleEditor((v) => !v)} style={{ width: '100%', minHeight: '46px', padding: '0.6rem 0.75rem', borderRadius: '10px', border: '1px solid #2A3F6E', backgroundColor: '#16213A', color: '#F8FAFC', fontSize: '0.85rem', fontWeight: 800, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.45rem', whiteSpace: 'nowrap', overflow: 'hidden' }}>
+                <Pencil size={16} /> {showHandleEditor ? 'Hide handle' : 'Change handle'}
               </button>
-              <button type="button" className="premium-btn premium-btn-secondary" style={{ padding: '0.45rem 0.8rem', fontSize: '0.8rem' }} disabled={newLinkSaving} onClick={() => void handleNewPersonalLink()}>
-                <RefreshCw size={14} /> {newLinkSaving ? 'Making...' : 'New link'}
+              <button type="button" disabled={newLinkSaving} onClick={() => void handleNewPersonalLink()} style={{ width: '100%', minHeight: '46px', padding: '0.6rem 0.75rem', borderRadius: '10px', border: '1px solid #2A3F6E', backgroundColor: '#16213A', color: '#F8FAFC', fontSize: '0.85rem', fontWeight: 800, cursor: newLinkSaving ? 'wait' : 'pointer', opacity: newLinkSaving ? 0.65 : 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.45rem', whiteSpace: 'nowrap', overflow: 'hidden' }}>
+                <RefreshCw size={16} /> {newLinkSaving ? 'Making...' : 'New link'}
               </button>
-              {handleNote && !showHandleEditor && <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>{handleNote}</span>}
             </div>
+            {handleNote && !showHandleEditor && <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>{handleNote}</span>}
             {showHandleEditor && (
               <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
                 <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{t('dash.your_handle')}</span>

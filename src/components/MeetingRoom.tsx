@@ -934,6 +934,81 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   const joinAttemptsRef = useRef<Map<string, number>>(new Map());
   const raidSpikeUntilRef = useRef(0);
   const raidToastAtRef = useRef(0);
+  // Screenshot shield (Suku, 2026-12-11): host toggle. While on, a
+  // moving watermark with the viewer's own name sits over the
+  // meeting, and a screenshot attempt turns every video card and
+  // the shared screen BLACK on that person's device. Honest limit:
+  // a browser cannot truly block the device screenshot keys, so
+  // this deters and identifies, it does not claim to stop capture.
+  const [screenshotShieldOn, setScreenshotShieldOn] = useState(false);
+  const screenshotShieldRef = useRef(false);
+  const [shieldBlackout, setShieldBlackout] = useState(false);
+  const shieldBlackoutTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const shieldLastBroadcastRef = useRef(0);
+  const triggerShieldBlackout = (holdUntilReturn = false) => {
+    if (!screenshotShieldRef.current) return;
+    setShieldBlackout(true);
+    if (shieldBlackoutTimerRef.current) clearTimeout(shieldBlackoutTimerRef.current);
+    // Away from the window: stay black until they come back, then
+    // clear shortly after return. A key attempt blacks out 3 seconds.
+    if (!holdUntilReturn) {
+      shieldBlackoutTimerRef.current = setTimeout(() => setShieldBlackout(false), 3000);
+    }
+    const now = Date.now();
+    if (now - shieldLastBroadcastRef.current > 5000 && sigChannelRef.current) {
+      shieldLastBroadcastRef.current = now;
+      sigChannelRef.current.send({ type: 'broadcast', event: 'screenshot-shield-trigger', payload: { name: currentUser?.name || 'Guest', senderId: currentUser?.id || '' } });
+    }
+  };
+  const toggleScreenshotShield = () => {
+    const next = !screenshotShieldOn;
+    setScreenshotShieldOn(next);
+    screenshotShieldRef.current = next;
+    if (!next) setShieldBlackout(false);
+    if (sigChannelRef.current) {
+      sigChannelRef.current.send({ type: 'broadcast', event: 'screenshot-shield-update', payload: { enabled: next } });
+    }
+    triggerToast(next ? 'Shield on. Screenshots show your name.' : 'Shield off.');
+  };
+  useEffect(() => {
+    screenshotShieldRef.current = screenshotShieldOn;
+    if (!screenshotShieldOn) { setShieldBlackout(false); return; }
+    const isShotKey = (e: KeyboardEvent) =>
+      e.key === 'PrintScreen' ||
+      ((e.metaKey || e.ctrlKey) && e.shiftKey && ['3', '4', '5', 's', 'S'].includes(e.key));
+    const onKey = (e: KeyboardEvent) => { if (isShotKey(e)) { e.preventDefault(); triggerShieldBlackout(); } };
+    const onVisibility = () => {
+      if (document.hidden) triggerShieldBlackout(true);
+      else if (shieldBlackoutTimerRef.current) { clearTimeout(shieldBlackoutTimerRef.current); shieldBlackoutTimerRef.current = setTimeout(() => setShieldBlackout(false), 1500); }
+    };
+    const onBlur = () => triggerShieldBlackout(true);
+    const onFocus = () => {
+      if (shieldBlackoutTimerRef.current) clearTimeout(shieldBlackoutTimerRef.current);
+      shieldBlackoutTimerRef.current = setTimeout(() => setShieldBlackout(false), 1500);
+    };
+    const onContextMenu = (e: MouseEvent) => e.preventDefault();
+    const onDragStart = (e: DragEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'IMG' || target.tagName === 'VIDEO' || target.tagName === 'CANVAS')) e.preventDefault();
+    };
+    document.addEventListener('keydown', onKey, true);
+    document.addEventListener('keyup', onKey, true);
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('blur', onBlur);
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('contextmenu', onContextMenu, true);
+    document.addEventListener('dragstart', onDragStart, true);
+    return () => {
+      document.removeEventListener('keydown', onKey, true);
+      document.removeEventListener('keyup', onKey, true);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('blur', onBlur);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('contextmenu', onContextMenu, true);
+      document.removeEventListener('dragstart', onDragStart, true);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [screenshotShieldOn]);
   // Mixed orientation tiles (Suku, 2026-12-11): each participant
   // tile follows that participant's real video shape. A phone in
   // portrait gets a portrait tile, a laptop gets a landscape tile,
@@ -7050,6 +7125,23 @@ ${interviewCode}`);
         setAntiRaidOn(enabled);
         antiRaidRef.current = enabled;
       })
+      .on('broadcast', { event: 'screenshot-shield-update' }, (payload: any) => {
+        const enabled = !!payload.payload?.enabled;
+        setScreenshotShieldOn(enabled);
+        screenshotShieldRef.current = enabled;
+        if (!enabled) setShieldBlackout(false);
+      })
+      .on('broadcast', { event: 'screenshot-shield-request' }, () => {
+        if (isAdminRef.current && screenshotShieldRef.current && sigChannelRef.current) {
+          sigChannelRef.current.send({ type: 'broadcast', event: 'screenshot-shield-update', payload: { enabled: true } });
+        }
+      })
+      .on('broadcast', { event: 'screenshot-shield-trigger' }, (payload: any) => {
+        const data = payload.payload || {};
+        if (isAdminRef.current && data.senderId !== (currentUser?.id || '__none__')) {
+          triggerToast(`Shield: ${typeof data.name === 'string' && data.name ? data.name : 'Guest'}`);
+        }
+      })
       .on('broadcast', { event: 'delegation-update' }, (payload: any) => {
         if (payload.payload?.delegations) setDelegations(payload.payload.delegations);
       })
@@ -7177,6 +7269,7 @@ ${interviewCode}`);
               if (sigChannelRef.current) {
                 sigChannelRef.current.send({ type: 'broadcast', event: 'agenda-request', payload: { senderKey: myKey } });
                 sigChannelRef.current.send({ type: 'broadcast', event: 'meeting-countdown-request', payload: { senderKey: myKey } });
+                sigChannelRef.current.send({ type: 'broadcast', event: 'screenshot-shield-request', payload: { senderKey: myKey } });
               }
             }, 1500);
           }
@@ -10874,6 +10967,21 @@ ${interviewCode}`);
       border: isFullscreen ? 'none' : '1px solid var(--border-color)',
       animation: 'pop-in var(--transition-normal)'
     }}>
+      {/* Screenshot shield (Suku, 2026-12-11): moving name watermark
+          while on. A screenshot attempt turns the whole meeting
+          black on this device, every video card and shared screen. */}
+      {screenshotShieldOn && !shieldBlackout && (
+        <div aria-hidden="true" style={{ position: 'absolute', inset: 0, zIndex: 60, overflow: 'hidden', pointerEvents: 'none' }}>
+          <div style={{ position: 'absolute', inset: '-12%', animation: 'shield-watermark-drift 16s ease-in-out infinite alternate' }}>
+            <WatermarkOverlay text={currentUser?.name || 'Guest'} />
+          </div>
+        </div>
+      )}
+      {screenshotShieldOn && shieldBlackout && (
+        <div role="status" style={{ position: 'absolute', inset: 0, zIndex: 500, backgroundColor: '#000000', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '24px', textAlign: 'center' }}>
+          <span style={{ color: '#F8FAFC', fontSize: '1rem', fontWeight: 800 }}>Shield on. Screenshots show your name.</span>
+        </div>
+      )}
       {/* Phase 7 (E9), webinar audience banner: the audience sees the
           stage, asks in Q&A and votes in polls, with mic and camera off.
           Honest limit: the room does not yet hide audience video tiles
@@ -14271,6 +14379,39 @@ ${interviewCode}`);
                 </div>
                 <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
                   {t('room.prevent_any_new_participants_from')}
+                </span>
+              </div>
+
+              <hr style={{ border: 'none', borderBottom: '1px solid #1E293B', margin: 0 }} />
+
+              {/* Screenshot shield toggle (Suku, 2026-12-11). */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                <div className="flex-between">
+                  <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'white' }}>Screenshot shield</span>
+                  <label className="switch" style={{ position: 'relative', display: 'inline-block', width: '34px', height: '20px' }}>
+                    <input
+                      type="checkbox"
+                      checked={screenshotShieldOn}
+                      onChange={toggleScreenshotShield}
+                      aria-label="Screenshot shield"
+                      style={{ opacity: 0, width: 0, height: 0 }}
+                    />
+                    <span style={{
+                      position: 'absolute', cursor: 'pointer', top: 0, left: 0, right: 0, bottom: 0,
+                      backgroundColor: screenshotShieldOn ? 'var(--color-accent)' : '#1E293B',
+                      transition: '0.3s', borderRadius: '20px'
+                    }}>
+                      <span style={{
+                        position: 'absolute', content: '""', height: '14px', width: '14px', left: '3px', bottom: '3px',
+                        backgroundColor: screenshotShieldOn ? '#07090E' : 'white',
+                        transition: '0.3s', borderRadius: '50%',
+                        transform: screenshotShieldOn ? 'translateX(14px)' : 'none'
+                      }} />
+                    </span>
+                  </label>
+                </div>
+                <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                  Shield on. Screenshots show your name.
                 </span>
               </div>
 
