@@ -6,12 +6,16 @@ import { meetingCodeForId, MEETING_CODE_RE } from '../../../src/utils/meetingCod
 export async function resolveMeetingCode(admin: any, code: string): Promise<string | null> {
   const normalized = (code || '').trim().toLowerCase();
   if (!MEETING_CODE_RE.test(normalized)) return null;
-  const { data, error } = await admin
+  let { data, error } = await admin
     .from('meetings')
     .select('id')
     .order('created_at', { ascending: false })
     .limit(10000);
-  if (error || !data) return null;
+  if (error || !data) {
+    const retry = await admin.from('meetings').select('id').limit(10000);
+    data = retry.data;
+    if (retry.error || !data) return null;
+  }
   for (const row of data as { id: string }[]) {
     if (meetingCodeForId(row.id) === normalized) return row.id;
   }

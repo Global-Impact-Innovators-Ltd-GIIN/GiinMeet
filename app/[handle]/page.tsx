@@ -30,7 +30,7 @@ export default async function PersonalRoomHandlePage({
       const meetingId = await resolveMeetingCode(admin, slug);
       if (meetingId) redirect(`/#/join?id=${meetingId}`);
     }
-    redirect('/');
+    redirect('/#/join?error=link');
   }
   if (!/^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/.test(slug) || RESERVED.has(slug)) {
     redirect('/');

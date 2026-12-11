@@ -1117,6 +1117,11 @@ function App() {
         const passcode = urlParams.get('passcode') || '';
         const interviewIdParam = urlParams.get('interview') || '';
         const interviewToken = urlParams.get('token') || '';
+        if (urlParams.get('error') === 'link') {
+          setCurrentView('join');
+          setInterviewAccessError('That meeting link is not valid. Check the code and try again.');
+          return;
+        }
         // Live Interview Mode: an interview link carries no meeting id,
         // the meeting comes from the verified token. The token is
         // verified server-side; the role comes from the server, never
