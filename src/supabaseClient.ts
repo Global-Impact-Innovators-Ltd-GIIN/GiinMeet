@@ -3735,6 +3735,23 @@ export const giinApi = {
     return data.message;
   },
 
+  // Read meeting chat through the verified route: anonymous guests
+  // get nothing from the messages SELECT policy or realtime, so
+  // this is the read path for everyone in the meeting.
+  getMeetingChat: async (meetingId: string) => {
+    const { data: { session } } = await supabase.auth.getSession();
+    let participantRowId: string | null = null;
+    try { participantRowId = localStorage.getItem(`giin_participant_row_${meetingId}`); } catch (e) { /* storage unavailable */ }
+    const res = await fetch('/api/meetings/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ meetingId, action: 'list', accessToken: session?.access_token || undefined, participantRowId: participantRowId || undefined }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.error) throw new Error(data.message || 'Could not load messages.');
+    return data.messages as any[];
+  },
+
   // Guest file share: signed upload URL from the same verified
   // route, so guests share files without storage credentials.
   uploadMeetingChatFile: async (meetingId: string, file: File) => {

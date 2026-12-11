@@ -5796,7 +5796,7 @@ ${interviewCode}`);
   useEffect(() => {
     const loadMessages = async () => {
       try {
-        const list = await giinApi.getMessages(meetingId);
+        const list = await giinApi.getMeetingChat(meetingId);
         if (list) {
           const mapped = list.map((msg: any) => {
             const isSelf = currentUser ? (msg.user_id === currentUser.id) : false;
@@ -6736,6 +6736,34 @@ ${interviewCode}`);
               localAudioTrackRef.current.enabled = false;
             }
           }
+        }
+      })
+      .on('broadcast', { event: 'chat-message' }, (payload: any) => {
+        // Server broadcast of a new chat message (2026-12-11):
+        // realtime postgres_changes never reaches anonymous guests,
+        // this does. Dedupe by row id, replace own optimistic copy.
+        const data = payload.payload;
+        if (!data || data.server !== true || !data.message?.id) return;
+        const msg = data.message;
+        const mappedMsg = {
+          id: msg.id,
+          sender: msg.sender_name,
+          text: msg.text,
+          time: new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          self: currentUser ? (msg.user_id === currentUser.id) : false
+        };
+        setMessages(prev => {
+          if (prev.some(m => (m as any).id === mappedMsg.id)) return prev;
+          const pendingIdx = prev.findIndex(m => (m as any).pending && m.self && m.sender === mappedMsg.sender && m.text === mappedMsg.text);
+          if (pendingIdx >= 0) {
+            const next = [...prev];
+            next[pendingIdx] = { ...mappedMsg, self: true };
+            return next;
+          }
+          return [...prev, mappedMsg];
+        });
+        if (!mappedMsg.self && (activePanelRef.current !== 'chat' || chatCenterTabRef.current !== 'chat')) {
+          setUnreadChatCount(c => c + 1);
         }
       })
       .on('broadcast', { event: 'chat-message-deleted' }, (payload: any) => {
@@ -8739,7 +8767,7 @@ ${interviewCode}`);
       // failed. Reload so the list shows the truth either way.
       triggerToast(err?.message || t('room.could_not_delete_message'));
       try {
-        const list = await giinApi.getMessages(meetingId);
+        const list = await giinApi.getMeetingChat(meetingId);
         if (list) {
           setMessages(prev => mergeChatWithPending(list.map((msg: { id?: string; user_id: string; sender_name: string; text: string; created_at: string }) => ({
             id: msg.id,
@@ -10056,7 +10084,7 @@ ${interviewCode}`);
     try {
       const { name, path } = await giinApi.uploadMeetingChatFile(meetingId, file);
       await giinApi.sendMeetingChat(meetingId, t('room.file_message', { v1: name, v2: path }));
-      const list = await giinApi.getMessages(meetingId);
+      const list = await giinApi.getMeetingChat(meetingId);
       if (list) {
         setMessages(prev => mergeChatWithPending(list.map((msg: { id?: string; user_id: string; sender_name: string; text: string; created_at: string }) => ({
           id: msg.id,
@@ -10232,14 +10260,21 @@ ${interviewCode}`);
     setChatInput('');
 
     try {
-      await giinApi.sendMeetingChat(meetingId, text);
+      const sent = await giinApi.sendMeetingChat(meetingId, text);
+      // Resolve the optimistic copy from the server row at once, so
+      // Sending never sticks even if the list reload is slow.
+      if (sent?.id) {
+        setMessages(prev => prev.map(m => m.id === optimistic.id
+          ? { id: sent.id, sender: sent.sender_name, text: sent.text, time: new Date(sent.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), self: true }
+          : m));
+      }
       // Phase 4 (B5): slow mode starts counting from a sent message.
       if (isChatSlowMode && !canModerate) {
         lastChatSentAtRef.current = Date.now();
         setSlowModeWait(SLOW_MODE_SECONDS);
       }
 
-      const list = await giinApi.getMessages(meetingId);
+      const list = await giinApi.getMeetingChat(meetingId);
       if (list) {
         const mapped = list.map((msg: { id?: string; user_id: string; sender_name: string; text: string; created_at: string }) => {
           const isSelf = currentUser ? (msg.user_id === currentUser.id) : false;

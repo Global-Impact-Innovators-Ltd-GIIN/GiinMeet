@@ -174,6 +174,24 @@ export async function POST(req: NextRequest) {
     if (!caller) {
       return NextResponse.json({ error: 'UNAUTHORIZED', message: 'Join the meeting to send messages.' }, { status: 401 });
     }
+    // Read path (2026-12-11): guests are anonymous, so the messages
+    // SELECT policy and realtime postgres_changes never deliver to
+    // them. Host messages were invisible to guests and the guest's
+    // own message stayed on Sending. Verified participants read the
+    // thread here with the service role instead. No RLS wall.
+    if (action === 'list') {
+      const { data, error } = await admin
+        .from('messages')
+        .select('id, thread_id, sender_name, text, user_id, created_at')
+        .eq('thread_id', meetingId)
+        .order('created_at', { ascending: true })
+        .limit(500);
+      if (error) {
+        console.error('[Chat API] List failed:', error);
+        return NextResponse.json({ error: 'DB_ERROR', message: 'Could not load messages.' }, { status: 500 });
+      }
+      return NextResponse.json({ ok: true, messages: data || [] });
+    }
     if (action === 'request-upload') {
       const fileName = cleanText(body.fileName, 180) || 'file';
       const ext = (fileName.split('.').pop() || '').toLowerCase();
@@ -206,6 +224,15 @@ export async function POST(req: NextRequest) {
     if (error || !data) {
       console.error('[Chat API] Insert failed:', error);
       return NextResponse.json({ error: 'DB_ERROR', message: 'Could not send the message.' }, { status: 500 });
+    }
+    // Instant delivery to everyone, guests included: realtime
+    // postgres_changes is RLS-filtered for anonymous guests, this
+    // server broadcast on the room channel is not. The list poll
+    // stays as the fallback and dedupe is by message id.
+    try {
+      await broadcastToRoom(admin, meetingId, 'chat-message', { server: true, message: data });
+    } catch (e: any) {
+      console.error('[Chat API] Message broadcast failed, poll will deliver:', e?.message || e);
     }
     return NextResponse.json({ ok: true, message: data });
   } catch (err: any) {
