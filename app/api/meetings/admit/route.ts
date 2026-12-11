@@ -58,6 +58,52 @@ async function broadcastToRoom(admin: any, meetingId: string, event: string, pay
   }
 }
 
+// Clear every other Waiting row for the same person, plus any stale
+// Waiting row whose account is already Admitted in this meeting.
+// Admitting someone must never leave their request showing on the
+// host screen. Guests have no user_id, so their duplicate rows match
+// on name with no account. Best effort: never fail the admit itself.
+async function clearStaleWaiting(admin: any, meetingId: string, participantId: string) {
+  try {
+    const { data: target } = await admin
+      .from('meeting_participants')
+      .select('user_id, name')
+      .eq('id', participantId)
+      .eq('meeting_id', meetingId)
+      .maybeSingle();
+    const now = new Date().toISOString();
+    if ((target as any)?.user_id) {
+      await admin.from('meeting_participants')
+        .update({ status: 'Left', updated_at: now })
+        .eq('meeting_id', meetingId)
+        .eq('status', 'Waiting')
+        .eq('user_id', (target as any).user_id)
+        .neq('id', participantId);
+    } else if ((target as any)?.name) {
+      await admin.from('meeting_participants')
+        .update({ status: 'Left', updated_at: now })
+        .eq('meeting_id', meetingId)
+        .eq('status', 'Waiting')
+        .eq('name', (target as any).name)
+        .is('user_id', null)
+        .neq('id', participantId);
+    }
+    const { data: admittedRows } = await admin
+      .from('meeting_participants')
+      .select('user_id')
+      .eq('meeting_id', meetingId)
+      .eq('status', 'Admitted');
+    const admittedUsers = [...new Set((admittedRows || []).map((r: any) => r.user_id).filter(Boolean))];
+    if (admittedUsers.length > 0) {
+      await admin.from('meeting_participants')
+        .update({ status: 'Left', updated_at: now })
+        .eq('meeting_id', meetingId)
+        .eq('status', 'Waiting')
+        .in('user_id', admittedUsers);
+    }
+  } catch { /* cleanup never blocks admission */ }
+}
+
 export async function POST(req: NextRequest) {
   try {
   const limited = checkRateLimit(req, 'meetings-admit', 30, 60 * 1000);
@@ -288,6 +334,7 @@ export async function POST(req: NextRequest) {
           await admin.from('meeting_participants')
             .update({ status: 'Left', updated_at: new Date().toISOString() })
             .eq('id', participantId);
+          await clearStaleWaiting(admin, meetingId, participantId);
           try {
             await broadcastToRoom(admin, meetingId, 'waitroom-response', { server: true, targetKey: participantId, status: 'Admitted' });
           } catch { /* they are already in */ }
@@ -308,6 +355,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'DB_ERROR', message: 'Could not update the participant.' }, { status: 500 });
     }
     const rowUpdated = (updated || []).length > 0;
+    if (rowUpdated) await clearStaleWaiting(admin, meetingId, participantId);
 
     // Broadcast the decision with the server marker, plus the room's
     // current settings so the new participant syncs immediately. The

@@ -4093,11 +4093,18 @@ export const giinApi = {
         .eq('status', 'Admitted');
       const admittedUsers = new Set((admittedRows || []).map((r: any) => r.user_id).filter(Boolean));
       const seenUsers = new Set<string>();
+      const seenGuests = new Set<string>();
       const rows = (data || []).filter((row: any) => {
         if (row.user_id && admittedUsers.has(row.user_id)) return false;
         if (row.user_id) {
           if (seenUsers.has(row.user_id)) return false;
           seenUsers.add(row.user_id);
+        } else if (row.name) {
+          // One waiting row per guest name: duplicate guest rows from
+          // a refresh never show as two requests.
+          const key = String(row.name).trim().toLowerCase();
+          if (seenGuests.has(key)) return false;
+          seenGuests.add(key);
         }
         return true;
       });

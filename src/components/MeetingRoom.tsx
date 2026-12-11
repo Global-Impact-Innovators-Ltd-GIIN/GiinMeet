@@ -6683,12 +6683,11 @@ ${interviewCode}`);
             const rowId = data.participantRowId;
             const existing = prev.find(p => p.id === data.senderKey || (rowId && (p.participantRowId === rowId || p.id === rowId)));
             if (existing) {
-              if (rowId && existing.id !== rowId) {
-                return prev.map(p => p === existing ? { ...p, id: rowId, participantRowId: rowId } : p);
-              }
-              return prev;
+              return prev.map(p => p === existing
+                ? { ...p, seenAt: Date.now(), ...(rowId && existing.id !== rowId ? { id: rowId, participantRowId: rowId } : {}) }
+                : p);
             }
-            return [...prev, { id: rowId || data.senderKey, name: data.name, participantRowId: rowId || undefined }];
+            return [...prev, { id: rowId || data.senderKey, name: data.name, participantRowId: rowId || undefined, seenAt: Date.now() }];
           });
         }
       })
@@ -7571,25 +7570,32 @@ ${interviewCode}`);
     const checkWaitroom = async () => {
       try {
         const list = await giinApi.getWaitingParticipants(meetingId);
-        // Merge, don't replace: a guest who announced over broadcast
-        // but whose database row is not visible yet would otherwise
-        // flicker out of the list until their next 2s announcement.
-        // Identity is the database row id once known, else the
-        // signalling key, the same rule as the broadcast handler ,
-        // so one guest is never two entries. A stale broadcast copy
-        // (signalling key id, row id attached) is dropped outright
-        // once the database row for that guest is in the list.
+        // The database is the truth for anyone with a row: an entry
+        // whose row is no longer Waiting (admitted, declined, left)
+        // drops out on this poll, never lingers as a stale request.
+        // The old merge kept every previous entry forever, so an
+        // admitted person still showed Admit or Decline. Only a
+        // broadcast-only guest (no row id yet, announced in the last
+        // few seconds, re-announces every 2s) is carried over, so
+        // they do not flicker before their row is visible.
+        // Anyone already in the room never shows as waiting.
+        const inRoom = new Set<string>();
+        participantsRef.current.forEach((p: any) => {
+          if (p.id) inRoom.add(p.id);
+          if (p.userId) inRoom.add(p.userId);
+        });
         setWaitingList(prev => {
-          const byKey = new Map<string, any>();
-          const keyOf = (e: any) => e.participantRowId || e.id;
-          prev.forEach(e => byKey.set(keyOf(e), e));
-          list.forEach((row: any) => {
-            const entry = { ...row, participantRowId: row.id };
-            byKey.set(keyOf(entry), entry);
-          });
-          const merged = [...byKey.values()];
-          const rowIds = new Set(merged.map(e => e.participantRowId).filter(Boolean));
-          return merged.filter(e => !e.participantRowId || e.id === e.participantRowId || !rowIds.has(e.participantRowId));
+          const now = Date.now();
+          const dbEntries = list
+            .map((row: any) => ({ ...row, participantRowId: row.id }))
+            .filter((e: any) => !inRoom.has(e.id) && !(e.user_id && inRoom.has(e.user_id)));
+          const dbKeys = new Set<string>();
+          dbEntries.forEach((e: any) => { dbKeys.add(e.id); if (e.user_id) dbKeys.add(e.user_id); });
+          const broadcastOnly = prev.filter((e: any) =>
+            !e.participantRowId &&
+            e.seenAt && now - e.seenAt < 12000 &&
+            !inRoom.has(e.id) && !dbKeys.has(e.id));
+          return [...dbEntries, ...broadcastOnly];
         });
       } catch (err) {
         console.error(err);
@@ -7659,10 +7665,17 @@ ${interviewCode}`);
         });
       }
 
-      // Match on both keys: a broadcast entry is keyed by the signalling
-      // key until its row id is known, so filtering on the row id alone
-      // left the admitted guest sitting in the waiting list.
-      setWaitingList(prev => prev.filter(p => p.id !== participantId && p.participantRowId !== participantId));
+      // Clear every entry for this person at once: row id, signalling
+      // key, and any duplicate row for the same account. One decision,
+      // no stale request left showing Admit or Decline.
+      setWaitingList(prev => {
+        const target = prev.find(p => p.id === participantId || p.participantRowId === participantId);
+        const userId = target?.user_id;
+        return prev.filter(p =>
+          p.id !== participantId &&
+          p.participantRowId !== participantId &&
+          !(userId && p.user_id === userId));
+      });
     } catch (err) {
       console.error(err);
     }
@@ -7675,6 +7688,8 @@ ${interviewCode}`);
   const handleAdmitAll = async () => {
     try {
       const result = await giinApi.admitAllWaiting(meetingId);
+      // Clear now; the 5s poll refills only anyone still waiting.
+      if (result.admitted > 0) setWaitingList([]);
       triggerToast(
         result.admitted > 0
           ? t('room.admitted_result', { v1: result.admitted, v2: result.admitted === 1 ? t('room.person') : t('room.people'), v3: result.waitingLeft > 0 ? t('room.still_waiting', { v1: result.waitingLeft, v2: result.full ? t('room.room_full_for_plan') : '' }) : '' })

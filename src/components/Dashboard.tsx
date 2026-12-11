@@ -1684,8 +1684,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
           backdropFilter: 'blur(4px)'
         }}
           onClick={(e) => { if (e.target === e.currentTarget) setShowScheduleModal(false); }}>
-          <div className="glass-panel" style={{
+          <div className="glass-panel solid-popover" style={{
             width: '450px',
+            maxWidth: 'calc(100vw - 32px)',
             backgroundColor: 'var(--bg-card)',
             padding: '2rem',
             animation: 'pop-in var(--transition-normal)',
@@ -2093,7 +2094,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           own mail app (mailto:); no email is ever sent automatically,
           because no mail provider is configured. */}
       {inviteMeeting && (
-        <div style={{
+        <div onClick={(e) => { if (e.target === e.currentTarget) setInviteMeeting(null); }} style={{
           position: 'fixed',
           top: 0,
           left: 0,
@@ -2106,8 +2107,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
           zIndex: 1000,
           backdropFilter: 'blur(4px)'
         }}>
-          <div className="glass-panel" style={{
+          <div className="glass-panel solid-popover" style={{
             width: '450px',
+            maxWidth: 'calc(100vw - 32px)',
             backgroundColor: 'var(--bg-card)',
             padding: '2rem',
             animation: 'pop-in var(--transition-normal)',
@@ -2282,7 +2284,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
       {/* Join Modal */}
       {showJoinModal && (
-        <div style={{
+        <div onClick={(e) => { if (e.target === e.currentTarget) setShowJoinModal(false); }} style={{
           position: 'fixed',
           top: 0,
           left: 0,
@@ -2295,8 +2297,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
           zIndex: 1000,
           backdropFilter: 'blur(4px)'
         }}>
-          <div className="glass-panel" style={{
+          <div className="glass-panel solid-popover" style={{
             width: '400px',
+            maxWidth: 'calc(100vw - 32px)',
             backgroundColor: 'var(--bg-card)',
             padding: '2rem',
             animation: 'pop-in var(--transition-normal)',
@@ -2366,7 +2369,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           zIndex: 1000,
           backdropFilter: 'blur(4px)'
         }}>
-          <div className="glass-panel" style={{
+          <div className="glass-panel solid-popover" style={{
             width: '500px',
             maxWidth: 'calc(100vw - 32px)',
             maxHeight: 'calc(100dvh - 32px)',

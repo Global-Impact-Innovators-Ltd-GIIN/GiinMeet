@@ -4117,14 +4117,13 @@ function App() {
                 </Tooltip>
 
                 {showNotifDropdown && (
-                  <div className="notif-dropdown" style={{
+                  <div className="notif-dropdown solid-popover" style={{
                     position: 'absolute',
                     top: '40px',
                     right: 0,
-                    width: '320px',
-                    backgroundColor: 'var(--bg-card)',
+                    width: 'min(320px, calc(100vw - 24px))',
                     padding: '1.25rem',
-                    zIndex: 100,
+                    zIndex: 1000,
                     animation: 'pop-in 0.2s ease',
                     border: '1px solid var(--border-color)',
                     display: 'flex',
@@ -4168,19 +4167,27 @@ function App() {
                 )}
               </div>
 
-              {/* Profile Dropper */}
+              {/* Profile menu: the avatar itself is the button, no
+                  dropdown arrow beside it. */}
               <div ref={profileRef} style={{ position: 'relative' }}>
-                <div 
+                <button
+                  type="button"
                   onClick={() => {
                     setShowProfileDropdown(!showProfileDropdown);
                     setShowNotifDropdown(false);
                   }}
                   className="header-profile-trigger"
+                  aria-label={t('app.my_profile')}
+                  aria-haspopup="menu"
+                  aria-expanded={showProfileDropdown}
+                  title={t('app.my_profile')}
                   style={{
                     display: 'flex',
                     alignItems: 'center',
-                    gap: '0.5rem',
-                    cursor: 'pointer'
+                    cursor: 'pointer',
+                    background: 'none',
+                    border: 'none',
+                    padding: 0
                   }}
                 >
                   <div style={{
@@ -4206,18 +4213,16 @@ function App() {
                       userName.split(' ').map(n => n[0]).join('')
                     )}
                   </div>
-                  <span className="hide-mobile-text"><ChevronDown size={14} color="var(--text-muted)" /></span>
-                </div>
+                </button>
 
                 {showProfileDropdown && (
-                  <div style={{
+                  <div className="solid-popover" role="menu" style={{
                     position: 'absolute',
                     top: '45px',
                     right: 0,
-                    width: '240px',
-                    backgroundColor: 'var(--bg-card)',
+                    width: 'min(240px, calc(100vw - 24px))',
                     padding: '1.25rem',
-                    zIndex: 100,
+                    zIndex: 1000,
                     animation: 'pop-in 0.2s ease',
                     border: '1px solid var(--border-color)',
                     display: 'flex',
