@@ -3996,6 +3996,24 @@ export const giinApi = {
     }
   },
 
+  // New link: server makes a fresh handle for the same room. The old
+  // link stops working at once.
+  regeneratePersonalRoomLink: async (): Promise<any> => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
+      const res = await fetch('/api/personal-room', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ regenerate: true, accessToken: session.access_token }),
+      });
+      const data = await res.json().catch(() => ({}));
+      return data || { ok: false, reason: 'BAD_RESPONSE' };
+    } catch (e: any) {
+      return { ok: false, reason: String(e?.message || e) };
+    }
+  },
+
   // Resolve a personal-room slug to the current session meeting. The
   // session row is created server-side (/api/rooms/resolve) for the ROOM'S
   // host, so a guest opening the link first never becomes the host.

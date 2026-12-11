@@ -557,6 +557,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   // Phase C1 (25), the memorable handle (the part after giinmeet.../).
   const [handleInput, setHandleInput] = useState('');
   const [handleSaving, setHandleSaving] = useState(false);
+  const [newLinkSaving, setNewLinkSaving] = useState(false);
   const [handleNote, setHandleNote] = useState<string | null>(null);
 
   useEffect(() => {
@@ -613,6 +614,23 @@ export const Dashboard: React.FC<DashboardProps> = ({
       setHandleNote('Saved. Your new link works now.');
     } else {
       setHandleNote(result?.message || 'That handle could not be saved.');
+    }
+  };
+
+  const handleNewPersonalLink = async () => {
+    if (!personalRoom || newLinkSaving) return;
+    if (!window.confirm('Make a new link? The old link stops working.')) return;
+    setNewLinkSaving(true);
+    setHandleNote(null);
+    const result: any = await giinApi.regeneratePersonalRoomLink();
+    setNewLinkSaving(false);
+    if (result?.ok && result.room) {
+      setPersonalRoom({ slug: result.room.slug, title: result.room.title });
+      setHandleInput(result.room.slug);
+      setCopiedPersonalLink(false);
+      setHandleNote('New link ready. Old link is off.');
+    } else {
+      setHandleNote(result?.message || 'A new link could not be made.');
     }
   };
 
@@ -1035,9 +1053,15 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <button className="premium-btn premium-btn-secondary" style={{ padding: '0.5rem 0.9rem', fontSize: '0.8rem' }} onClick={handleCopyPersonalLink}>{copiedPersonalLink ? <><Check size={14} /> {t('common.copied')}</> : <><Copy size={14} /> {t('dash.copy_link')}</>}</button>
               <button className="premium-btn premium-btn-primary" style={{ padding: '0.5rem 0.9rem', fontSize: '0.8rem' }} onClick={handleStartPersonalRoom}><Video size={14} /> {t('dash.start_room')}</button>
             </div>
-            <button type="button" className="premium-btn premium-btn-secondary" style={{ padding: '0.45rem 0.8rem', fontSize: '0.8rem', alignSelf: 'flex-start' }} onClick={() => setShowHandleEditor((v) => !v)}>
-              {showHandleEditor ? 'Hide handle' : 'Change handle'}
-            </button>
+            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+              <button type="button" className="premium-btn premium-btn-secondary" style={{ padding: '0.45rem 0.8rem', fontSize: '0.8rem' }} onClick={() => setShowHandleEditor((v) => !v)}>
+                {showHandleEditor ? 'Hide handle' : 'Change handle'}
+              </button>
+              <button type="button" className="premium-btn premium-btn-secondary" style={{ padding: '0.45rem 0.8rem', fontSize: '0.8rem' }} disabled={newLinkSaving} onClick={() => void handleNewPersonalLink()}>
+                <RefreshCw size={14} /> {newLinkSaving ? 'Making...' : 'New link'}
+              </button>
+              {handleNote && !showHandleEditor && <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>{handleNote}</span>}
+            </div>
             {showHandleEditor && (
               <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
                 <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{t('dash.your_handle')}</span>

@@ -10550,7 +10550,13 @@ ${interviewCode}`);
               <p style={{ margin: 0, fontSize: '0.95rem', color: 'var(--text-muted)', maxWidth: '420px' }}>{t('room.thanks_for_joining')}</p>
             )}
             <button
-              onClick={() => { try { window.close(); } catch (e) { /* tab was not opened by script */ } }}
+              onClick={() => {
+                try { window.close(); } catch (e) { /* tab was not opened by script */ }
+                // Browsers only close script-opened tabs. If we are
+                // still here, go to GiinMeet home so the button
+                // always does something visible (Suku, 2026-12-11).
+                window.setTimeout(() => { window.location.href = '/'; }, 350);
+              }}
               className="premium-btn premium-btn-primary"
               style={{ marginTop: '0.5rem', height: '44px', padding: '0 1.5rem', fontSize: '0.9rem', fontWeight: 700, borderRadius: '8px', cursor: 'pointer' }}
             >
