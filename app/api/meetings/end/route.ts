@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { RoomServiceClient } from 'livekit-server-sdk';
 import { checkRateLimit, readJsonBody } from '../../_lib/security';
 import { deliverMeetingEvent, deliverSlackNotices } from '../../_lib/phaseD';
+import { callerRole, hasPerm } from '../../_lib/hostPerms';
 
 // End a meeting, server-side, for real. The old client-side end only set
 // the meeting status (and overwrote its notes with a canned string). This
@@ -79,8 +80,14 @@ export async function POST(req: NextRequest) {
       .select('id, admin_id, user_id, title, time, organisation_id')
       .eq('id', meetingId)
       .maybeSingle();
-    if (!meeting || !isCurrentHost(meeting, user.id)) {
+    if (!meeting) {
       return NextResponse.json({ error: 'FORBIDDEN', message: 'Only the meeting host can end the meeting for everyone.' }, { status: 403 });
+    }
+    if (!isCurrentHost(meeting, user.id)) {
+      const endRole = await callerRole(admin, meeting, meetingId, user.id, null);
+      if (!(await hasPerm(admin, meetingId, endRole, 'endMeeting'))) {
+        return NextResponse.json({ error: 'FORBIDDEN', message: 'Only the meeting host can end the meeting for everyone.' }, { status: 403 });
+      }
     }
 
     // 1. Status only — notes untouched.

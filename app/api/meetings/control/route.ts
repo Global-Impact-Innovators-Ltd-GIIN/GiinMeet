@@ -2,6 +2,7 @@ import { NextRequest, NextResponse, after } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { RoomServiceClient, TrackType } from 'livekit-server-sdk';
 import { checkRateLimit, isUuid, readJsonBody } from '../../_lib/security';
+import { hasPerm } from '../../_lib/hostPerms';
 
 // Room controls, host-verified server-side. (Fix Round 7, findings
 // #1 + #3: every participant used to broadcast mute/kick/settings to
@@ -117,6 +118,7 @@ export async function POST(req: NextRequest) {
     // isModerator covers BOTH granted roles: 'CoHost' and 'Moderator'.
     let isHost = false;
     let isModerator = false;
+    let callerRoleName: 'CoHost' | 'Moderator' | null = null;
     if (accessToken) {
       const { data: { user }, error: userError } = await admin.auth.getUser(accessToken);
       if (userError || !user) {
@@ -126,13 +128,14 @@ export async function POST(req: NextRequest) {
       if (!isHost) {
         const { data: coRow } = await admin
           .from('meeting_participants')
-          .select('id')
+          .select('id, role')
           .eq('meeting_id', meetingId)
           .eq('user_id', user.id)
           .in('role', ['CoHost', 'Moderator'])
           .eq('status', 'Admitted')
           .maybeSingle();
         isModerator = !!coRow;
+        callerRoleName = (coRow as any)?.role || null;
       }
     } else {
       const { data: grow } = await admin
@@ -145,6 +148,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: 'FORBIDDEN', message: 'Only the host, a co-host or a moderator can control the room.' }, { status: 403 });
       }
       isModerator = true;
+      callerRoleName = grow.role;
       isHost = isCurrentHost(meeting, grow.user_id);
     }
 
@@ -154,6 +158,14 @@ export async function POST(req: NextRequest) {
     }
     if (!isHost && !isModerator) {
       return NextResponse.json({ error: 'FORBIDDEN', message: 'Only the host, a co-host or a moderator can control the room.' }, { status: 403 });
+    }
+    // Host permission matrix, enforced server-side.
+    if (!isHost) {
+      const needed = action === 'remove-participant' ? 'removeOthers'
+        : action === 'chat-settings' ? 'manageChat' : 'muteOthers';
+      if (!(await hasPerm(admin, meetingId, callerRoleName, needed as any))) {
+        return NextResponse.json({ error: 'FORBIDDEN', message: 'The host has not given your role that permission.' }, { status: 403 });
+      }
     }
 
     // Kick: delete the row server-side first, so the guest leaves even

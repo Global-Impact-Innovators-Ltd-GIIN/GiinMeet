@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { checkRateLimit, readJsonBody } from '../../_lib/security';
 import { isUserBlocked } from '../../_lib/phaseD';
+import { preassignName } from '../../_lib/hostPerms';
 
 // Round 9 (9A): reactivate a participant's existing row on rejoin,
 // server-side (the admission lockdown blocks client status writes, so
@@ -91,6 +92,29 @@ export async function POST(req: NextRequest) {
         .order('updated_at', { ascending: false })
         .maybeSingle();
       row = data as any;
+      // Pre-assigned role claim: the host set this email as co-host
+      // or moderator before they had an account. The row stores only
+      // the email hash; the verified sign-in email must match it.
+      if (!row && user.email) {
+        const { data: pre } = await admin
+          .from('meeting_participants')
+          .select('id, name, status, user_id, role')
+          .eq('meeting_id', meetingId)
+          .eq('name', preassignName(user.email))
+          .in('role', ['CoHost', 'Moderator'])
+          .maybeSingle();
+        if (pre) {
+          const display = (name && typeof name === 'string') ? name
+            : (user.user_metadata?.name as string) || user.email;
+          const { data: claimed } = await admin
+            .from('meeting_participants')
+            .update({ user_id: user.id, name: display, status: 'Admitted', updated_at: new Date().toISOString() })
+            .eq('id', (pre as any).id)
+            .select('id, name, status, user_id, role')
+            .maybeSingle();
+          if (claimed) return NextResponse.json({ found: true, row: claimed });
+        }
+      }
     }
     if (!row) return NextResponse.json({ found: false });
     // Phase D (39): a blocked user cannot reactivate an old row by
@@ -133,6 +157,10 @@ export async function POST(req: NextRequest) {
 
     // Decide what the reactivation may grant.
     let granted: string = requested;
+    if ((row.role === 'CoHost' || row.role === 'Moderator')
+      && verifiedUserId && row.user_id === verifiedUserId && requested !== 'Declined') {
+      granted = 'Admitted';
+    }
     if (requested === 'Admitted') {
       const { data: meeting } = await admin
         .from('meetings')
@@ -163,7 +191,11 @@ export async function POST(req: NextRequest) {
           wasInRoom = !!alloc;
         }
       }
-      if (!bypass && !callerIsHost && !wasInRoom) granted = 'Waiting';
+      // Pre-assigned co-hosts and moderators arrive with their role:
+      // the host already approved them, no waiting room.
+      const isRoleHolder = (row.role === 'CoHost' || row.role === 'Moderator')
+        && !!verifiedUserId && row.user_id === verifiedUserId;
+      if (!bypass && !callerIsHost && !wasInRoom && !isRoleHolder) granted = 'Waiting';
     }
 
     const { data: updated, error: updateError } = await admin

@@ -35,6 +35,7 @@ import {
   readJsonBody,
 } from '../../_lib/security';
 import { tierForProfile, TIER_LIMITS } from '../../../../src/utils/tiers';
+import { hasPerm } from '../../_lib/hostPerms';
 
 async function broadcastToRoom(admin: any, meetingId: string, event: string, payload: any) {
   const channelName = 'sig-webrtc-' + meetingId;
@@ -52,6 +53,23 @@ async function broadcastToRoom(admin: any, meetingId: string, event: string, pay
   } finally {
     try { await admin.removeChannel(ch); } catch { /* already gone */ }
   }
+}
+
+async function stageRole(
+  admin: any,
+  meeting: { admin_id?: string | null; user_id?: string | null; id?: string },
+  userId: string,
+): Promise<'Host' | 'CoHost' | 'Moderator' | null> {
+  if (meeting.admin_id ? meeting.admin_id === userId : meeting.user_id === userId) return 'Host';
+  const { data: coRow } = await admin
+    .from('meeting_participants')
+    .select('id, role')
+    .eq('meeting_id', (meeting as any).id)
+    .eq('user_id', userId)
+    .in('role', ['CoHost', 'Moderator'])
+    .eq('status', 'Admitted')
+    .maybeSingle();
+  return (coRow as any)?.role || null;
 }
 
 async function isHostOrCoHost(
@@ -133,7 +151,8 @@ export async function POST(req: NextRequest) {
     if ((meeting as any).status === 'Completed') {
       return errorWithSecurity('MEETING_ENDED', 'This meeting has ended.', 403);
     }
-    if (!(await isHostOrCoHost(admin, meeting as any, user.id))) {
+    const greenRole = await stageRole(admin, meeting as any, user.id);
+    if (!greenRole || !(await hasPerm(admin, meetingId, greenRole, 'bringOnStage'))) {
       return errorWithSecurity('FORBIDDEN', 'Only the host or a co-host can manage the green room.', 403);
     }
 

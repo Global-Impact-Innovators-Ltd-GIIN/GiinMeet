@@ -37,6 +37,7 @@ import {
   readJsonBody,
 } from '../../_lib/security';
 import { resolveC2bCaller } from '../../_lib/c2b';
+import { callerRole, hasPerm } from '../../_lib/hostPerms';
 
 const TABLE_MISSING = 'Polls need the Phase C2b database setup first (run giinmeet_phaseC2b.sql).';
 
@@ -147,6 +148,16 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === 'create') {
+      // Host permission matrix: a co-host or moderator the host has
+      // not allowed to start polls cannot. Ordinary participants keep
+      // the existing behaviour.
+      if (!caller.isHost) {
+        const { data: mRow } = await admin.from('meetings').select('admin_id, user_id').eq('id', meetingId).maybeSingle();
+        const pollRole = await callerRole(admin, (mRow as any) || {}, meetingId, caller.userId, caller.participantRowId);
+        if (pollRole && !(await hasPerm(admin, meetingId, pollRole, 'startPolls'))) {
+          return errorWithSecurity('FORBIDDEN', 'The host has not given your role permission to start polls.', 403);
+        }
+      }
       const question = cleanText(body.question, 200);
       const rawOptions = Array.isArray(body.options) ? body.options : [];
       const options = rawOptions.map((o: unknown) => cleanText(o, 80)).filter((o: string) => o.length > 0);

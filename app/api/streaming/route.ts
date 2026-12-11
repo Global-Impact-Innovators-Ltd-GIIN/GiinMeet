@@ -33,6 +33,7 @@ import {
   readJsonBody,
 } from '../_lib/security';
 import { isHost } from '../_lib/meetingAccess';
+import { callerRole, hasPerm } from '../_lib/hostPerms';
 
 // One egress per room at a time: starting a second stream while one
 // is live is refused, so a double tap cannot bill two egresses.
@@ -85,7 +86,10 @@ export async function POST(req: NextRequest) {
       return errorWithSecurity('MEETING_ENDED', 'This meeting has ended.', 403);
     }
     if (!(await isHost(admin, meetingId, user.id))) {
-      return errorWithSecurity('FORBIDDEN', 'Only the meeting host can manage live streaming.', 403);
+      const streamRole = await callerRole(admin, meeting as any, meetingId, user.id, null);
+      if (!(await hasPerm(admin, meetingId, streamRole, 'startBroadcast'))) {
+        return errorWithSecurity('FORBIDDEN', 'Only the meeting host can manage live streaming.', 403);
+      }
     }
 
     const egress = getEgressClient();

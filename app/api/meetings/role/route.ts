@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { checkRateLimit, readJsonBody } from '../../_lib/security';
+import { callerRole, hasPerm } from '../../_lib/hostPerms';
 
 // Grant or revoke a meeting role, server-side. (Phase 3, Feature 2.)
 //
@@ -87,7 +88,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'MEETING_ENDED', message: 'This meeting has ended.' }, { status: 403 });
     }
     if (!isCurrentHost(meeting, user.id)) {
-      return NextResponse.json({ error: 'FORBIDDEN', message: 'Only the meeting host can change roles.' }, { status: 403 });
+      const assignRole = await callerRole(admin, meeting, meetingId, user.id, null);
+      if (!(await hasPerm(admin, meetingId, assignRole, 'assignRoles'))) {
+        return NextResponse.json({ error: 'FORBIDDEN', message: 'Only the meeting host can change roles.' }, { status: 403 });
+      }
     }
     const { data: target } = await admin
       .from('meeting_participants')

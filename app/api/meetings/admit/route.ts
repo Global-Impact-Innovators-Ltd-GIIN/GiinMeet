@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { tierForProfile, TIER_LIMITS, TIER_LABELS } from '../../../../src/utils/tiers';
 import { checkRateLimit, readJsonBody } from '../../_lib/security';
 import { isUserBlocked } from '../../_lib/phaseD';
+import { hasPerm } from '../../_lib/hostPerms';
 
 // Admit or decline a waiting-room participant, server-side. (Fix
 // Round 7, finding #4: admission used to be a direct client-side row
@@ -96,6 +97,7 @@ export async function POST(req: NextRequest) {
     // co-host proves it with their participant row id.
     let isHost = false;
     let isCoHost = false;
+    let callerRoleName: 'CoHost' | 'Moderator' | null = null;
     if (accessToken) {
       const { data: { user }, error: userError } = await admin.auth.getUser(accessToken);
       if (userError || !user) {
@@ -105,13 +107,14 @@ export async function POST(req: NextRequest) {
       if (!isHost) {
         const { data: coRow } = await admin
           .from('meeting_participants')
-          .select('id')
+          .select('id, role')
           .eq('meeting_id', meetingId)
           .eq('user_id', user.id)
-          .eq('role', 'CoHost')
+          .in('role', ['CoHost', 'Moderator'])
           .eq('status', 'Admitted')
           .maybeSingle();
         isCoHost = !!coRow;
+        callerRoleName = (coRow as any)?.role || null;
       }
     } else {
       const { data: grow } = await admin
@@ -120,14 +123,18 @@ export async function POST(req: NextRequest) {
         .eq('id', participantRowId)
         .eq('meeting_id', meetingId)
         .maybeSingle();
-      if (!grow || grow.status !== 'Admitted' || grow.role !== 'CoHost') {
+      if (!grow || grow.status !== 'Admitted' || (grow.role !== 'CoHost' && grow.role !== 'Moderator')) {
         return NextResponse.json({ error: 'FORBIDDEN', message: 'Only the host or a co-host can admit people.' }, { status: 403 });
       }
       isCoHost = true;
+      callerRoleName = grow.role;
       isHost = isCurrentHost(meeting, grow.user_id);
     }
     if (!isHost && !isCoHost) {
       return NextResponse.json({ error: 'FORBIDDEN', message: 'Only the host or a co-host can admit people.' }, { status: 403 });
+    }
+    if (!isHost && !(await hasPerm(admin, meetingId, callerRoleName, 'admit'))) {
+      return NextResponse.json({ error: 'FORBIDDEN', message: 'The host has not given your role permission to admit people.' }, { status: 403 });
     }
 
     // Phase 3 (Feature 3) — team meetings: only a team member may be
