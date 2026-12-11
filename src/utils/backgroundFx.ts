@@ -73,23 +73,20 @@ const SEGMENTATION_VERSION = '0.1';
 const FIRST_FRAME_TIMEOUT_MS = 8000;
 // Mid-call, this long without a frame means the model stalled.
 const STALL_TIMEOUT_MS = 4000;
-// The person cutout is composited at most this wide: the model output
-// is low resolution anyway, and per-pixel alpha work at full camera
-// resolution would burn CPU for no visible gain.
-const PERSON_LAYER_MAX_WIDTH = 512;
-// Output is capped: publishing a 1080p canvas composite costs CPU and
-// uplink for no visible gain on a meeting tile.
-const OUTPUT_MAX_WIDTH = 960;
-// The model only ever sees a downscaled frame. Uploading a full
-// camera frame to it every tick was a major lag source.
-const MODEL_INPUT_MAX_WIDTH = 640;
-// Blurred background is drawn small and upscaled: blur hides the
-// upscale completely and the filter cost drops sharply.
-const BG_LAYER_MAX_WIDTH = 480;
-// Cap processed frames so a slow device degrades to a steady rate
-// instead of juddering at whatever inference speed it manages.
-const MAX_PROCESS_FPS = 25;
-
+// Quality tiers, best first. The pipeline starts at the top tier a
+// modest laptop can hold and steps DOWN automatically when measured
+// frame time says the device cannot keep up (Suku, 2026-12-11: blur
+// still lagged after the first performance batch). It never steps
+// back up inside one session, so quality cannot oscillate.
+// The selfie model itself works at 256x256 internally, so feeding it
+// more than about 320 wide only costs upload and downscale time.
+interface FxTier { output: number; person: number; model: number; bg: number; fps: number }
+const FX_TIERS: FxTier[] = [
+  { output: 720, person: 448, model: 320, bg: 360, fps: 24 },
+  { output: 640, person: 320, model: 256, bg: 320, fps: 20 },
+  { output: 480, person: 256, model: 256, bg: 256, fps: 15 },
+];
+
 declare global {
   interface Window {
     SelfieSegmentation?: any;
@@ -185,17 +182,48 @@ const drawGiinBackdrop = (ctx: CanvasRenderingContext2D, width: number, height: 
   ctx.arc(width * 0.06, -height * 0.08, width * 0.3, 0, Math.PI * 2);
   ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
   ctx.fill();
-  // Wordmark.
-  ctx.fillStyle = '#FFFFFF';
-  ctx.font = `800 ${Math.round(height * 0.11)}px sans-serif`;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'alphabetic';
-  ctx.fillText('GIIN', width * 0.06, height * 0.16);
-  ctx.fillStyle = '#FABD02';
-  ctx.font = `600 ${Math.round(height * 0.045)}px sans-serif`;
-  ctx.fillText('MEET', width * 0.06, height * 0.16 + Math.round(height * 0.07));
 };
 
+// Branding overlay drawn over every background mode (Suku,
+// 2026-12-11): the name GiinMeet on the LEFT, the GiinMeet logo
+// (three speech-bubble rings, one gold, two silver) smaller like a
+// watermark on the RIGHT. Drawn in the composite itself, never in
+// the mirrored preview layer, so it can never flip.
+const drawBrandingOverlay = (ctx: CanvasRenderingContext2D, width: number, height: number) => {
+  ctx.save();
+  ctx.clearRect(0, 0, width, height);
+  const pad = Math.round(width * 0.035);
+  const fontPx = Math.max(13, Math.round(height * 0.055));
+  ctx.font = `800 ${fontPx}px sans-serif`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.shadowColor = 'rgba(0,0,0,0.45)';
+  ctx.shadowBlur = 6;
+  ctx.fillStyle = 'rgba(255,255,255,0.92)';
+  ctx.fillText('Giin', pad, pad);
+  const giinW = ctx.measureText('Giin').width;
+  ctx.fillStyle = 'rgba(250,189,2,0.95)';
+  ctx.fillText('Meet', pad + giinW, pad);
+  ctx.shadowBlur = 0;
+  // Logo rings, top right, watermark weight.
+  const r = Math.max(9, Math.round(height * 0.038));
+  const cx = width - pad - r * 1.7;
+  const cy = pad + r * 1.15;
+  const rings: Array<[number, number, string]> = [
+    [cx, cy - r * 0.55, 'rgba(250,189,2,0.65)'],
+    [cx - r * 0.62, cy + r * 0.5, 'rgba(226,232,240,0.55)'],
+    [cx + r * 0.62, cy + r * 0.5, 'rgba(203,213,225,0.55)'],
+  ];
+  ctx.lineWidth = Math.max(2, r * 0.22);
+  for (const [x, y, color] of rings) {
+    ctx.beginPath();
+    ctx.arc(x, y, r * 0.72, 0, Math.PI * 2);
+    ctx.strokeStyle = color;
+    ctx.stroke();
+  }
+  ctx.restore();
+};
+
 // Draw an image cover-fit onto the canvas: it fills the frame, the
 // overflow is cropped, never stretched. Used for a custom photo
 // background (Phase 3 A4).
@@ -279,235 +307,327 @@ export const startBackgroundFx = async (
   }
   // Size the canvas from the video that is actually flowing, not just
   // from the track settings, which can be 0 before the first frame.
-  const srcWidth = video.videoWidth;
-  const srcHeight = video.videoHeight;
-  const outScale = Math.min(1, OUTPUT_MAX_WIDTH / srcWidth);
-  const width = Math.max(2, Math.round(srcWidth * outScale));
-  const height = Math.max(2, Math.round(srcHeight * outScale));
-
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('Background effects are not available in this browser, your video stays normal.');
-
-  // Offscreen canvas holding the blurred background frame.
-  const bgScale = Math.min(1, BG_LAYER_MAX_WIDTH / width);
-  const bgWidth = Math.max(2, Math.round(width * bgScale));
-  const bgHeight = Math.max(2, Math.round(height * bgScale));
-  const bgCanvas = document.createElement('canvas');
-  bgCanvas.width = bgWidth;
-  bgCanvas.height = bgHeight;
-  const bgCtx = bgCanvas.getContext('2d');
-  if (!bgCtx) throw new Error('Background effects are not available in this browser, your video stays normal.');
-
-  // Person layer, capped resolution: the cutout of the person with the
-  // background removed, drawn over the background each frame. A second
-  // canvas holds the mask at the same size for the alpha pass.
-  const personScale = Math.min(1, PERSON_LAYER_MAX_WIDTH / width);
-  const personWidth = Math.max(2, Math.round(width * personScale));
-  const personHeight = Math.max(2, Math.round(height * personScale));
-  const personCanvas = document.createElement('canvas');
-  personCanvas.width = personWidth;
-  personCanvas.height = personHeight;
-  const personCtx = personCanvas.getContext('2d', { willReadFrequently: true });
-  if (!personCtx) throw new Error('Background effects are not available in this browser, your video stays normal.');
-  const maskCanvas = document.createElement('canvas');
-  maskCanvas.width = personWidth;
-  maskCanvas.height = personHeight;
-  const maskCtx = maskCanvas.getContext('2d', { willReadFrequently: true });
-  if (!maskCtx) throw new Error('Background effects are not available in this browser, your video stays normal.');
-
-  // Downscaled frame fed to the model each tick.
-  const inputScale = Math.min(1, MODEL_INPUT_MAX_WIDTH / srcWidth);
-  const inputCanvas = document.createElement('canvas');
-  inputCanvas.width = Math.max(2, Math.round(srcWidth * inputScale));
-  inputCanvas.height = Math.max(2, Math.round(srcHeight * inputScale));
-  const inputCtx = inputCanvas.getContext('2d');
-  if (!inputCtx) throw new Error('Background effects are not available in this browser, your video stays normal.');
-
-  let stopped = false;
-  let blurStrengthPx = Math.min(30, Math.max(4, options?.blurStrength ?? 14));
-  let touchUpStrength = Math.min(1, Math.max(0, options?.touchUp ?? 0));
-  let backdropVariant: GiinBackdropVariant = options?.backdrop ?? 'navy';
-  let frameErrorReported = false;
-  let firstFrameDone = false;
-  let lastResultAt = 0;
-  let rafId = 0;
-  let sendInFlight = false;
-  let lastSendAt = 0;
-
-  let firstFrameResolve!: () => void;
-  let firstFrameReject!: (err: Error) => void;
-  const firstFramePromise = new Promise<void>((resolve, reject) => {
-    firstFrameResolve = resolve;
-    firstFrameReject = reject;
-  });
-  const firstFrameTimer = window.setTimeout(() => {
-    if (!firstFrameDone) {
-      firstFrameReject(new Error('Background effects did not start, your video stays normal.'));
-    }
-  }, FIRST_FRAME_TIMEOUT_MS);
-
-  const reportFrameError = () => {
-    if (frameErrorReported) return;
-    frameErrorReported = true;
-    onFrameError?.();
-  };
-
-  const segmenter = createSegmenter();
-  if (!segmenter) {
-    throw new Error('Background effects could not be loaded, your video stays normal.');
-  }
-  segmenter.onResults((results: any) => {
-    if (stopped) return;
-    try {
-      // Background first, at full resolution.
-      ctx.save();
-      ctx.clearRect(0, 0, width, height);
-      if (mode === 'blur') {
-        bgCtx.save();
-        bgCtx.clearRect(0, 0, bgWidth, bgHeight);
-        bgCtx.filter = `blur(${Math.max(2, Math.round(blurStrengthPx * bgScale))}px)`;
-        bgCtx.drawImage(video, 0, 0, bgWidth, bgHeight);
-        bgCtx.restore();
-        ctx.drawImage(bgCanvas, 0, 0, width, height);
-      } else if (mode === 'image' && options?.image) {
-        // Phase 3 (A4): the user's own photo, cover-fit behind them.
-        drawImageCover(ctx, options.image, width, height);
-      } else {
-        drawGiinBackdrop(ctx, width, height, backdropVariant);
-      }
-      // Person cutout: the mask decides the alpha of every pixel, so
-      // this works whether the mask background is transparent or an
-      // opaque black. Drawing the mask over an already opaque
-      // background and then using source-in cannot work: the whole
-      // frame is opaque by then, so the full sharp image lands on top
-      // and the effect vanishes.
-      personCtx.clearRect(0, 0, personWidth, personHeight);
-      if (touchUpStrength > 0) {
-        const t = touchUpStrength;
-        personCtx.filter = `brightness(${(1 + 0.16 * t).toFixed(3)}) contrast(${(1 + 0.06 * t).toFixed(3)}) saturate(${(1 + 0.12 * t).toFixed(3)})`;
-      } else {
-        personCtx.filter = 'none';
-      }
-      personCtx.drawImage(video, 0, 0, personWidth, personHeight);
-      personCtx.filter = 'none';
-      const personData = personCtx.getImageData(0, 0, personWidth, personHeight);
-      maskCtx.clearRect(0, 0, personWidth, personHeight);
-      maskCtx.filter = 'blur(1px)';
-      maskCtx.drawImage(results.segmentationMask, 0, 0, personWidth, personHeight);
-      maskCtx.filter = 'none';
-      const maskData = maskCtx.getImageData(0, 0, personWidth, personHeight);
-      const personPixels = personData.data;
-      const maskPixels = maskData.data;
-      for (let i = 0; i < personPixels.length; i += 4) {
-        // The mask is greyscale: white where the person is, black
-        // elsewhere. Use its brightness as the alpha, with a soft
-        // curve so edges feather cleanly instead of haloing.
-        const m = maskPixels[i];
-        personPixels[i + 3] = m <= 32 ? 0 : m >= 224 ? 255 : Math.round(((m - 32) / 192) * 255);
-      }
-      personCtx.putImageData(personData, 0, 0);
-      ctx.drawImage(personCanvas, 0, 0, width, height);
-      ctx.restore();
-      lastResultAt = Date.now();
-      if (!firstFrameDone) {
-        firstFrameDone = true;
-        window.clearTimeout(firstFrameTimer);
-        firstFrameResolve();
-      }
-    } catch (e) {
-      reportFrameError();
-    }
-  });
-
-  // One send at a time, driven by animation frames. A single failed
-  // send never kills the loop: it just retries on the next frame, and
-  // the watchdog below decides when the model has truly stalled.
-  const loop = () => {
-    if (stopped) return;
-    // Camera toggled off mid-effect: pause instead of feeding
-    // the model black frames; the watchdog pauses the same
-    // way, so off and back on keeps the chosen background.
-    if (!sourceTrack.enabled) {
-      lastResultAt = Date.now();
-      rafId = requestAnimationFrame(loop);
-      return;
-    }
-    const nowMs = performance.now();
-    if (sendInFlight || video.readyState < 2 || video.videoWidth === 0 || nowMs - lastSendAt < 1000 / MAX_PROCESS_FPS) {
-      rafId = requestAnimationFrame(loop);
-      return;
-    }
-    lastSendAt = nowMs;
-    sendInFlight = true;
-    inputCtx.drawImage(video, 0, 0, inputCanvas.width, inputCanvas.height);
-    segmenter.send({ image: inputCanvas }).catch(() => {
-      // A bad frame is not a dead model, keep trying.
-    }).finally(() => {
-      sendInFlight = false;
-    });
-    rafId = requestAnimationFrame(loop);
-  };
-  rafId = requestAnimationFrame(loop);
-
-  // Watchdog: no results for a while means the model stalled, so fall
-  // back to the normal camera instead of a frozen or black picture.
-  const watchdogId = window.setInterval(() => {
-    if (stopped) return;
-    if (!sourceTrack.enabled) {
-      // Camera intentionally off: not a stall.
-      lastResultAt = Date.now();
-      return;
-    }
-    if (sourceTrack.readyState === 'ended') {
-      // Source camera died under the effect: fall back at
-      // once so the caller can restore a real camera.
-      reportFrameError();
-      return;
-    }
-    if (firstFrameDone && Date.now() - lastResultAt > STALL_TIMEOUT_MS) {
-      reportFrameError();
-    }
-  }, 1000);
-
-  const outStream = canvas.captureStream(30);
-  const outTrack = outStream.getVideoTracks()[0];
-  if (!outTrack) {
-    stopped = true;
-    cancelAnimationFrame(rafId);
-    window.clearInterval(watchdogId);
-    window.clearTimeout(firstFrameTimer);
-    throw new Error('Background effects could not start, your video stays normal.');
-  }
-
-  const stop = () => {
-    if (stopped) return;
-    stopped = true;
-    cancelAnimationFrame(rafId);
-    window.clearInterval(watchdogId);
-    window.clearTimeout(firstFrameTimer);
-    try { segmenter.onResults(() => {}); } catch (e) { /* shared segmenter stays warm for the next start */ }
-    try { video.pause(); } catch (e) { /* ignore */ }
-    try { video.srcObject = null; } catch (e) { /* ignore */ }
-    try { outTrack.stop(); } catch (e) { /* ignore */ }
-  };
-
-  // Only hand the track to the caller once the first frame has been
-  // composited: until then the canvas is empty and the track is black.
-  try {
-    await firstFramePromise;
-  } catch (e) {
-    stop();
-    throw e;
-  }
-
-  return {
-    track: outTrack,
-    stop,
-    setBlurStrength: (px: number) => { blurStrengthPx = Math.min(30, Math.max(4, px)); },
-    setTouchUp: (strength: number) => { touchUpStrength = Math.min(1, Math.max(0, strength)); },
-    setBackdrop: (variant: GiinBackdropVariant) => { backdropVariant = variant; },
-  };
-};
+  const srcWidth = video.videoWidth;
+  const srcHeight = video.videoHeight;
+  const aspect = srcHeight / srcWidth;
+
+  // Start one tier down on clearly weak devices so the first seconds
+  // are already smooth instead of visibly stepping down.
+  const nav: any = typeof navigator !== 'undefined' ? navigator : {};
+  let tierIndex = (nav.hardwareConcurrency && nav.hardwareConcurrency <= 4) || (nav.deviceMemory && nav.deviceMemory <= 4) ? 1 : 0;
+  let tier = FX_TIERS[tierIndex];
+
+  const makeCanvas = () => document.createElement('canvas');
+  const canvas = makeCanvas();
+  const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true } as CanvasRenderingContext2DSettings);
+  const bgCanvas = makeCanvas();
+  const bgCtx = bgCanvas.getContext('2d', { alpha: false, desynchronized: true } as CanvasRenderingContext2DSettings);
+  const personCanvas = makeCanvas();
+  const personCtx = personCanvas.getContext('2d', { desynchronized: true } as CanvasRenderingContext2DSettings);
+  const maskCanvas = makeCanvas();
+  const maskCtx = maskCanvas.getContext('2d', { willReadFrequently: true });
+  const inputCanvas = makeCanvas();
+  const inputCtx = inputCanvas.getContext('2d', { alpha: false, desynchronized: true } as CanvasRenderingContext2DSettings);
+  // Static backdrop or photo, rendered once and blitted per frame.
+  const backdropCanvas = makeCanvas();
+  const backdropCtx = backdropCanvas.getContext('2d', { alpha: false });
+  const brandingCanvas = makeCanvas();
+  const brandingCtx = brandingCanvas.getContext('2d');
+  const erodeCanvas = makeCanvas();
+  const erodeCtx = erodeCanvas.getContext('2d');
+  if (!ctx || !bgCtx || !personCtx || !maskCtx || !inputCtx || !backdropCtx || !brandingCtx || !erodeCtx) {
+    throw new Error('Background effects are not available in this browser, your video stays normal.');
+  }
+
+  let width = 2, height = 2, bgWidth = 2, bgHeight = 2;
+  let personWidth = 2, personHeight = 2;
+  let backdropDirty = true;
+
+  let stopped = false;
+  let blurStrengthPx = Math.min(30, Math.max(4, options?.blurStrength ?? 14));
+  let touchUpStrength = Math.min(1, Math.max(0, options?.touchUp ?? 0));
+  let backdropVariant: GiinBackdropVariant = options?.backdrop ?? 'navy';
+  let frameErrorReported = false;
+  let firstFrameDone = false;
+  let lastResultAt = 0;
+  let rafId = 0;
+  let rvfcId = 0;
+  let sendInFlight = false;
+  let lastSendAt = 0;
+  let sendStartedAt = 0;
+  // null until probed on the first mask: does the mask carry the
+  // person in its alpha channel (fast GPU composite) or only in
+  // brightness (per-pixel fallback)?
+  let maskHasAlpha: boolean | null = null;
+  // Adaptive quality bookkeeping.
+  let frameTimeEma = 0;
+  let slowFrames = 0;
+  let lastTierChangeAt = performance.now();
+
+  const sizeFor = (maxW: number) => {
+    const w = Math.max(2, Math.min(srcWidth, Math.round(maxW)));
+    return { w, h: Math.max(2, Math.round(w * aspect)) };
+  };
+  const applyTier = () => {
+    tier = FX_TIERS[tierIndex];
+    const out = sizeFor(tier.output); width = out.w; height = out.h;
+    canvas.width = width; canvas.height = height;
+    const bg = sizeFor(tier.bg); bgWidth = bg.w; bgHeight = bg.h;
+    bgCanvas.width = bgWidth; bgCanvas.height = bgHeight;
+    const person = sizeFor(tier.person); personWidth = person.w; personHeight = person.h;
+    personCanvas.width = personWidth; personCanvas.height = personHeight;
+    maskCanvas.width = personWidth; maskCanvas.height = personHeight;
+    const input = sizeFor(tier.model);
+    inputCanvas.width = input.w; inputCanvas.height = input.h;
+    backdropCanvas.width = width; backdropCanvas.height = height;
+    brandingCanvas.width = width; brandingCanvas.height = height;
+    drawBrandingOverlay(brandingCtx, width, height);
+    erodeCanvas.width = personWidth; erodeCanvas.height = personHeight;
+    backdropDirty = true;
+    ctx.imageSmoothingQuality = 'low';
+    personCtx.imageSmoothingQuality = 'low';
+    inputCtx.imageSmoothingQuality = 'low';
+  };
+  applyTier();
+
+  let firstFrameResolve!: () => void;
+  let firstFrameReject!: (err: Error) => void;
+  const firstFramePromise = new Promise<void>((resolve, reject) => {
+    firstFrameResolve = resolve;
+    firstFrameReject = reject;
+  });
+  const firstFrameTimer = window.setTimeout(() => {
+    if (!firstFrameDone) {
+      firstFrameReject(new Error('Background effects did not start, your video stays normal.'));
+    }
+  }, FIRST_FRAME_TIMEOUT_MS);
+
+  const reportFrameError = () => {
+    if (frameErrorReported) return;
+    frameErrorReported = true;
+    onFrameError?.();
+  };
+
+  // Manual frame push where supported: the encoder gets exactly the
+  // frames we composite, no duplicate sampling at a fixed rate.
+  let manualFrames = false;
+  let outTrack: MediaStreamTrack | null = null;
+
+  const segmenter = createSegmenter();
+  if (!segmenter) {
+    throw new Error('Background effects could not be loaded, your video stays normal.');
+  }
+  segmenter.onResults((results: any) => {
+    if (stopped) return;
+    const compositeStart = performance.now();
+    try {
+      // Background first.
+      if (mode === 'blur') {
+        bgCtx.filter = `blur(${Math.max(2, Math.round(blurStrengthPx * (bgWidth / width)))}px)`;
+        bgCtx.drawImage(video, 0, 0, bgWidth, bgHeight);
+        bgCtx.filter = 'none';
+        ctx.drawImage(bgCanvas, 0, 0, width, height);
+      } else {
+        if (backdropDirty) {
+          if (mode === 'image' && options?.image) {
+            drawImageCover(backdropCtx, options.image, width, height);
+          } else {
+            drawGiinBackdrop(backdropCtx, width, height, backdropVariant);
+          }
+          backdropDirty = false;
+        }
+        ctx.drawImage(backdropCanvas, 0, 0);
+      }
+      // Person cutout. Fast path: the mask alpha is the person, so
+      // destination-in does the whole cutout on the GPU. The old
+      // per-pixel JavaScript loop over two getImageData buffers
+      // every frame was the main-thread cost that froze the tile.
+      personCtx.globalCompositeOperation = 'source-over';
+      personCtx.clearRect(0, 0, personWidth, personHeight);
+      if (touchUpStrength > 0) {
+        const t = touchUpStrength;
+        personCtx.filter = `brightness(${(1 + 0.16 * t).toFixed(3)}) contrast(${(1 + 0.06 * t).toFixed(3)}) saturate(${(1 + 0.12 * t).toFixed(3)})`;
+      }
+      personCtx.drawImage(video, 0, 0, personWidth, personHeight);
+      personCtx.filter = 'none';
+      maskCtx.globalCompositeOperation = 'source-over';
+      maskCtx.clearRect(0, 0, personWidth, personHeight);
+      maskCtx.drawImage(results.segmentationMask, 0, 0, personWidth, personHeight);
+      // Erode the mask by about a pixel: intersecting the mask with
+      // shifted copies of itself shaves the bright background fringe
+      // off the person's edge. That fringe, feathered and upscaled,
+      // was the white halo around head and body (Suku, 2026-12-11).
+      // No blur feather either: the upscale smooths the edge into
+      // the blurred background with no light rim.
+      erodeCtx.globalCompositeOperation = 'source-over';
+      erodeCtx.clearRect(0, 0, personWidth, personHeight);
+      erodeCtx.drawImage(maskCanvas, 0, 0);
+      maskCtx.globalCompositeOperation = 'destination-in';
+      maskCtx.drawImage(erodeCanvas, 1, 0);
+      maskCtx.drawImage(erodeCanvas, -1, 0);
+      maskCtx.drawImage(erodeCanvas, 0, 1);
+      maskCtx.drawImage(erodeCanvas, 0, -1);
+      maskCtx.globalCompositeOperation = 'source-over';
+      if (maskHasAlpha === null) {
+        // Probe once: any non-opaque pixel means alpha carries the
+        // person. Corners are background in normal framing, so this
+        // settles on the first frame.
+        const probe = maskCtx.getImageData(0, 0, personWidth, personHeight).data;
+        maskHasAlpha = false;
+        for (let i = 3; i < probe.length; i += 16) {
+          if (probe[i] < 250) { maskHasAlpha = true; break; }
+        }
+      }
+      if (maskHasAlpha) {
+        personCtx.globalCompositeOperation = 'destination-in';
+        personCtx.drawImage(maskCanvas, 0, 0);
+        personCtx.globalCompositeOperation = 'source-over';
+      } else {
+        const personData = personCtx.getImageData(0, 0, personWidth, personHeight);
+        const maskData = maskCtx.getImageData(0, 0, personWidth, personHeight);
+        const personPixels = personData.data;
+        const maskPixels = maskData.data;
+        for (let i = 0; i < personPixels.length; i += 4) {
+          const m = maskPixels[i];
+          personPixels[i + 3] = m <= 110 ? 0 : m >= 205 ? 255 : Math.round(((m - 110) / 95) * 255);
+        }
+        personCtx.putImageData(personData, 0, 0);
+      }
+      ctx.drawImage(personCanvas, 0, 0, width, height);
+      ctx.drawImage(brandingCanvas, 0, 0);
+      if (manualFrames && outTrack && typeof (outTrack as any).requestFrame === 'function') {
+        (outTrack as any).requestFrame();
+      }
+      lastResultAt = Date.now();
+      if (!firstFrameDone) {
+        firstFrameDone = true;
+        window.clearTimeout(firstFrameTimer);
+        firstFrameResolve();
+      }
+      // Adaptive step-down: if a full frame (inference wait plus
+      // composite) keeps eating the frame budget, drop a tier.
+      const frameMs = compositeStart - sendStartedAt + (performance.now() - compositeStart);
+      frameTimeEma = frameTimeEma === 0 ? frameMs : frameTimeEma * 0.85 + frameMs * 0.15;
+      const budgetMs = 1000 / tier.fps;
+      if (frameTimeEma > budgetMs * 0.92) slowFrames += 1; else slowFrames = 0;
+      if (
+        slowFrames >= 40 &&
+        tierIndex < FX_TIERS.length - 1 &&
+        performance.now() - lastTierChangeAt > 3000
+      ) {
+        tierIndex += 1;
+        slowFrames = 0;
+        frameTimeEma = 0;
+        lastTierChangeAt = performance.now();
+        applyTier();
+      }
+    } catch (e) {
+      reportFrameError();
+    }
+  });
+
+  // One send at a time, paced by real presented video frames where
+  // requestVideoFrameCallback exists, so stale frames never queue.
+  const schedule = () => {
+    const v: any = video;
+    if (typeof v.requestVideoFrameCallback === 'function') {
+      rvfcId = v.requestVideoFrameCallback(() => loop());
+    } else {
+      rafId = requestAnimationFrame(loop);
+    }
+  };
+  const loop = () => {
+    if (stopped) return;
+    if (!sourceTrack.enabled) {
+      lastResultAt = Date.now();
+      schedule();
+      return;
+    }
+    const nowMs = performance.now();
+    if (sendInFlight || video.readyState < 2 || video.videoWidth === 0 || nowMs - lastSendAt < 1000 / tier.fps) {
+      schedule();
+      return;
+    }
+    lastSendAt = nowMs;
+    sendStartedAt = nowMs;
+    sendInFlight = true;
+    inputCtx.drawImage(video, 0, 0, inputCanvas.width, inputCanvas.height);
+    segmenter.send({ image: inputCanvas }).catch(() => {
+      // A bad frame is not a dead model, keep trying.
+    }).finally(() => {
+      sendInFlight = false;
+    });
+    schedule();
+  };
+  schedule();
+
+  // Watchdog: no results for a while means the model stalled, so fall
+  // back to the normal camera instead of a frozen or black picture.
+  const watchdogId = window.setInterval(() => {
+    if (stopped) return;
+    if (!sourceTrack.enabled) {
+      lastResultAt = Date.now();
+      return;
+    }
+    if (sourceTrack.readyState === 'ended') {
+      reportFrameError();
+      return;
+    }
+    if (firstFrameDone && Date.now() - lastResultAt > STALL_TIMEOUT_MS) {
+      reportFrameError();
+    }
+  }, 1000);
+
+  try {
+    const manualStream = (canvas as any).captureStream(0) as MediaStream;
+    const manualTrack = manualStream.getVideoTracks()[0];
+    if (manualTrack && typeof (manualTrack as any).requestFrame === 'function') {
+      outTrack = manualTrack;
+      manualFrames = true;
+    }
+  } catch (e) { /* fall through to fixed-rate capture */ }
+  if (!outTrack) {
+    outTrack = canvas.captureStream(30).getVideoTracks()[0] || null;
+  }
+  if (!outTrack) {
+    stopped = true;
+    cancelAnimationFrame(rafId);
+    window.clearInterval(watchdogId);
+    window.clearTimeout(firstFrameTimer);
+    throw new Error('Background effects could not start, your video stays normal.');
+  }
+  const finalTrack = outTrack;
+
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    cancelAnimationFrame(rafId);
+    const v: any = video;
+    if (rvfcId && typeof v.cancelVideoFrameCallback === 'function') {
+      try { v.cancelVideoFrameCallback(rvfcId); } catch (e) { /* ignore */ }
+    }
+    window.clearInterval(watchdogId);
+    window.clearTimeout(firstFrameTimer);
+    try { segmenter.onResults(() => {}); } catch (e) { /* shared segmenter stays warm for the next start */ }
+    try { video.pause(); } catch (e) { /* ignore */ }
+    try { video.srcObject = null; } catch (e) { /* ignore */ }
+    try { finalTrack.stop(); } catch (e) { /* ignore */ }
+  };
+
+  // Only hand the track to the caller once the first frame has been
+  // composited: until then the canvas is empty and the track is black.
+  try {
+    await firstFramePromise;
+  } catch (e) {
+    stop();
+    throw e;
+  }
+
+  return {
+    track: finalTrack,
+    stop,
+    setBlurStrength: (px: number) => { blurStrengthPx = Math.min(30, Math.max(4, px)); },
+    setTouchUp: (strength: number) => { touchUpStrength = Math.min(1, Math.max(0, strength)); },
+    setBackdrop: (variant: GiinBackdropVariant) => { backdropVariant = variant; backdropDirty = true; },
+  };
+};

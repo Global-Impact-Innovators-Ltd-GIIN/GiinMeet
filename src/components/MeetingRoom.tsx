@@ -11567,7 +11567,7 @@ ${interviewCode}`);
                     height: '100%',
                     objectFit: 'cover',
                         objectPosition: '50% 30%',
-                    transform: 'scaleX(-1)',
+                    transform: bgFxMode === 'none' ? 'scaleX(-1)' : 'none', /* effect composite must not mirror: backdrop GIIN MEET text would flip and jump right (Suku, 2026-12-11) */
                     display: isVideoOn ? 'block' : 'none',
                     filter: videoFilter === 'blur' ? 'blur(6px)' : videoFilter === 'sepia' ? 'sepia(0.8)' : videoFilter === 'grayscale' ? 'grayscale(1)' : videoFilter === 'warm' ? 'sepia(0.3) hue-rotate(-10deg) saturate(1.4)' : videoFilter === 'cyberpunk' ? 'hue-rotate(90deg) saturate(1.5)' : 'none'
                   }}
@@ -11659,7 +11659,7 @@ ${interviewCode}`);
                         height: '100%', 
                         objectFit: 'cover',
                         objectPosition: '50% 30%', 
-                        transform: 'scaleX(-1)',
+                        transform: bgFxMode === 'none' ? 'scaleX(-1)' : 'none', /* effect composite must not mirror: backdrop GIIN MEET text would flip and jump right (Suku, 2026-12-11) */
                         filter: `${videoFilter === 'blur' ? 'blur(6px)' : videoFilter === 'sepia' ? 'sepia(0.8)' : videoFilter === 'grayscale' ? 'grayscale(1)' : videoFilter === 'warm' ? 'sepia(0.3) hue-rotate(-10deg) saturate(1.4)' : videoFilter === 'cyberpunk' ? 'hue-rotate(90deg) saturate(1.5)' : 'none'} ${isStudioLightEnabled ? 'brightness(1.15) contrast(1.05) saturate(1.1)' : ''}`
                       }} 
                     />
@@ -11923,7 +11923,7 @@ ${interviewCode}`);
                         height: '100%', 
                         objectFit: 'cover',
                         objectPosition: '50% 30%', 
-                        transform: 'scaleX(-1)',
+                        transform: bgFxMode === 'none' ? 'scaleX(-1)' : 'none', /* effect composite must not mirror: backdrop GIIN MEET text would flip and jump right (Suku, 2026-12-11) */
                         filter: `${videoFilter === 'blur' ? 'blur(6px)' : videoFilter === 'sepia' ? 'sepia(0.8)' : videoFilter === 'grayscale' ? 'grayscale(1)' : videoFilter === 'warm' ? 'sepia(0.3) hue-rotate(-10deg) saturate(1.4)' : videoFilter === 'cyberpunk' ? 'hue-rotate(90deg) saturate(1.5)' : 'none'} ${isStudioLightEnabled ? 'brightness(1.15) contrast(1.05) saturate(1.1)' : ''}`
                       }} 
                     />

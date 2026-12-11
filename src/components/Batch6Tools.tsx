@@ -253,15 +253,12 @@ export function generateBackdropFromPrompt(prompt: string): string {
     }
   }
 
-  // Gold ground line and a quiet brand mark.
+  // Gold ground line. No baked-in brand text: the background effect
+  // draws GiinMeet on the left and the logo watermark on the right
+  // over every background, so text here would double up and could
+  // flip in a mirrored preview (Suku, 2026-12-11).
   ctx.fillStyle = 'rgba(250,189,2,0.85)';
   ctx.fillRect(0, H - 6, W, 6);
-  ctx.font = '800 30px system-ui, sans-serif';
-  ctx.fillStyle = 'rgba(255,255,255,0.75)';
-  ctx.fillText('GIIN', 44, H - 40);
-  ctx.font = '700 19px system-ui, sans-serif';
-  ctx.fillStyle = 'rgba(250,189,2,0.9)';
-  ctx.fillText('M E E T', 126, H - 40);
 
   return canvas.toDataURL('image/jpeg', 0.88);
 }
