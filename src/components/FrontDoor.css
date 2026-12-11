@@ -336,10 +336,13 @@
   font-family: inherit;
 }
 @media (max-width: 519px) {
-  .fd-card { min-height: 0; padding: 20px 16px; }
-  .fd-card .fd-icon-disc { width: 76px; height: 76px; }
-  .fd-card .fd-icon-disc svg { width: 38px; height: 38px; }
-  .fd-card h2 { margin-top: 14px; }
+  /* Phone hub: two per row, 2-2-2, all six on one screen. */
+  .fd-hub { height: 100dvh; min-height: 0; padding: 14px; align-items: stretch; }
+  .fd-grid { grid-template-columns: repeat(2, 1fr); grid-template-rows: repeat(3, 1fr); gap: 12px; max-width: none; height: 100%; }
+  .fd-card { min-height: 0; height: 100%; padding: 12px 8px; border-radius: 20px; overflow: hidden; }
+  .fd-card .fd-icon-disc { width: min(72px, 11dvh); height: min(72px, 11dvh); }
+  .fd-card .fd-icon-disc svg { width: min(36px, 5.5dvh); height: min(36px, 5.5dvh); }
+  .fd-card h2 { margin-top: 10px; font-size: clamp(0.92rem, 4.2vw, 1.05rem); }
 }
 .fd-hub.fd-ready .fd-card {
   animation: fd-cardIn 0.55s cubic-bezier(0.2, 0.7, 0.3, 1) forwards;

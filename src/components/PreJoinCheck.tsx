@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Video, VideoOff, Mic, MicOff, Volume2, CheckCircle2, XCircle, AlertTriangle,
-  ArrowLeft, ArrowRight, RefreshCw, Wifi, WifiOff, User, ShieldCheck, Loader2,
+  ArrowLeft, ArrowRight, RefreshCw, Wifi, WifiOff, User, ShieldCheck, Loader2, Copy, Check,
 } from 'lucide-react';
 import { t, useUiLanguage } from '../i18n';
 import { CameraLightCheck } from './CameraLightCheck';
@@ -48,6 +48,8 @@ interface PreJoinCheckProps {
   initialDisplayName?: string;
   onComplete: (displayName: string, videoOn: boolean, audioOn: boolean) => void;
   onBack: () => void;
+  enterLabel?: string;
+  inviteLink?: string;
 }
 
 const fixFor = (kind: 'camera' | 'mic', errName?: string): string => {
@@ -77,7 +79,10 @@ export const PreJoinCheck: React.FC<PreJoinCheckProps> = ({
   initialDisplayName = '',
   onComplete,
   onBack,
+  enterLabel,
+  inviteLink,
 }) => {
+  const [linkCopied, setLinkCopied] = useState(false);
   // Fix Round 8 (#1): pre-fill the name from the last join on this
   // device (saved on every successful Continue) so a returning guest
   // is never blocked by an empty name field they did not notice.
@@ -629,6 +634,15 @@ export const PreJoinCheck: React.FC<PreJoinCheckProps> = ({
           </p>
         </div>
 
+        {inviteLink && (
+          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', minWidth: 0 }}>
+            <code style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '0.8rem', padding: '0.55rem 0.75rem', borderRadius: '8px', backgroundColor: 'rgba(255,255,255,0.05)', border: '1px solid var(--border-color)', color: 'var(--text-main)' }}>{inviteLink}</code>
+            <button type="button" className="premium-btn premium-btn-secondary" style={{ padding: '0.55rem 0.9rem', fontSize: '0.8rem', flexShrink: 0 }} onClick={() => { void navigator.clipboard?.writeText(inviteLink).catch(() => {}); setLinkCopied(true); window.setTimeout(() => setLinkCopied(false), 2000); }}>
+              {linkCopied ? <Check size={14} /> : <Copy size={14} />} {linkCopied ? 'Copied' : 'Copy link'}
+            </button>
+          </div>
+        )}
+
         {/* Camera preview */}
         <div style={{ position: 'relative', aspectRatio: '16/9', backgroundColor: '#0F172A', border: '2px solid var(--border-color)', borderRadius: 'var(--radius-lg)', overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           {cameraStatus === 'pass' ? (
@@ -815,7 +829,7 @@ export const PreJoinCheck: React.FC<PreJoinCheckProps> = ({
             onClick={handleContinueClick}
             title={canProceed ? 'Continue to the meeting' : 'Tap to see what is still blocking you'}
           >
-            <span>{pendingContinue ? 'Waiting for checks…' : t('common.continue')}</span>
+            <span>{pendingContinue ? 'Waiting for checks…' : (enterLabel || t('common.continue'))}</span>
             <ArrowRight size={18} />
           </button>
         </div>

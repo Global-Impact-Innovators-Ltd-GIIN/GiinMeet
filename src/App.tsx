@@ -37,14 +37,13 @@ import { startFitText } from './fitText';
 import { useClickOutside } from './hooks/useClickOutside';
 import { Waitroom } from './components/Waitroom';
 import { PreJoinCheck } from './components/PreJoinCheck';
-import { MeetingLobby } from './components/MeetingLobby';
 import { InterviewConsent, type InterviewConsentInfo } from './components/InterviewConsent';
 import { InterviewList } from './components/InterviewList';
 import { InterviewSetup } from './components/InterviewSetup';
 import { InterviewReport } from './components/InterviewReport';
 import { TestsPanel } from './components/TestsPanel';
 import { InterviewPracticeRoom } from './components/InterviewPracticeRoom';
-import { giinApi, supabase, getTransparentLogo, getSystemSettings, isMeetingHost, isMeetingHostForUser, rememberMeetingSlug } from './supabaseClient';
+import { giinApi, supabase, getTransparentLogo, getSystemSettings, isMeetingHost, isMeetingHostForUser, rememberMeetingSlug, buildJoinLink } from './supabaseClient';
 import { applyAccentColor, applyBorderRadius, applyFont, applyUiStyle } from './utils/theme';
 import { completeCallLocal, completeLatestDialing, loadCallHistory, markCallAnswered, markLatestDialingAnswered, recordCallStart } from './utils/callHistory';
 import { loadAndApplySharedBrand } from './utils/brand';
@@ -168,6 +167,9 @@ function App() {
   const [preJoinVideoOn, setPreJoinVideoOn] = useState(true);
   const [preJoinAudioOn, setPreJoinAudioOn] = useState(true);
   const [joinMeetingTitle, setJoinMeetingTitle] = useState('GIIN MEET Call');
+  // Host entry (personal room, own invite link): pre-join check first,
+  // then straight in as host. No passcode, no waiting room.
+  const [hostJoin, setHostJoin] = useState<{ meetingId: string; title: string } | null>(null);
   useEffect(() => startFitText(), []);
   useEffect(() => {
     if (!joinMeetingData) return;
@@ -1161,41 +1163,26 @@ function App() {
           return;
         }
         if (!id) return;
-        // Host bypass (server truth): if the signed-in user IS this
-        // meeting's host, they go straight into the room as host - never
-        // the passcode gate, never the waiting room. This also covers the
-        // host opening their own invite link or refreshing mid-meeting.
+        // Host entry (server truth): the signed-in host still runs the
+        // pre-join check first (camera, mic, speaker, background), even
+        // in their own personal room. After the check they enter as
+        // host: no passcode gate, no waiting room. Rejoin within grace
+        // (handleRejoinMeeting) is the only straight-back-in path.
         const me = userRef.current;
         if (me?.id) {
           try {
             const { data } = await giinApi.getMeetingDetails(id);
             if (data && (await isMeetingHostForUser(data, me))) {
-              try {
-                const hostRow: any = await giinApi.joinMeetingRoom(id, me.name || 'You', me.id, 'Admin', 'Admitted');
-                if (hostRow?.id) {
-                  try { localStorage.setItem(`giin_participant_row_${id}`, hostRow.id); } catch (e) {}
-                }
-              } catch (e) { /* host entry does not depend on the row write */ }
-              try {
-                localStorage.setItem(`admitted_meeting_${id}`, 'true');
-                localStorage.setItem(`admitted_meeting_title_${id}`, data.title || 'GIIN MEET Call');
-                localStorage.setItem(`admitted_meeting_name_${id}`, me.name || 'You');
-              } catch (e) {}
-              setActiveCallTitle(data.title || 'GIIN MEET Call');
-              setActiveMeetingId(id);
-              setIsP2PCall(false);
-              if (window.location.hash !== '#/meeting') {
-                window.location.hash = '#/meeting';
-              }
-              setCurrentView('meeting');
+              setHostJoin({ meetingId: id, title: data.title || 'GIIN MEET Call' });
+              setJoinMeetingData({ meetingId: id, passcode: '' });
+              setCurrentView('join');
               return;
             }
           } catch (e) {
-            // If the host check itself fails, fall through to the normal
-            // join gate rather than stranding the user on the dashboard.
             console.warn('[GiinMeet] Host check failed, using join gate:', (e as any)?.message);
           }
         }
+        setHostJoin(null);
         setJoinMeetingData({ meetingId: id, passcode, interviewId: interviewIdParam || undefined, token: interviewToken || undefined });
         if (interviewIdParam && interviewToken) void verifyInterview(interviewIdParam, interviewToken);
         setCurrentView('join');
@@ -1845,7 +1832,9 @@ function App() {
         }
 
         if (saved) {
-          setActiveMeetingId(saved.id);
+          // Meetings enter through the pre-join check (lobby view), so
+          // the room must not mount yet. DM calls ring straight in.
+          if (!isMeeting) setActiveMeetingId(saved.id);
           setCreatedMeetings(prev => {
             const next = [...prev.filter(id => id !== saved.id), saved.id];
             localStorage.setItem('giin_created_meetings', JSON.stringify(next));
@@ -2805,16 +2794,41 @@ function App() {
       return (
         <PreJoinCheck
           meetingId={joinMeetingData.meetingId}
-          meetingTitle={joinMeetingTitle}
+          meetingTitle={hostJoin?.meetingId === joinMeetingData.meetingId ? hostJoin.title : joinMeetingTitle}
           user={user}
           initialDisplayName={interviewAccess?.name || undefined}
+          enterLabel={hostJoin?.meetingId === joinMeetingData.meetingId ? 'Enter room' : undefined}
           onComplete={(displayName, videoOn, audioOn) => {
             setPreJoinName(displayName);
             setPreJoinVideoOn(videoOn);
             setPreJoinAudioOn(audioOn);
+            if (hostJoin?.meetingId === joinMeetingData.meetingId && user) {
+              const id = joinMeetingData.meetingId;
+              void (async () => {
+                try {
+                  const hostRow: any = await giinApi.joinMeetingRoom(id, user.name || displayName || 'You', user.id, 'Admin', 'Admitted');
+                  if (hostRow?.id) { try { localStorage.setItem(`giin_participant_row_${id}`, hostRow.id); } catch (e) {} }
+                } catch (e) { /* host entry does not depend on the row write */ }
+              })();
+              try {
+                localStorage.setItem(`admitted_meeting_${id}`, 'true');
+                localStorage.setItem(`admitted_meeting_title_${id}`, hostJoin.title);
+                localStorage.setItem(`admitted_meeting_name_${id}`, user.name || 'You');
+              } catch (e) {}
+              setCreatedMeetings(prev => prev.includes(id) ? prev : [...prev, id]);
+              setActiveCallTitle(hostJoin.title);
+              setActiveCallVideoState(videoOn);
+              setActiveCallMuted(!audioOn);
+              setActiveMeetingId(id);
+              setIsP2PCall(false);
+              setHostJoin(null);
+              setCurrentView('meeting');
+              return;
+            }
             setPreJoinDone(true);
           }}
           onBack={() => {
+            setHostJoin(null);
             setCurrentView(user ? 'dashboard' : 'auth');
           }}
         />
@@ -4399,27 +4413,27 @@ function App() {
           )}
 
           {currentView === 'lobby' && lobbyMeetingData && (
-            <MeetingLobby
-              meetingId={lobbyMeetingData.id}
-              meetingTitle={lobbyMeetingData.title}
-              passcode={lobbyMeetingData.passcode}
-              hostName={lobbyMeetingData.host}
-              currentUser={user}
-              brandName={brandName}
-              logoUrl={logoUrl}
-              onJoin={(videoOn, audioOn) => {
-                setActiveCallTitle(lobbyMeetingData.title);
-                setActiveMeetingId(lobbyMeetingData.id);
-                setActiveCallVideoState(videoOn);
-                setActiveCallMuted(!audioOn);
-                setCurrentView('meeting');
-                setLobbyMeetingData(null);
-              }}
-              onCancel={() => {
-                setLobbyMeetingData(null);
-                setCurrentView('dashboard');
-              }}
-            />
+            <div style={{ position: 'fixed', inset: 0, zIndex: 60, background: 'var(--bg-app)' }}>
+              <PreJoinCheck
+                meetingId={lobbyMeetingData.id}
+                meetingTitle={lobbyMeetingData.title}
+                user={user}
+                enterLabel="Enter room"
+                inviteLink={buildJoinLink(lobbyMeetingData.id, lobbyMeetingData.passcode)}
+                onComplete={(_displayName, videoOn, audioOn) => {
+                  setActiveCallTitle(lobbyMeetingData.title);
+                  setActiveMeetingId(lobbyMeetingData.id);
+                  setActiveCallVideoState(videoOn);
+                  setActiveCallMuted(!audioOn);
+                  setCurrentView('meeting');
+                  setLobbyMeetingData(null);
+                }}
+                onBack={() => {
+                  setLobbyMeetingData(null);
+                  setCurrentView('dashboard');
+                }}
+              />
+            </div>
           )}
 
           {activeMeetingId && (
