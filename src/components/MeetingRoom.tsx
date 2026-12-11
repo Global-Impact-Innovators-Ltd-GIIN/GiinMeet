@@ -3029,6 +3029,17 @@ ${interviewCode}`);
     const id = window.setInterval(() => setAdmissionRetry(v => v + 1), 4000);
     return () => window.clearInterval(id);
   }, [admissionBlocked]);
+  // Last-seen heartbeat for the 3 minute rejoin grace.
+  useEffect(() => {
+    if (admissionBlocked) return;
+    const id = window.setInterval(() => {
+      try {
+        const rowId = localStorage.getItem(`giin_participant_row_${meetingId}`) || undefined;
+        void giinApi.touchMeetingPresence(meetingId, rowId);
+      } catch (e) { /* best-effort */ }
+    }, 60000);
+    return () => window.clearInterval(id);
+  }, [admissionBlocked, meetingId]);
   const triggerToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => {

@@ -50,11 +50,11 @@ export async function POST(req: NextRequest) {
     }
 
     // Identify the leaver's own row (never anyone else's).
-    let row: { id: string; status: string; user_id: string | null } | null = null;
+    let row: { id: string; status: string; user_id: string | null; role?: string } | null = null;
     if (participantRowId && typeof participantRowId === 'string') {
       const { data } = await admin
         .from('meeting_participants')
-        .select('id, status, user_id')
+        .select('id, status, user_id, role')
         .eq('id', participantRowId)
         .eq('meeting_id', meetingId)
         .maybeSingle();
@@ -67,7 +67,7 @@ export async function POST(req: NextRequest) {
       }
       const { data } = await admin
         .from('meeting_participants')
-        .select('id, status, user_id')
+        .select('id, status, user_id, role')
         .eq('meeting_id', meetingId)
         .eq('user_id', user.id)
         .order('updated_at', { ascending: false })
@@ -90,10 +90,16 @@ export async function POST(req: NextRequest) {
     let meetingCompleted = false;
     const { data: meeting } = await admin
       .from('meetings')
-      .select('id, status')
+      .select('id, status, admin_id, user_id')
       .eq('id', meetingId)
       .maybeSingle();
-    if (meeting && meeting.status === 'In Progress') {
+    // Host or co-host leaving last never completes the meeting:
+    // they must be able to come back to their own meeting. Ending
+    // for everyone stays the explicit end action.
+    const leaverIsHost = !!(row && row.user_id && meeting
+      && ((meeting as any).admin_id ? row.user_id === (meeting as any).admin_id : row.user_id === (meeting as any).user_id));
+    const leaverIsCoHost = row?.role === 'CoHost' || row?.role === 'Admin';
+    if (meeting && meeting.status === 'In Progress' && !leaverIsHost && !leaverIsCoHost) {
       const { data: remaining } = await admin
         .from('meeting_participants')
         .select('id')

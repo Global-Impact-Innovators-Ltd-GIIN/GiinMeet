@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { checkRateLimit, readJsonBody } from '../../_lib/security';
 import { isUserBlocked } from '../../_lib/phaseD';
 import { preassignName } from '../../_lib/hostPerms';
+import { withinRejoinGrace } from '../../_lib/rejoinGrace';
 
 // Round 9 (9A): reactivate a participant's existing row on rejoin,
 // server-side (the admission lockdown blocks client status writes, so
@@ -11,11 +12,14 @@ import { preassignName } from '../../_lib/hostPerms';
 //   - No row -> { found: false } (the client inserts a fresh row).
 //   - Row 'Removed' -> 403 REMOVED. A kicked guest can never rejoin
 //     unless the host re-invites them through the admit route.
-//   - Row 'Admitted' -> returned as-is. Rejoin without re-admission.
+//   - Row 'Admitted' -> straight back inside the 3 minute rejoin
+//     grace; gone longer (disconnect, no leave recorded) returns to
+//     'Waiting' unless the meeting is open or host/co-host.
 //   - Row 'Left' / 'Waiting' / 'Declined' -> set to the requested
 //     status, BUT 'Admitted' is only granted when the meeting bypasses
 //     the waiting room, the caller is the host, or the caller proves
-//     they were actually in the room before: a LEFT LiveKit allocation
+//     they were actually in the room before and left within the
+//     3 minute grace: a LEFT LiveKit allocation
 //     row for their identity. A waiting guest who only closed the tab
 //     has no allocation row, so they go back to 'Waiting' — the
 //     waitroom cannot be skipped by leaving and coming back.
@@ -41,7 +45,7 @@ function isCurrentHost(meeting: { admin_id?: string | null; user_id?: string | n
 
 export async function POST(req: NextRequest) {
   try {
-  const limited = checkRateLimit(req, 'meetings-rejoin', 30, 60 * 1000);
+  const limited = checkRateLimit(req, 'meetings-rejoin', 180, 60 * 1000);
   if (limited) return limited;
     const body = await readJsonBody(req);
     const { meetingId, participantRowId, accessToken, name, role, status } = body;
@@ -67,12 +71,12 @@ export async function POST(req: NextRequest) {
     }
 
     // Find the caller's existing row.
-    let row: { id: string; name: string; status: string; user_id: string | null; role: string } | null = null;
+    let row: { id: string; name: string; status: string; user_id: string | null; role: string; updated_at?: string | null } | null = null;
     let verifiedUserId: string | null = null;
     if (participantRowId && typeof participantRowId === 'string') {
       const { data } = await admin
         .from('meeting_participants')
-        .select('id, name, status, user_id, role')
+        .select('id, name, status, user_id, role, updated_at')
         .eq('id', participantRowId)
         .eq('meeting_id', meetingId)
         .maybeSingle();
@@ -86,7 +90,7 @@ export async function POST(req: NextRequest) {
       verifiedUserId = user.id;
       const { data } = await admin
         .from('meeting_participants')
-        .select('id, name, status, user_id, role')
+        .select('id, name, status, user_id, role, updated_at')
         .eq('meeting_id', meetingId)
         .eq('user_id', user.id)
         .order('updated_at', { ascending: false })
@@ -98,7 +102,7 @@ export async function POST(req: NextRequest) {
       if (!row && user.email) {
         const { data: pre } = await admin
           .from('meeting_participants')
-          .select('id, name, status, user_id, role')
+          .select('id, name, status, user_id, role, updated_at')
           .eq('meeting_id', meetingId)
           .eq('name', preassignName(user.email))
           .in('role', ['CoHost', 'Moderator'])
@@ -110,7 +114,7 @@ export async function POST(req: NextRequest) {
             .from('meeting_participants')
             .update({ user_id: user.id, name: display, status: 'Admitted', updated_at: new Date().toISOString() })
             .eq('id', (pre as any).id)
-            .select('id, name, status, user_id, role')
+            .select('id, name, status, user_id, role, updated_at')
             .maybeSingle();
           if (claimed) return NextResponse.json({ found: true, row: claimed });
         }
@@ -155,12 +159,59 @@ export async function POST(req: NextRequest) {
       ? status
       : (role === 'Admin' ? 'Admitted' : 'Waiting');
 
-    // Already admitted: rejoin as-is (a name change is still saved).
-    if (row.status === 'Admitted') {
-      if (name && typeof name === 'string' && name !== row.name) {
-        await admin.from('meeting_participants').update({ name, updated_at: new Date().toISOString() }).eq('id', row.id);
-        row = { ...row, name };
+    // Heartbeat from inside the room: refresh last-seen only. It can
+    // never grant admission, a Waiting row stays Waiting.
+    if (body.heartbeat === true) {
+      if (row.status === 'Admitted') {
+        await admin.from('meeting_participants').update({ updated_at: new Date().toISOString() }).eq('id', row.id);
       }
+      return NextResponse.json({ found: true, row });
+    }
+
+    // Already admitted: straight back inside the 3 minute grace
+    // (refresh, quick drop). Gone longer than that, with no leave
+    // recorded, means a disconnect: back to Waiting for the host,
+    // unless the meeting is open or they are host or co-host.
+    if (row.status === 'Admitted') {
+      const { data: meeting } = await admin
+        .from('meetings')
+        .select('id, admin_id, user_id, require_waiting_room, status')
+        .eq('id', meetingId)
+        .maybeSingle();
+      const openMeeting = meeting?.require_waiting_room === false;
+      const callerIsHost = !!(verifiedUserId && isCurrentHost(meeting, verifiedUserId));
+      const isRoleHolder = (row.role === 'Admin' || row.role === 'CoHost' || row.role === 'Moderator')
+        && (!row.user_id || (!!verifiedUserId && row.user_id === verifiedUserId));
+      if (!openMeeting && !callerIsHost && !isRoleHolder && !withinRejoinGrace(row.updated_at)) {
+        // Admitted but never entered (no media allocation yet) is not
+        // a disconnect: the host just let them in, keep the admission.
+        const identity = row.user_id || row.id;
+        const { data: rooms } = await admin.from('rooms').select('id').eq('slug', `meet-${meetingId}`);
+        const roomId = (rooms || [])[0]?.id;
+        let everEntered = false;
+        if (roomId) {
+          const { data: alloc } = await admin
+            .from('participants')
+            .select('id')
+            .eq('room_id', roomId)
+            .eq('user_id', identity)
+            .maybeSingle();
+          everEntered = !!alloc;
+        }
+        if (everEntered) {
+          const { data: waiting } = await admin
+            .from('meeting_participants')
+            .update({ status: 'Waiting', updated_at: new Date().toISOString() })
+            .eq('id', row.id)
+            .select('id, name, status, user_id, role, updated_at')
+            .maybeSingle();
+          return NextResponse.json({ found: true, row: waiting || { ...row, status: 'Waiting' } });
+        }
+      }
+      const patch: Record<string, string> = { updated_at: new Date().toISOString() };
+      if (name && typeof name === 'string' && name !== row.name) patch.name = name;
+      await admin.from('meeting_participants').update(patch).eq('id', row.id);
+      row = { ...row, ...(patch.name ? { name: patch.name } : {}) };
       await saveOrganisation(row.id);
       return NextResponse.json({ found: true, row });
     }
@@ -183,7 +234,7 @@ export async function POST(req: NextRequest) {
       const bypass = meeting.require_waiting_room === false;
       const callerIsHost = !!(verifiedUserId && isCurrentHost(meeting, verifiedUserId));
       let wasInRoom = false;
-      if (!bypass && !callerIsHost && row.status === 'Left') {
+      if (!bypass && !callerIsHost && row.status === 'Left' && withinRejoinGrace(row.updated_at)) {
         // Proof of prior admission: a LEFT LiveKit allocation row for
         // this identity means they were connected to the media room.
         const identity = verifiedUserId || row.id;
@@ -212,7 +263,7 @@ export async function POST(req: NextRequest) {
       .from('meeting_participants')
       .update({ status: granted, name: (name && typeof name === 'string') ? name : row.name, updated_at: new Date().toISOString() })
       .eq('id', row.id)
-      .select('id, name, status, user_id, role')
+      .select('id, name, status, user_id, role, updated_at')
       .maybeSingle();
     if (updateError) {
       console.error('[Rejoin API] Failed to reactivate participant row:', updateError);

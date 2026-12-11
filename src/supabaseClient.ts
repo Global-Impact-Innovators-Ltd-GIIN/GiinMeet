@@ -934,6 +934,24 @@ export const giinApi = {
     } catch (e) { /* leaving must never fail loudly */ }
   },
 
+  // Rejoin grace heartbeat: while inside the room, stamp last-seen
+  // every minute so a refresh or quick drop inside 3 minutes comes
+  // straight back. Server-side it can never grant admission.
+  touchMeetingPresence: async (meetingId: string, participantRowId?: string) => {
+    try {
+      let accessToken: string | undefined;
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        accessToken = session?.access_token;
+      } catch (e) { /* guests have no session */ }
+      await fetch('/api/meetings/rejoin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ meetingId, participantRowId, accessToken, heartbeat: true }),
+      });
+    } catch (e) { /* heartbeat is best-effort */ }
+  },
+
   // Round 9 (9A): participants the host removed, so the host can
   // re-invite them. Empty when the statuses SQL has not run yet (no
   // row can hold 'Removed' until then).

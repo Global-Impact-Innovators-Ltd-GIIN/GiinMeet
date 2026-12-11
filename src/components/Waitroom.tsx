@@ -270,7 +270,13 @@ export const Waitroom: React.FC<WaitroomProps> = ({
             const rejoined: any = await giinApi.joinMeetingRoom(meetingId, user?.name || displayName || 'Guest', user?.id, 'Participant', 'Admitted');
             if (rejoined?.id) { try { localStorage.setItem(`giin_participant_row_${meetingId}`, rejoined.id); } catch (e) {} }
             if (rejoined?.status !== 'Admitted') {
+              // Back after the 3 minute grace: waiting screen, host
+              // sees the request and admits again.
               try { localStorage.removeItem(`admitted_meeting_${meetingId}`); } catch (e) {}
+              if (rejoined?.id && rejoined?.status === 'Waiting') {
+                setParticipantId(rejoined.id);
+                setWaitingStatus('Waiting');
+              }
               return;
             }
           } catch (e: any) {

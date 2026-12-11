@@ -3,8 +3,8 @@ import { getParticipantInitials } from '../utils/getParticipantInitials';
 
 // Premium camera-off placeholder (Suku, 2026-12-11): the person's
 // real profile picture when they have one, otherwise big initials
-// in a gold-ringed circle on a rich navy gradient with the GiinMeet
-// three-ring motif behind. Name clearly below, speaking ring
+// in a gold-ringed circle on a clean navy gradient, no logo behind
+// it (Suku, 2026-12-11). Name clearly below, speaking ring
 // animation while they talk with camera off. Scales from small
 // grid tiles to spotlight via the size prop.
 export const CameraOffAvatar: React.FC<{
@@ -30,8 +30,6 @@ export const CameraOffAvatar: React.FC<{
         background: 'radial-gradient(ellipse 90% 70% at 50% 0%, rgba(250,189,2,0.14), transparent 60%), radial-gradient(ellipse 80% 65% at 50% 115%, rgba(37,99,235,0.28), transparent 65%), linear-gradient(150deg, #0A2456 0%, #001A4C 55%, #050D24 100%)',
       }}
     >
-      {/* Real GiinMeet logo, subtle, behind the avatar */}
-      <img aria-hidden="true" src="/logo.png" alt="" style={{ position: 'absolute', width: '72%', maxWidth: '340px', opacity: 0.16, pointerEvents: 'none' }} />
       <div
         className={speaking ? 'camera-off-avatar speaking' : 'camera-off-avatar'}
         style={{

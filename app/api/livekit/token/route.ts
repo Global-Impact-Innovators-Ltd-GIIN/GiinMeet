@@ -6,6 +6,7 @@ import { tierForProfile, TIER_LIMITS, TIER_LABELS } from '../../../../src/utils/
 import { checkRateLimit } from '../../_lib/security';
 import { deliverMeetingEvent, deliverSlackNotices, isUserBlocked } from '../../_lib/phaseD';
 import { readJsonBody } from '../../_lib/security';
+import { withinRejoinGrace } from '../../_lib/rejoinGrace';
 
 // Server-only Supabase admin client. It uses SUPABASE_SERVICE_ROLE_KEY,
 // which bypasses RLS, so it must NEVER be imported by client code and the
@@ -231,6 +232,8 @@ export async function POST(req: NextRequest) {
     // room) or by the user id on their participant row.
     let callerUserId: string | null = null;
     let callerEmail: string | null = null;
+    let callerRowId: string | null = null;
+    let callerRowUpdatedAt: string | null = null;
 
     if (accessToken) {
       // Signed-in user: verify the JWT server-side with the service key.
@@ -290,10 +293,11 @@ export async function POST(req: NextRequest) {
         // Host display name: prefer the participant row name if present.
         const { data: hrow } = await admin
           .from('meeting_participants')
-          .select('name')
+          .select('id, name, updated_at')
           .eq('meeting_id', derivedMeetingId)
           .eq('user_id', user.id)
           .maybeSingle();
+        if (hrow?.id) { callerRowId = hrow.id; callerRowUpdatedAt = (hrow as any).updated_at || null; }
         if (hrow?.name) displayName = hrow.name;
         else if (user.user_metadata?.name) displayName = user.user_metadata.name;
         else if (user.user_metadata?.full_name) displayName = user.user_metadata.full_name;
@@ -302,7 +306,7 @@ export async function POST(req: NextRequest) {
         // Non-host: must have an Admitted meeting_participants row.
         const { data: prow, error: prowError } = await admin
           .from('meeting_participants')
-          .select('id, name, status, role')
+          .select('id, name, status, role, updated_at')
           .eq('meeting_id', derivedMeetingId)
           .eq('user_id', user.id)
           .maybeSingle();
@@ -322,6 +326,8 @@ export async function POST(req: NextRequest) {
             message: 'You have not been admitted to this meeting yet. Please wait for the host.',
           }, { status: 403 });
         }
+        callerRowId = prow.id;
+        callerRowUpdatedAt = (prow as any).updated_at || null;
         if (prow.name) displayName = prow.name;
         if (prow.role === 'CoHost') derivedRole = 'COHOST';
         else if (prow.role === 'Moderator') derivedRole = 'MODERATOR';
@@ -332,7 +338,7 @@ export async function POST(req: NextRequest) {
       // guest joined an open meeting), so only an admitted guest holds it.
       const { data: grow, error: growError } = await admin
         .from('meeting_participants')
-        .select('id, user_id, name, status, role')
+        .select('id, user_id, name, status, role, updated_at')
         .eq('id', participantRowId)
         .eq('meeting_id', derivedMeetingId)
         .maybeSingle();
@@ -369,6 +375,8 @@ export async function POST(req: NextRequest) {
       // could ever get a token (500 DB_ERROR). The row id is still unique
       // per guest and only an admitted guest holds it.
       identity = grow.id;
+      callerRowId = grow.id;
+      callerRowUpdatedAt = (grow as any).updated_at || null;
       callerUserId = (grow as any).user_id || null;
       if (grow.name) displayName = grow.name;
       if (isHostUser(grow.user_id)) derivedRole = 'HOST';
@@ -579,6 +587,36 @@ export async function POST(req: NextRequest) {
       isAlreadyJoined = existingParticipant?.status === 'JOINED';
     }
 
+    // Rejoin grace gate (Suku, 2026-12-11): an Admitted row last seen
+    // over 3 minutes ago, not live in the room now, and with a media
+    // allocation from before, is a disconnect that stayed away too
+    // long. Back to Waiting, no token, until the host admits again.
+    // Open meetings, host and co-host are exempt. Admitted but never
+    // entered (no allocation) keeps the admission.
+    const liveNow = liveIdentities !== null && liveIdentities.includes(identity);
+    if (breakoutRoomNumber === null
+      && derivedRole !== 'HOST' && derivedRole !== 'COHOST' && derivedRole !== 'MODERATOR'
+      && meeting.require_waiting_room !== false
+      && callerRowId && !liveNow && !withinRejoinGrace(callerRowUpdatedAt)) {
+      const { data: alloc } = await admin
+        .from('participants')
+        .select('id')
+        .eq('room_id', room.id)
+        .eq('user_id', identity)
+        .maybeSingle();
+      if (alloc) {
+        await admin
+          .from('meeting_participants')
+          .update({ status: 'Waiting', updated_at: new Date().toISOString() })
+          .eq('id', callerRowId)
+          .eq('meeting_id', derivedMeetingId);
+        return NextResponse.json({
+          error: 'ADMISSION_REQUIRED',
+          message: 'Please wait for the host to admit you.',
+        }, { status: 403 });
+      }
+    }
+
     if (!isAlreadyJoined && joinedCount !== null && joinedCount >= maxCapacity) {
       return NextResponse.json({
         error: 'MAX_CAPACITY_REACHED',
@@ -662,6 +700,16 @@ export async function POST(req: NextRequest) {
     });
 
     const token = await at.toJwt();
+
+    // Entry stamp: last-seen for the 3 minute rejoin grace.
+    if (breakoutRoomNumber === null && callerRowId) {
+      try {
+        await admin
+          .from('meeting_participants')
+          .update({ updated_at: new Date().toISOString() })
+          .eq('id', callerRowId);
+      } catch { /* grace stamp is best-effort, heartbeat also stamps */ }
+    }
 
     // Phase D (42): the first token mint starts the meeting. The
     // status flips to In Progress once (best-effort, never fails the
