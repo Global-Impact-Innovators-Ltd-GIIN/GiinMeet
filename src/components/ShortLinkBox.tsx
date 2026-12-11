@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Copy, Check, Link2, RotateCcw } from 'lucide-react';
-import { giinApi } from '../supabaseClient';
+import { buildJoinLink } from '../supabaseClient';
 import { MeetingQrCode } from './MeetingQrCode';
 import { t } from '../i18n';
 
@@ -28,24 +28,10 @@ export const ShortLinkBox: React.FC<Props> = ({ meetingId, showQr = true }) => {
   const [copied, setCopied] = useState(false);
 
   const load = async () => {
-    setLoading(true);
+    setLoading(false);
     setError(null);
     setOnlyHost(false);
-    const result: any = await giinApi.getOrCreateShortLink(meetingId);
-    setLoading(false);
-    if (result?.ok && result.shortUrl) {
-      setShortUrl(result.shortUrl);
-    } else if (result?.error === 'FORBIDDEN') {
-      // A guest or admitted participant sees this box in the record
-      // view: a plain note, not an error, and no retry button.
-      setOnlyHost(true);
-    } else if (result?.reason === 'NO_SESSION') {
-      setError(t('short.sign_in_to_create_a'));
-    } else if (result?.reason === 'NOT_CONFIGURED') {
-      setError(t('room.shortLinkUnavailable'));
-    } else {
-      setError(result?.message || 'The short link could not be created right now.');
-    }
+    setShortUrl(buildJoinLink(meetingId));
   };
 
   useEffect(() => {

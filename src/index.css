@@ -2808,3 +2808,31 @@ body.giin-data-saver .meeting-card.participant-tile video { filter: grayscale(0.
 @media (max-width: 768px) {
   .meeting-side-panel { width: min(320px, 100vw) !important; }
 }
+
+/* Mobile immersive room (Suku, 2026-12-11): full viewport like a
+   mobile app, no page scroll, chrome auto-hides, tap shows it. */
+.giin-immersive {
+  position: fixed !important;
+  inset: 0 !important;
+  height: 100dvh !important;
+  width: 100vw !important;
+  z-index: 9000;
+  border: none !important;
+  border-radius: 0 !important;
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+  box-sizing: border-box;
+  overscroll-behavior: none;
+}
+.giin-immersive .meeting-topbar,
+.giin-immersive .meeting-toolbar {
+  transition: opacity 0.3s ease, transform 0.3s ease;
+}
+.giin-immersive.chrome-hidden .meeting-topbar {
+  opacity: 0; transform: translateY(-100%); pointer-events: none; position: absolute; top: 0; left: 0; right: 0; z-index: 60;
+}
+.giin-immersive.chrome-hidden .meeting-toolbar {
+  opacity: 0; transform: translateY(100%); pointer-events: none; position: absolute; bottom: 0; left: 0; right: 0; z-index: 60;
+}

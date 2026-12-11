@@ -1771,6 +1771,15 @@ function App() {
             if (pcMatch) joinPasscode = pcMatch[1];
           } else if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawInput)) {
             joinId = rawInput;
+          } else {
+            const codeMatch = rawInput.toLowerCase().match(/[a-z]{3}-[a-z]{4}-[a-z]{3}/);
+            if (codeMatch) {
+              try {
+                const res = await fetch(`/api/short-links?code=${encodeURIComponent(codeMatch[0])}`);
+                const data = await res.json().catch(() => ({}));
+                if (data?.ok && data.meetingId) joinId = data.meetingId;
+              } catch { /* falls through to the plain alert below */ }
+            }
           }
           if (!joinId) {
             window.alert(t('app.that_meeting_code_or_link'));

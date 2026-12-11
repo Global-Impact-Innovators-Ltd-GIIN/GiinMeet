@@ -21,6 +21,8 @@ import {
   readJsonBody,
 } from '../_lib/security';
 import { isHost } from '../_lib/meetingAccess';
+import { resolveMeetingCode } from '../_lib/resolveMeetingCode';
+import { MEETING_CODE_RE, meetingCodeForId } from '../../../src/utils/meetingCode';
 
 const CODE_RE = /^[A-Za-z0-9_-]{6,16}$/;
 
@@ -30,14 +32,21 @@ function makeCode(): string {
 
 function shortUrlFor(code: string): string {
   const base = (process.env.NEXT_PUBLIC_SITE_URL || 'https://giinmeet.nimdaukus.com').replace(/\/$/, '');
-  return `${base}/s/${code}`;
+  return `${base}/${code}`;
 }
 
 export async function GET(req: NextRequest) {
   try {
     const limited = checkRateLimit(req, 'short-links-resolve', 60, 60 * 1000);
     if (limited) return limited;
-    const code = (req.nextUrl.searchParams.get('code') || '').trim();
+    const code = (req.nextUrl.searchParams.get('code') || '').trim().toLowerCase();
+    if (MEETING_CODE_RE.test(code)) {
+      const admin0 = getAdminClient();
+      if (!admin0) return errorWithSecurity('SERVER_MISCONFIGURED', 'The video service is not configured on this server.', 500);
+      const meetingId = await resolveMeetingCode(admin0, code);
+      if (!meetingId) return errorWithSecurity('NOT_FOUND', 'This short link does not exist. Check the link and try again.', 404);
+      return jsonWithSecurity({ ok: true, meetingId });
+    }
     if (!CODE_RE.test(code)) {
       return errorWithSecurity('BAD_REQUEST', 'That short link is not valid.', 400);
     }

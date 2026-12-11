@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { meetingCodeForId } from './utils/meetingCode';
 import { parseDurationMinutes } from './utils/tiers';
 import { saveOfflineNotes } from './utils/offline';
 
@@ -64,9 +65,12 @@ export const getMeetingRoomSlug = (meetingId: string): string => `meet-${meeting
 // passcode) gets a clean link with no passcode parameter, so guests are
 // never asked for a code that does not exist.
 export const buildJoinLink = (meetingId: string, passcode?: string | null): string => {
-  const origin = typeof window !== 'undefined' ? window.location.origin : '';
-  const base = `${origin}/#/join?id=${meetingId}`;
-  return passcode ? `${base}&passcode=${passcode}` : base;
+  // Short Google Meet style link everywhere (Suku, 2026-12-11):
+  // giinmeet.nimdaukus.com/abc-defg-hij. The passcode gate and
+  // waiting room still apply at join. Old long links keep working.
+  void passcode;
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://giinmeet.nimdaukus.com';
+  return `${origin}/${meetingCodeForId(meetingId)}`;
 };
 
 // Personal rooms (Phase 1): one permanent room per user, addressed by a

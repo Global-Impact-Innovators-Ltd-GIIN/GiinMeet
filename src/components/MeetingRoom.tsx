@@ -641,6 +641,14 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   const [isAnnotating, setIsAnnotating] = useState(false);
   const [activePanel, setActivePanel] = useState<'none' | 'chat' | 'participants' | 'workspace' | 'host-settings' | 'polls' | 'filters' | 'soundboard' | 'info' | 'transcript' | 'interview' | 'stream' | 'greenroom' | 'broadcast'>('none');
   const [studioOpen, setStudioOpen] = useState(false);
+  const [chromeVisible, setChromeVisible] = useState(true);
+  const chromeTimerRef = useRef<number | null>(null);
+  const isMobileRoom = typeof window !== 'undefined' && (window.innerWidth < 900 || window.matchMedia('(pointer: coarse)').matches);
+  const showChrome = () => {
+    setChromeVisible(true);
+    if (chromeTimerRef.current) window.clearTimeout(chromeTimerRef.current);
+    chromeTimerRef.current = window.setTimeout(() => setChromeVisible(false), 4500);
+  };
   // Parity Wave I: the participant whose member profile screen is open.
   const [profileParticipant, setProfileParticipant] = useState<Participant | null>(null);
   const [profileBusy, setProfileBusy] = useState(false);
@@ -2428,6 +2436,31 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
       }
     } catch (e) { /* the notice offers the button instead */ }
     // Runs once on mount: the interview context is fixed for this room.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Mobile full screen (Suku, 2026-12-11): entering the room on a
+  // phone goes immersive like a mobile app. Fullscreen is requested
+  // where the browser allows it, retried on the first tap (a real
+  // gesture). iPhone Safari restricts element fullscreen, there the
+  // fixed 100dvh layout below is the immersive path.
+  useEffect(() => {
+    if (!isMobileRoom) return;
+    showChrome();
+    const tryFullscreen = () => {
+      const el: any = meetingRoomRef.current;
+      if (el && !document.fullscreenElement && typeof el.requestFullscreen === 'function') {
+        try { const pr = el.requestFullscreen(); if (pr && pr.catch) pr.catch(() => {}); } catch { /* immersive layout still applies */ }
+      }
+    };
+    tryFullscreen();
+    const onTap = () => { tryFullscreen(); window.removeEventListener('pointerdown', onTap); };
+    window.addEventListener('pointerdown', onTap);
+    return () => {
+      window.removeEventListener('pointerdown', onTap);
+      if (chromeTimerRef.current) window.clearTimeout(chromeTimerRef.current);
+      if (document.fullscreenElement === meetingRoomRef.current) void document.exitFullscreen().catch(() => {});
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -10668,7 +10701,7 @@ ${interviewCode}`);
   }
 
   return (
-    <div ref={meetingRoomRef} style={{
+    <div ref={meetingRoomRef} className={isMobileRoom ? `giin-immersive${chromeVisible || activePanel !== 'none' ? '' : ' chrome-hidden'}` : undefined} onPointerDown={isMobileRoom ? showChrome : undefined} style={{
       display: 'flex',
       flexDirection: 'column',
       height: isFullscreen ? '100dvh' : '100%',
