@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { CameraOffAvatar } from './CameraOffAvatar';
 import { MicOff, X, OctagonPause } from 'lucide-react';
 import { VerifiedBadge, WatermarkOverlay } from './Batch6Tools';
 
@@ -35,6 +36,7 @@ export interface StagePerson {
   isSpeaking?: boolean;
   isVideoOn?: boolean;
   verified?: boolean;
+  avatarUrl?: string;
 }
 
 export interface BroadcastStageProps {
@@ -100,18 +102,7 @@ const StageVideo: React.FC<{ person: StagePerson }> = ({ person }) => {
           }}
         />
       ) : (
-        <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '0.6rem' }}>
-          <div style={{
-            width: '96px', height: '96px', borderRadius: '50%',
-            background: 'linear-gradient(135deg, #6A5BA4, #12294D)',
-            border: '3px solid rgba(250,189,2,0.6)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            fontSize: '2.4rem', fontWeight: 800, color: '#FDE68A',
-          }}>
-            {(person.name || '?').trim().charAt(0).toUpperCase()}
-          </div>
-          <span style={{ color: '#CBD5E1', fontSize: '0.85rem', fontWeight: 600 }}>Camera off</span>
-        </div>
+        <CameraOffAvatar name={person.name} avatarUrl={person.avatarUrl} speaking={!!person.isSpeaking} size="lg" statusText="Camera off" />
       )}
       {/* Name title lower third */}
       <div style={{

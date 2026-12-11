@@ -888,9 +888,21 @@ export function TranslatedChatText({ messageId, text, lang, meetingId, onUnavail
       setTranslated(chatTranslationCache.get(key) || null);
       return;
     }
-    if (chatTranslationFailed.has(lang)) { setFailed(true); return; }
     let alive = true;
-    giinApi.translateCaption(text, 'auto', lang, meetingId).then((res: any) => {
+    const freeFallback = async (): Promise<string | null> => {
+      // Free path from the reader's own browser (MyMemory, no key):
+      // used only when the GiinMeet translation server is not set
+      // up, so choosing French still translates the messages.
+      try {
+        const pair = lang === 'en' ? 'fr|en' : `en|${lang}`;
+        const r = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(text.slice(0, 480))}&langpair=${encodeURIComponent(pair)}`);
+        const data = await r.json().catch(() => null);
+        const out = data?.responseData?.translatedText;
+        if (typeof out === 'string' && out && !out.includes('MYMEMORY WARNING') && !out.includes('QUERY LENGTH LIMIT')) return out;
+      } catch (e) { /* fall through to original */ }
+      return null;
+    };
+    giinApi.translateCaption(text, 'auto', lang, meetingId).then(async (res: any) => {
       if (!alive) return;
       if (res?.ok && res?.translatedText) {
         chatTranslationCache.set(key, res.translatedText);
@@ -899,11 +911,22 @@ export function TranslatedChatText({ messageId, text, lang, meetingId, onUnavail
         chatTranslationCache.set(key, text);
         setTranslated(text);
       } else {
-        chatTranslationFailed.add(lang);
-        onUnavailable(res?.reason || 'NO_TRANSLATE_KEY');
-        setFailed(true);
+        const free = await freeFallback();
+        if (!alive) return;
+        if (free) {
+          chatTranslationCache.set(key, free);
+          setTranslated(free);
+        } else {
+          onUnavailable(res?.reason || 'NO_TRANSLATE_KEY');
+          setFailed(true);
+        }
       }
-    }).catch(() => { if (alive) setFailed(true); });
+    }).catch(async () => {
+      const free = await freeFallback();
+      if (!alive) return;
+      if (free) { chatTranslationCache.set(key, free); setTranslated(free); }
+      else setFailed(true);
+    });
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messageId, text, lang]);

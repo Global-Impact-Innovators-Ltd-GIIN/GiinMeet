@@ -736,6 +736,7 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
             name: user.user_metadata?.name || user.email?.split('@')[0] || 'Giin User',
             workspaceName: user.user_metadata?.workspace_name || 'Personal Workspace',
             domain: (user.email?.split('@')[1] || 'personal'),
+            avatar_url: user.user_metadata?.avatar_url || user.user_metadata?.picture || '',
           });
         }
       }, 1200);

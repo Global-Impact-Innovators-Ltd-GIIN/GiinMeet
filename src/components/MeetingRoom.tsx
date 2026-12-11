@@ -3,6 +3,7 @@ import { Room as LiveKitRoom, RoomEvent, Track, ExternalE2EEKeyProvider } from '
 import { MeetingFeedback } from './MeetingFeedback';
 import { ClassroomModePanel } from './ClassroomModePanel';
 import { TableDownloadMenu } from './TableDownloadMenu';
+import { CameraOffAvatar } from './CameraOffAvatar';
 import { attendanceExportData } from '../utils/tableExport';
 import { AssignmentsPanel } from './AssignmentsPanel';
 import { 
@@ -11,7 +12,7 @@ import {
   SendHorizontal, Edit2, ShieldCheck, AlertTriangle, Copy, Check, Settings,
   MoreHorizontal, BarChart3, Volume2, VolumeX, Info, Languages, Sparkles, Sliders, Minimize2, Maximize2, Smile,
   LogOut, UserCheck, User, Keyboard, X, Hand, Paperclip, ListChecks, Plus, Trash2, GripVertical, ExternalLink,
-  ChevronUp, HelpCircle, Download, Search, GraduationCap, Share2, RotateCcw
+  ChevronUp, ChevronDown, Globe, HelpCircle, Download, Search, GraduationCap, Share2, RotateCcw
 } from 'lucide-react';
 import { Tooltip } from './Tooltip';
 import { ScreenAnnotation } from './ScreenAnnotation';
@@ -233,6 +234,7 @@ interface Participant {
   userId?: string;
   name: string;
   avatar: string;
+  avatarUrl?: string;
   role: string;
   isMuted: boolean;
   isSpeaking: boolean;
@@ -307,7 +309,7 @@ import { MeetingCountdownChip } from './MeetingCountdown';
 import { BroadcastStage, type StagePerson, type StageScene, type StageOrientation } from './BroadcastStage';
 import { VerifiedBadge, WatermarkOverlay, ApplauseMeter, generateBackdropFromPrompt, ImpactHiveExport } from './Batch6Tools';
 import { parseDurationMinutes } from '../utils/tiers';
-import { t, useUiLanguage, LANGUAGES } from '../i18n';
+import { t, useUiLanguage, LANGUAGES, setUiLanguage } from '../i18n';
 import { useClickOutside, useClickOutsideMany } from '../hooks/useClickOutside';
 
 // Helper functions defined outside the component to satisfy purity rules
@@ -435,7 +437,7 @@ interface MeetingRoomProps {
   onEndMeeting: (skipServerEnd?: boolean) => void;
   onRejoinMeeting?: (meetingId: string) => void;
   onSaveWorkspaceData?: (notes: string, actionItemsCount: number) => void;
-  currentUser: { id: string; name: string; email: string } | null;
+  currentUser: { id: string; name: string; email: string; avatar_url?: string } | null;
   // Phase D (37): the meeting passcode the guest typed (or the link
   // carried), passed from the waiting room. It is used ONLY to derive
   // the media encryption key in this browser, never sent anywhere.
@@ -2261,6 +2263,7 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   const [showChatSettings, setShowChatSettings] = useState(false);
   const [chatSearchOpen, setChatSearchOpen] = useState(false);
   const [openMsgMenuId, setOpenMsgMenuId] = useState<string | null>(null);
+  const [showLangMenu, setShowLangMenu] = useState(false);
   const [replyTo, setReplyTo] = useState<{ sender: string; text: string } | null>(null);
   const [participants, setParticipants] = useState<Participant[]>([]);
 
@@ -2807,6 +2810,7 @@ ${interviewCode}`);
       videoFilter?: string;
       isStudioLightEnabled?: boolean;
       isReconnecting?: boolean;
+      avatarUrl?: string;
     } 
   }>({});
 
@@ -4102,6 +4106,15 @@ ${interviewCode}`);
     return () => clearInterval(timer);
   }, [meetingJoinedAt]);
 
+  // Sender names get a distinct soft colour per person (sky, teal,
+  // violet, mint family; never yellow or red, those mean other
+  // things here) so names stand apart from message text.
+  const senderColor = (name: string) => {
+    const palette = ['#7DD3FC', '#5EEAD4', '#C4B5FD', '#6EE7B7', '#93C5FD', '#F0ABFC', '#67E8F9'];
+    let h = 0;
+    for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
+    return palette[h % palette.length];
+  };
   const formatElapsedTime = (totalSeconds: number) => {
     const h = Math.floor(totalSeconds / 3600);
     const m = Math.floor((totalSeconds % 3600) / 60);
@@ -6433,7 +6446,8 @@ ${interviewCode}`);
             isMuted: data.isMuted,
             isScreenSharing: data.isScreenSharing,
             screenTrackId: data.screenTrackId !== undefined ? data.screenTrackId : prev[senderKey]?.screenTrackId ?? prev[canonicalKey]?.screenTrackId ?? null,
-            isSpeaking: false
+            avatarUrl: data.avatarUrl || prev[senderKey]?.avatarUrl || prev[canonicalKey]?.avatarUrl || undefined,
+            isSpeaking: prev[senderKey]?.isSpeaking || prev[canonicalKey]?.isSpeaking || false
           });
           setPeerStates(prev => {
             const next: { [peerKey: string]: any } = { ...prev, [senderKey]: peerStateFor(prev) };
@@ -6448,7 +6462,10 @@ ${interviewCode}`);
 
           setParticipants(prev => {
             const exists = prev.some(p => p.id === senderKey || p.userId === senderKey || p.id === canonicalKey || p.userId === canonicalKey);
-            if (exists) return prev;
+            if (exists) {
+              if (!data.avatarUrl) return prev;
+              return prev.map(p => (p.id === senderKey || p.userId === senderKey || p.id === canonicalKey || p.userId === canonicalKey) && p.avatarUrl !== data.avatarUrl ? { ...p, avatarUrl: data.avatarUrl } : p);
+            }
             
             const initials = getParticipantInitials(data.name);
             let hash = 0;
@@ -6463,6 +6480,7 @@ ${interviewCode}`);
               userId: canonicalKey,
               name: data.name || 'Participant',
               avatar: initials,
+              avatarUrl: data.avatarUrl || undefined,
               role: 'Participant',
               isMuted: data.isMuted,
               isSpeaking: false,
@@ -6966,6 +6984,8 @@ ${interviewCode}`);
               senderKey: myKey,
               participantRowId: myParticipantRowId || undefined,
               name: currentUser?.name || 'Guest',
+          avatarUrl: currentUser?.avatar_url && /^https?:\/\//.test(currentUser.avatar_url) ? currentUser.avatar_url : undefined,
+              avatarUrl: currentUser?.avatar_url && /^https?:\/\//.test(currentUser.avatar_url) ? currentUser.avatar_url : undefined,
               // Fix Round 6: peers need to know our engine, a P2P-only
               // peer can only reach us over the mesh, a LiveKit peer
               // must not build one to us.
@@ -7014,6 +7034,7 @@ ${interviewCode}`);
           senderKey: myKey,
           participantRowId: myParticipantRowId || undefined,
           name: currentUser?.name || 'Guest',
+          avatarUrl: currentUser?.avatar_url && /^https?:\/\//.test(currentUser.avatar_url) ? currentUser.avatar_url : undefined,
           engine: engineTypeRef.current,
           // Live values from refs -- see the SUBSCRIBED announce above.
           isVideoOn: isVideoOnRef.current,
@@ -10484,35 +10505,7 @@ ${interviewCode}`);
           )}
 
           {(!showStream || !isVideoActive) && (
-            <div style={{
-              width: '100%',
-              height: '100%',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              backgroundColor: '#0B0F19'
-            }}>
-              <div style={{
-                width: '50px',
-                height: '50px',
-                borderRadius: '50%',
-                backgroundColor: 'var(--color-primary)',
-                color: 'white',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontWeight: 700,
-                fontSize: '1.1rem',
-                border: '2px solid rgba(255, 255, 255, 0.1)',
-                marginBottom: '0.25rem'
-              }}>
-                {initials}
-              </div>
-              <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>
-                {isLocalStream ? 'Camera Off' : t('room.camera_off_2', { v1: label })}
-              </span>
-            </div>
+            <CameraOffAvatar name={label} avatarUrl={isLocalStream ? currentUser?.avatar_url : peerStates[activeRemoteKey || '']?.avatarUrl} size="sm" />
           )}
 
           {/* Mini Header overlay */}
@@ -11417,42 +11410,8 @@ ${interviewCode}`);
                       />
                     )}
                     {!tile.showVideo && (
-                      <div style={{
-                        width: '100%',
-                        height: '100%',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        background: 'linear-gradient(135deg, var(--color-primary) 0%, #001A4C 100%)',
-                        position: 'absolute',
-                        top: 0,
-                        left: 0,
-                        right: 0,
-                        bottom: 0,
-                        zIndex: 2
-                      }}>
-                        <div className="pulsing-avatar-container" style={{
-                          width: '120px',
-                          height: '120px',
-                          borderRadius: '50%',
-                          backgroundColor: 'rgba(255,255,255,0.12)',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          fontSize: '3rem',
-                          fontWeight: 700,
-                          color: 'white',
-                          boxShadow: '0 0 40px rgba(112, 130, 190, 0.25)',
-                          border: '4px solid rgba(255, 255, 255, 0.1)',
-                          animation: 'pulse-ring 2.5s infinite'
-                        }}>
-                          <User size={56} color="white" />
-                        </div>
-                        <h4 style={{ marginTop: '1.5rem', fontSize: '1.25rem', fontWeight: 600, color: 'var(--color-accent)' }}>{p.name}</h4>
-                        <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginTop: '0.5rem' }}>
-                          {tile.connecting ? 'Connecting secure tunnel...' : 'Camera Off'}
-                        </span>
+                      <div style={{ position: 'absolute', inset: 0, zIndex: 2 }}>
+                        <CameraOffAvatar name={p.name} avatarUrl={p.avatarUrl || peerStates[peerKey]?.avatarUrl} speaking={!!peerStates[peerKey]?.isSpeaking} size="lg" statusText={tile.connecting ? 'Connecting secure tunnel...' : 'Camera Off'} />
                       </div>
                     )}
 
@@ -11574,33 +11533,7 @@ ${interviewCode}`);
                   }}
                 />
               ) : (
-                <div style={{
-                  width: '100%',
-                  height: '100%',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '0.75rem',
-                  background: 'linear-gradient(135deg, var(--color-primary) 0%, #001A4C 100%)'
-                }}>
-                  <div style={{
-                    width: '44px',
-                    height: '44px',
-                    borderRadius: '50%',
-                    backgroundColor: 'rgba(255,255,255,0.12)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    fontSize: '1rem',
-                    fontWeight: 700,
-                    color: 'white',
-                    border: '1px solid rgba(255, 255, 255, 0.1)'
-                  }}>
-                    <User size={20} color="white" />
-                  </div>
-                  <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>{t('room.camera_off')}</span>
-                </div>
+                <CameraOffAvatar name={currentUser?.name || t('room.you')} avatarUrl={currentUser?.avatar_url} speaking={isSpeaking && !isMuted} size="sm" showName={false} />
               )}
               <div className="tile-name-label" style={{
                 position: 'absolute',
@@ -11930,34 +11863,7 @@ ${interviewCode}`);
                     />
                   </>
                 ) : (
-                  <div style={{
-                    width: '100%',
-                    height: '100%',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '1rem',
-                    background: 'linear-gradient(135deg, var(--color-primary) 0%, #001A4C 100%)'
-                  }}>
-                    <div style={{
-                      width: '64px',
-                      height: '64px',
-                      borderRadius: '50%',
-                      backgroundColor: 'rgba(255,255,255,0.12)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      fontSize: '1.5rem',
-                      fontWeight: 700,
-                      color: 'white',
-                      border: '2px solid rgba(255,255,255,0.1)'
-                    }}>
-                      <User size={28} color="white" />
-                    </div>
-                    <span style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--color-accent)' }}>{t('room.you')}</span>
-                    <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>{localCameraRecovering ? 'Camera reconnecting…' : 'Camera Off'}</span>
-                  </div>
+                  <CameraOffAvatar name={currentUser?.name || t('room.you')} avatarUrl={currentUser?.avatar_url} speaking={isSpeaking && !isMuted} size="lg" statusText={localCameraRecovering ? 'Camera reconnecting…' : 'Camera Off'} />
                 )}
                 
                 {localHandRaised && (
@@ -12225,36 +12131,7 @@ ${interviewCode}`);
 
                     </div>
                   ) : (
-                    <div style={{
-                      width: '100%',
-                      height: '100%',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '1rem',
-                      background: 'linear-gradient(135deg, var(--color-primary) 0%, #001A4C 100%)'
-                    }}>
-                      <div style={{
-                        width: '64px',
-                        height: '64px',
-                        borderRadius: '50%',
-                        backgroundColor: 'rgba(255,255,255,0.12)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        fontSize: '1.5rem',
-                        fontWeight: 700,
-                        color: 'white',
-                        border: '2px solid rgba(255,255,255,0.1)'
-                      }}>
-                        <User size={30} color="white" />
-                      </div>
-                      <span style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--color-accent)' }}>{p.name}</span>
-                      <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-                        {tile.connecting ? 'Connecting...' : 'Camera Off'}
-                      </span>
-                    </div>
+                    <CameraOffAvatar name={p.name} avatarUrl={p.avatarUrl || pState.avatarUrl} speaking={!!pState.isSpeaking} size="md" statusText={tile.connecting ? 'Connecting...' : 'Camera Off'} />
                   )}
 
                   {(() => {
@@ -12762,19 +12639,50 @@ ${interviewCode}`);
           }}>
             <div className="flex-between" style={{ padding: '0.75rem 1rem', borderBottom: '1px solid #1E293B', flexShrink: 0, position: 'relative' }}>
               <h4 style={{ color: 'white', fontFamily: 'var(--font-heading)', margin: 0 }}>{t('room.meeting_chat')}</h4>
-              {/* Phase C2b (4), chat auto-translation: each reader picks their own language. */}
-              <select
-                value={chatLang}
-                onChange={(e) => { setChatLang(e.target.value as 'original' | 'en' | 'fr' | 'rw'); setChatTranslationUnavailable(null); }}
-                aria-label={t('room.translate_chat_messages_into')}
-                title={t('room.translate_chat_messages_into_your')}
-                style={{ height: '28px', fontSize: '0.75rem', backgroundColor: 'rgba(255,255,255,0.1)', color: 'white', border: '1px solid #1E293B', borderRadius: '4px', cursor: 'pointer', marginLeft: 'auto' }}
-              >
-                <option value="original" style={{ color: 'black' }}>{t('room.original_language')}</option>
-                <option value="en" style={{ color: 'black' }}>English</option>
-                <option value="fr" style={{ color: 'black' }}>French</option>
-                <option value="rw" style={{ color: 'black' }}>Kinyarwanda</option>
-              </select>
+              {/* Language: compact globe + code + arrow. Choosing a
+                  language switches the whole interface AND chat
+                  message translation in one click; Original
+                  restores English interface and original messages. */}
+              <span style={{ position: 'relative', marginLeft: 'auto', flexShrink: 0 }}>
+                <button
+                  type="button"
+                  onClick={() => { setShowLangMenu(open => !open); setShowChatSettings(false); setOpenMsgMenuId(null); }}
+                  aria-haspopup="menu"
+                  aria-expanded={showLangMenu}
+                  aria-label={t('room.translate_chat_messages_into')}
+                  title={t('room.translate_chat_messages_into_your')}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', height: '30px', padding: '0 7px', borderRadius: '6px', border: '1px solid #1E293B', backgroundColor: showLangMenu ? 'rgba(250,189,2,0.16)' : 'rgba(255,255,255,0.06)', color: 'white', cursor: 'pointer', fontSize: '0.72rem', fontWeight: 800 }}
+                >
+                  <Globe size={14} aria-hidden="true" />
+                  {chatLang === 'original' ? 'EN' : chatLang.toUpperCase()}
+                  <ChevronDown size={12} aria-hidden="true" />
+                </button>
+                {showLangMenu && (
+                  <>
+                    <span onClick={() => setShowLangMenu(false)} style={{ position: 'fixed', inset: 0, zIndex: 190 }} />
+                    <span role="menu" className="solid-popover" style={{ position: 'absolute', top: '36px', right: 0, zIndex: 200, minWidth: '190px', maxWidth: 'calc(100vw - 24px)', borderRadius: '12px', padding: '6px', display: 'flex', flexDirection: 'column', gap: '1px' }}>
+                      {([['original', t('room.original_language')], ['en', 'English'], ['fr', 'Francais'], ['rw', 'Ikinyarwanda']] as const).map(([code, label]) => (
+                        <button
+                          key={code}
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={chatLang === code}
+                          onClick={() => {
+                            setChatLang(code);
+                            setUiLanguage(code === 'original' ? 'en' : code);
+                            setChatTranslationUnavailable(null);
+                            setShowLangMenu(false);
+                          }}
+                          style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', textAlign: 'left', padding: '9px 10px', minHeight: '42px', borderRadius: '8px', border: 'none', backgroundColor: chatLang === code ? 'rgba(250,189,2,0.16)' : 'transparent', color: chatLang === code ? '#FDE68A' : '#F1F5F9', fontSize: '0.88rem', fontWeight: 700, cursor: 'pointer' }}
+                        >
+                          <span>{label}</span>
+                          <span style={{ fontSize: '0.7rem', fontWeight: 800, color: '#B6C2D6' }}>{code === 'original' ? '' : code.toUpperCase()}</span>
+                        </button>
+                      ))}
+                    </span>
+                  </>
+                )}
+              </span>
               <button
                 type="button"
                 onClick={() => { setChatSearchOpen(open => !open); if (chatSearchOpen) setChatSearchQuery(''); }}
@@ -12788,7 +12696,7 @@ ${interviewCode}`);
               {canModerate && (
                 <button
                   type="button"
-                  onClick={() => setShowChatSettings(open => !open)}
+                  onClick={() => { setShowChatSettings(open => !open); setShowLangMenu(false); setOpenMsgMenuId(null); }}
                   aria-label={t('room.host_chat_controls')}
                   aria-expanded={showChatSettings}
                   title={t('room.host_chat_controls')}
@@ -12816,7 +12724,9 @@ ${interviewCode}`);
             </div>
 
             {canModerate && showChatSettings && (
-              <div className="solid-popover" role="menu" aria-label={t('room.host_chat_controls')} style={{ position: 'absolute', top: '52px', right: '12px', zIndex: 200, width: 'min(270px, calc(100% - 24px))', borderRadius: '12px', padding: '0.85rem 1rem', display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+              <>
+              <div onClick={() => setShowChatSettings(false)} style={{ position: 'fixed', inset: 0, zIndex: 190 }} />
+              <div className="solid-popover" role="menu" aria-label={t('room.host_chat_controls')} style={{ position: 'absolute', top: '52px', right: '12px', zIndex: 200, width: 'min(270px, calc(100vw - 24px))', borderRadius: '12px', padding: '0.85rem 1rem', display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
                 <span style={{ fontSize: '0.78rem', fontWeight: 800, color: '#F1F5F9' }}>{t('room.host_chat_controls')}</span>
                 <label style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', fontSize: '0.85rem', color: 'white', cursor: 'pointer', minHeight: '36px' }}>
                   <input type="checkbox" checked={isChatLocked} onChange={(e) => handleToggleChatLock(e.target.checked)} aria-label={t('room.chat_off_for_participants')} />
@@ -12830,6 +12740,7 @@ ${interviewCode}`);
                   <span style={{ fontSize: '0.72rem', color: '#B6C2D6' }}>{t('room.slow_mode_note')}</span>
                 )}
               </div>
+              </>
             )}
 
             {/* Phase 4 (B10), chat center tabs. */}
@@ -12914,8 +12825,8 @@ ${interviewCode}`);
                   alignItems: m.self ? 'flex-end' : 'flex-start',
                   position: 'relative'
                 }}>
-                  <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginBottom: '0.15rem', display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
-                    <span>{m.sender} &bull; {m.time}{m.pending ? ' • Sending…' : ''}</span>
+                  <span style={{ fontSize: '0.64rem', color: 'var(--text-muted)', marginBottom: '0.15rem', display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
+                    <span><strong style={{ color: senderColor(m.sender), fontWeight: 800 }}>{m.sender}</strong> &bull; {m.time}{m.pending ? ' • Sending…' : ''}</span>
                     {isChatMessagePinned(m.id) && (
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: '2px', fontWeight: 800, color: '#FBBF24' }}>
                         <Pin size={10} aria-hidden="true" /> {t('room.pinned')}
@@ -12952,6 +12863,8 @@ ${interviewCode}`);
                     <MoreHorizontal size={15} aria-hidden="true" />
                   </button>
                   {openMsgMenuId === (m.id || `chat-${idx}`) && (
+                    <>
+                    <div onClick={() => setOpenMsgMenuId(null)} style={{ position: 'fixed', inset: 0, zIndex: 45 }} />
                     <div role="menu" className="solid-popover" style={{
                       position: 'absolute', top: '44px', [m.self ? 'right' : 'left']: 0, zIndex: 50,
                       minWidth: '170px', borderRadius: '10px', padding: '5px',
@@ -12959,7 +12872,7 @@ ${interviewCode}`);
                     } as React.CSSProperties}>
                       {[
                         { label: 'Reply', show: true, danger: false, act: () => setReplyTo({ sender: m.sender, text: m.text }) },
-                        { label: 'Copy', show: true, danger: false, act: () => { void navigator.clipboard?.writeText(m.text); triggerToast('Message copied.'); } },
+                        { label: t('common.copy'), show: true, danger: false, act: () => { void navigator.clipboard?.writeText(m.text); triggerToast('Message copied.'); } },
                         { label: isChatMessagePinned(m.id) ? t('room.unpin') : t('room.pin'), show: !!(canModerate && m.id && !m.pending && !m.id.startsWith('local-')), danger: false, act: () => { if (m.id) void (isChatMessagePinned(m.id) ? handleUnpinChatMessage(m.id) : handlePinChatMessage(m)); } },
                         { label: t('room.delete_message'), show: !!(canModerate && m.id && !m.pending), danger: true, act: () => { if (m.id) handleDeleteChatMessage(m.id); } },
                       ].filter(item => item.show).map(item => (
@@ -12980,6 +12893,7 @@ ${interviewCode}`);
                         </button>
                       ))}
                     </div>
+                    </>
                   )}
                 </div>
               ))}
@@ -12994,8 +12908,8 @@ ${interviewCode}`);
                   <span style={{ fontSize: '0.7rem', fontWeight: 700, color: '#FBBF24' }}>{t('room.private_whispers_only_you_see')}</span>
                   {whispers.map((w) => (
                     <div key={w.id} style={{ alignSelf: w.self ? 'flex-end' : 'flex-start', maxWidth: '85%', display: 'flex', flexDirection: 'column', alignItems: w.self ? 'flex-end' : 'flex-start' }}>
-                      <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginBottom: '0.15rem' }}>
-                        {w.self ? `Whisper to ${w.recipientName}` : t('room.whisper_from', { v1: w.senderName })} &bull; {new Date(w.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      <span style={{ fontSize: '0.62rem', color: 'var(--text-muted)', marginBottom: '0.15rem' }}>
+                        <strong style={{ color: senderColor(w.self ? w.recipientName : w.senderName), fontWeight: 800 }}>{w.self ? `Whisper to ${w.recipientName}` : t('room.whisper_from', { v1: w.senderName })}</strong> &bull; {new Date(w.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                       </span>
                       <div style={{ padding: '0.6rem 0.85rem', borderRadius: '8px', backgroundColor: 'rgba(251,191,36,0.12)', border: '1px solid rgba(251,191,36,0.4)', color: 'white', fontSize: '0.85rem', lineHeight: 1.3 }}>
                         <PrivateNote text="Private" /> <span style={{ marginLeft: '0.25rem' }}>{w.text}</span>
@@ -13007,14 +12921,12 @@ ${interviewCode}`);
               {/* Phase C2b (9), voice notes: private playback on your own device only. */}
               {voiceNotes.length > 0 && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', borderTop: '1px solid #1E293B', paddingTop: '0.75rem' }}>
-                  <span style={{ fontSize: '0.7rem', fontWeight: 800, color: '#F1F5F9' }}>{t('room.voice_notes_tap_to_play')}</span>
                   {voiceNotes.map((n) => (
                     <div key={n.id} style={{ alignSelf: n.self ? 'flex-end' : 'flex-start', maxWidth: '85%', display: 'flex', flexDirection: 'column', alignItems: n.self ? 'flex-end' : 'flex-start' }}>
-                      <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginBottom: '0.15rem' }}>
-                        {n.senderName} &bull; {new Date(n.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} &bull; {n.durationSeconds}s
+                      <span style={{ fontSize: '0.62rem', color: 'var(--text-muted)', marginBottom: '0.15rem' }}>
+                        <strong style={{ color: senderColor(n.senderName), fontWeight: 800 }}>{n.senderName}</strong> &bull; {new Date(n.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} &bull; {n.durationSeconds}s
                       </span>
                       <audio controls preload="none" src={n.url} style={{ maxWidth: '220px', height: '36px' }} />
-                      <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>{t('room.plays_only_on_your_device')}</span>
                     </div>
                   ))}
                 </div>
@@ -13029,8 +12941,8 @@ ${interviewCode}`);
                   <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>{t('room.no_files_shared_yet')}</span>
                 ) : fileMessages.map((m, idx) => (
                   <div key={m.id || idx} className="chat-msg" style={{ display: 'flex', flexDirection: 'column', gap: '0.15rem', padding: '0.6rem 0.85rem', borderRadius: '8px', backgroundColor: '#1E293B' }}>
-                    <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
-                      {m.sender} &bull; {m.time}
+                    <span style={{ fontSize: '0.62rem', color: 'var(--text-muted)' }}>
+                      <strong style={{ color: senderColor(m.sender), fontWeight: 800 }}>{m.sender}</strong> &bull; {m.time}
                     </span>
                     <div style={{ fontSize: '0.85rem', color: 'white', lineHeight: 1.3 }}>{renderChatText(m.text)}</div>
                     {canModerate && m.id && !m.pending && (
@@ -18708,6 +18620,7 @@ ${interviewCode}`);
                 track: localVideoTrackRef.current,
                 isMuted,
                 isVideoOn,
+                avatarUrl: currentUser?.avatar_url || undefined,
                 verified: !!currentUser,
               };
             }
@@ -18723,6 +18636,7 @@ ${interviewCode}`);
               isMuted: ps ? ps.isMuted : participant.isMuted,
               isSpeaking: ps ? ps.isSpeaking : participant.isSpeaking,
               isVideoOn: tile.showVideo,
+              avatarUrl: participant.avatarUrl || ps?.avatarUrl,
               verified: !!participant.userId,
             };
           }).filter((person): person is StagePerson => person !== null)}
