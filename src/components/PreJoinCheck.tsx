@@ -12,6 +12,7 @@ import { t, useUiLanguage } from '../i18n';
 
 import { CameraLightCheck } from './CameraLightCheck';
 import { cameraVideoConstraints } from '../utils/cameraConstraints';
+import { useTapProps } from '../hooks/useTapProps';
 
 
 
@@ -168,6 +169,7 @@ export const PreJoinCheck: React.FC<PreJoinCheckProps> = ({
 }) => {
 
   const [linkCopied, setLinkCopied] = useState(false);
+  const tapProps = useTapProps();
 
   // Fix Round 8 (#1): pre-fill the name from the last join on this
 
@@ -1233,7 +1235,7 @@ export const PreJoinCheck: React.FC<PreJoinCheckProps> = ({
 
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
 
-          <button onClick={onBack} className="premium-btn premium-btn-secondary" style={{ padding: '0.5rem 1rem', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
+          <button type="button" {...tapProps('back', onBack)} className="premium-btn premium-btn-secondary" style={{ padding: '0.5rem 1rem', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
 
             <ArrowLeft size={16} />
 
@@ -1277,7 +1279,7 @@ export const PreJoinCheck: React.FC<PreJoinCheckProps> = ({
 
             <code style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '0.8rem', padding: '0.55rem 0.75rem', borderRadius: '8px', backgroundColor: 'rgba(255,255,255,0.05)', border: '1px solid var(--border-color)', color: 'var(--text-main)' }}>{inviteLink}</code>
 
-            <button type="button" className="premium-btn premium-btn-secondary" style={{ padding: '0.55rem 0.9rem', fontSize: '0.8rem', flexShrink: 0 }} onClick={() => { void navigator.clipboard?.writeText(inviteLink).catch(() => {}); setLinkCopied(true); window.setTimeout(() => setLinkCopied(false), 2000); }}>
+            <button type="button" className="premium-btn premium-btn-secondary" style={{ padding: '0.55rem 0.9rem', fontSize: '0.8rem', flexShrink: 0 }} {...tapProps('copy-link', () => { void navigator.clipboard?.writeText(inviteLink).catch(() => {}); setLinkCopied(true); window.setTimeout(() => setLinkCopied(false), 2000); })}>
 
               {linkCopied ? <Check size={14} /> : <Copy size={14} />} {linkCopied ? 'Copied' : 'Copy link'}
 
@@ -1315,13 +1317,13 @@ export const PreJoinCheck: React.FC<PreJoinCheckProps> = ({
 
           <div style={{ position: 'absolute', bottom: '12px', left: '50%', transform: 'translateX(-50%)', display: 'flex', gap: '0.75rem' }}>
 
-            <button type="button" onClick={() => setAudioOn(!audioOn)} title={audioOn ? 'Mute microphone' : 'Unmute microphone'} style={{ width: '42px', height: '42px', borderRadius: '50%', border: 'none', backgroundColor: audioOn ? 'rgba(255,255,255,0.15)' : '#EF4444', color: 'white', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <button type="button" {...tapProps('toggle-mic', () => setAudioOn(!audioOn))} aria-label={audioOn ? 'Mute microphone' : 'Unmute microphone'} style={{ width: '42px', height: '42px', borderRadius: '50%', border: 'none', backgroundColor: audioOn ? 'rgba(255,255,255,0.15)' : '#EF4444', color: 'white', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
 
               {audioOn ? <Mic size={18} /> : <MicOff size={18} />}
 
             </button>
 
-            <button type="button" onClick={() => setVideoOn(!videoOn)} title={videoOn ? 'Turn camera off' : 'Turn camera on'} style={{ width: '42px', height: '42px', borderRadius: '50%', border: 'none', backgroundColor: videoOn ? 'rgba(255,255,255,0.15)' : '#EF4444', color: 'white', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <button type="button" {...tapProps('toggle-camera', () => setVideoOn(!videoOn))} aria-label={videoOn ? 'Turn camera off' : 'Turn camera on'} style={{ width: '42px', height: '42px', borderRadius: '50%', border: 'none', backgroundColor: videoOn ? 'rgba(255,255,255,0.15)' : '#EF4444', color: 'white', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
 
               {videoOn ? <Video size={18} /> : <VideoOff size={18} />}
 
@@ -1459,25 +1461,25 @@ export const PreJoinCheck: React.FC<PreJoinCheckProps> = ({
 
             <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.5rem', flexWrap: 'wrap' }}>
 
-              <button type="button" className="premium-btn premium-btn-secondary" style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem' }} onClick={playSpeakerTest}>
+              <button type="button" className="premium-btn premium-btn-secondary" style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem' }} {...tapProps('speaker-play', playSpeakerTest)}>
 
                 <Volume2 size={14} /> {t('prejoin.play_test_sound')}
 
               </button>
 
-              <button type="button" className="premium-btn premium-btn-accent" style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem' }} onClick={() => resolveSpeaker(true)}>
+              <button type="button" className="premium-btn premium-btn-accent" style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem' }} {...tapProps('speaker-heard', () => resolveSpeaker(true))}>
 
                 {t('prejoin.i_heard_it')}
 
               </button>
 
-              <button type="button" className="premium-btn premium-btn-secondary" style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem' }} onClick={() => resolveSpeaker(false)}>
+              <button type="button" className="premium-btn premium-btn-secondary" style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem' }} {...tapProps('speaker-not-heard', () => resolveSpeaker(false))}>
 
                 {t('prejoin.i_didn_apos_t_hear')}
 
               </button>
 
-              <button type="button" className="premium-btn premium-btn-secondary" style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem' }} onClick={skipSpeaker}>
+              <button type="button" className="premium-btn premium-btn-secondary" style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem' }} {...tapProps('speaker-skip', skipSpeaker)}>
 
                 {t('prejoin.skip_this_test')}
 
@@ -1539,7 +1541,7 @@ export const PreJoinCheck: React.FC<PreJoinCheckProps> = ({
 
                 type="button"
 
-                onClick={() => pickBackground(f.id as 'none' | 'blur' | 'giin' | 'image')}
+                {...tapProps(`bg-${f.id}`, () => pickBackground(f.id as 'none' | 'blur' | 'giin' | 'image'))}
 
                 className="premium-btn"
 
@@ -1619,7 +1621,7 @@ export const PreJoinCheck: React.FC<PreJoinCheckProps> = ({
 
             <div style={{ marginTop: '0.5rem' }}>
 
-              <button type="button" onClick={() => setProceedDespiteNetwork(true)} style={{ padding: '0.5rem 0.9rem', borderRadius: 6, border: 'none', background: '#D97706', color: '#fff', fontWeight: 700, cursor: 'pointer' }}>
+              <button type="button" {...tapProps('continue-anyway', () => setProceedDespiteNetwork(true))} style={{ padding: '0.5rem 0.9rem', borderRadius: 6, border: 'none', background: '#D97706', color: '#fff', fontWeight: 700, cursor: 'pointer' }}>
 
                 {t('prejoin.continue_anyway')}
 
@@ -1639,9 +1641,9 @@ export const PreJoinCheck: React.FC<PreJoinCheckProps> = ({
 
             so it is reachable without scrolling to the very end. */}
 
-        <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', position: 'sticky', bottom: 0, backgroundColor: 'var(--bg-app)', paddingTop: '0.5rem', paddingBottom: '0.25rem', zIndex: 5 }}>
+        <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', position: 'sticky', bottom: 0, backgroundColor: 'var(--bg-app)', paddingTop: '0.5rem', paddingBottom: 'calc(0.75rem + env(safe-area-inset-bottom, 0px))', zIndex: 5 }}>
 
-          <button type="button" className="premium-btn premium-btn-secondary" style={{ flex: 1, justifyContent: 'center' }} onClick={() => setRunId((n) => n + 1)}>
+          <button type="button" className="premium-btn premium-btn-secondary" style={{ flex: 1, justifyContent: 'center' }} {...tapProps('retry-checks', () => setRunId((n) => n + 1))}>
 
             <RefreshCw size={16} /> {t('prejoin.retry_checks')}
 
@@ -1655,9 +1657,9 @@ export const PreJoinCheck: React.FC<PreJoinCheckProps> = ({
 
             style={{ flex: 2, justifyContent: 'center', padding: '0.9rem', fontSize: '1rem', fontWeight: 700, opacity: canProceed ? 1 : 0.85, cursor: 'pointer' }}
 
-            onClick={handleContinueClick}
+            {...tapProps('continue', handleContinueClick)}
 
-            title={canProceed ? 'Continue to the meeting' : 'Tap to see what is still blocking you'}
+            aria-label={canProceed ? 'Continue to the meeting' : 'Tap to see what is still blocking you'}
 
           >
 

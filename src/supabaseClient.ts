@@ -4111,7 +4111,21 @@ export const giinApi = {
 
   // Check waiting status for a participant. On any database error the
   // participant stays 'Waiting' (fail closed), never auto-admitted.
-  checkParticipantStatus: async (participantId: string) => {
+  checkParticipantStatus: async (participantId: string, meetingId?: string) => {
+    // Server poll first: the direct anon read below can be refused
+    // by row security, which read as Waiting forever even after the
+    // host admitted the guest.
+    if (meetingId) {
+      try {
+        const res = await fetch('/api/meetings/waiting-room', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'status', meetingId, participantRowId: participantId }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data && typeof data.status === 'string') return data.status;
+      } catch (e) { /* fall through to the direct read */ }
+    }
     try {
       const { data, error } = await supabase
         .from('meeting_participants')
@@ -4134,7 +4148,10 @@ export const giinApi = {
         .select('*')
         .eq('meeting_id', meetingId)
         .eq('status', 'Waiting')
-        .order('updated_at', { ascending: true });
+        // Newest first: dedupe below keeps the first row per person,
+        // and that must be the row their device currently holds, not
+        // a stale row from an earlier join.
+        .order('updated_at', { ascending: false });
       if (error) {
         console.warn('[Supabase Client] Error getting waiting list:', error.message);
         return [];

@@ -4,6 +4,7 @@ import { ShieldAlert, ArrowLeft, Loader2, Sparkles, UserPlus, CheckCircle } from
 import { giinApi, supabase, isMeetingHostForUser } from '../supabaseClient';
 import { t } from '../i18n';
 import { formatMoney, PAYMENT_METHODS } from '../utils/payments';
+import { useTapProps } from '../hooks/useTapProps';
 
 interface WaitroomProps {
   meetingId: string;
@@ -38,6 +39,7 @@ export const Waitroom: React.FC<WaitroomProps> = ({
   logoUrl = '/logo.png',
   bypassPasscode = false
 }) => {
+  const tapProps = useTapProps();
   const [meetingDetails, setMeetingDetails] = useState<{ title: string; passcode: string; require_waiting_room?: boolean } | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
@@ -264,7 +266,7 @@ export const Waitroom: React.FC<WaitroomProps> = ({
           try { localStorage.removeItem(`admitted_meeting_${meetingId}`); } catch (e) {}
           return;
         }
-        const rowStatus = await giinApi.checkParticipantStatus(rowId);
+        const rowStatus = await giinApi.checkParticipantStatus(rowId, meetingId);
         if (rowStatus === 'Removed') { setBlocked('removed'); setLoading(false); return; }
         if (rowStatus === 'Left') {
           try {
@@ -310,7 +312,7 @@ export const Waitroom: React.FC<WaitroomProps> = ({
     let alive = true;
     const check = async () => {
       try {
-        const status = await giinApi.checkParticipantStatus(rowId);
+        const status = await giinApi.checkParticipantStatus(rowId, meetingId);
         if (!alive || status !== 'Admitted') return;
         const title = localStorage.getItem(`admitted_meeting_title_${meetingId}`) || meetingDetails?.title || 'GIIN MEET Call';
         const name = localStorage.getItem(`admitted_meeting_name_${meetingId}`) || displayName || user?.name || 'Guest';
@@ -431,7 +433,7 @@ export const Waitroom: React.FC<WaitroomProps> = ({
     const checkStatus = async () => {
       if (!participantId || !active) return;
       try {
-        const status = await giinApi.checkParticipantStatus(participantId);
+        const status = await giinApi.checkParticipantStatus(participantId, meetingId);
         if (status === 'Admitted' && active) {
           setWaitingStatus('Admitted');
           localStorage.setItem(`admitted_meeting_${meetingId}`, 'true');
@@ -701,7 +703,7 @@ export const Waitroom: React.FC<WaitroomProps> = ({
             <h3 style={{ fontSize: '1.25rem', fontFamily: 'var(--font-heading)', color: 'var(--text-main)', marginBottom: '0.5rem' }}>{copy.title}</h3>
             <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>{copy.text}</p>
           </div>
-          <button onClick={onBack} className="premium-btn premium-btn-secondary" style={{ width: '100%', justifyContent: 'center' }}>
+          <button type="button" {...tapProps('back', onBack)} className="premium-btn premium-btn-secondary" style={{ width: '100%', justifyContent: 'center' }}>
             <ArrowLeft size={16} />
             <span>{t('wait.go_back')}</span>
           </button>
@@ -721,15 +723,16 @@ export const Waitroom: React.FC<WaitroomProps> = ({
             <h3 style={{ fontSize: '1.25rem', fontFamily: 'var(--font-heading)', color: 'var(--text-main)', marginBottom: '0.5rem' }}>{t('wait.connection_denied')}</h3>
             <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>{errorMsg}</p>
           </div>
-          <button onClick={onBack} className="premium-btn premium-btn-secondary" style={{ width: '100%', justifyContent: 'center' }}>
+          <button type="button" {...tapProps('back', onBack)} className="premium-btn premium-btn-secondary" style={{ width: '100%', justifyContent: 'center' }}>
             <ArrowLeft size={16} />
             <span>{t('wait.go_back')}</span>
           </button>
           <button
-            onClick={() => {
+            type="button"
+            {...tapProps('try-again', () => {
               setErrorMsg('');
               joinWaitingRoom(displayName || user?.name || 'Guest', meetingDetails?.passcode);
-            }}
+            })}
             className="premium-btn premium-btn-primary"
             style={{ width: '100%', justifyContent: 'center' }}
           >
@@ -805,7 +808,7 @@ export const Waitroom: React.FC<WaitroomProps> = ({
               className="premium-input"
               style={{ padding: '0.6rem 0.75rem' }}
             />
-            <button type="button" className="premium-btn premium-btn-primary" style={{ justifyContent: 'center' }} disabled={checkingAccess} onClick={() => void handleCheckAccess()}>
+            <button type="button" className="premium-btn premium-btn-primary" style={{ justifyContent: 'center' }} disabled={checkingAccess} {...tapProps('check-access', () => { if (!checkingAccess) void handleCheckAccess(); })}>
               {checkingAccess ? t('common.loading') : t('pay.check_access')}
             </button>
             {checkNote && <p role="status" style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0 }}>{checkNote}</p>}
@@ -842,12 +845,12 @@ export const Waitroom: React.FC<WaitroomProps> = ({
                 <option key={m.value} value={m.value}>{t(m.labelKey)}</option>
               ))}
             </select>
-            <button type="button" className="premium-btn premium-btn-primary" style={{ justifyContent: 'center' }} disabled={reserving} onClick={() => void handleReserve()}>
+            <button type="button" className="premium-btn premium-btn-primary" style={{ justifyContent: 'center' }} disabled={reserving} {...tapProps('reserve', () => { if (!reserving) void handleReserve(); })}>
               {reserving ? t('common.loading') : t('pay.reserve_place')}
             </button>
             {reserveNote && <p role="status" style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0 }}>{reserveNote}</p>}
           </div>
-          <button onClick={onBack} className="premium-btn premium-btn-secondary" style={{ width: '100%', justifyContent: 'center' }}>
+          <button type="button" {...tapProps('back', onBack)} className="premium-btn premium-btn-secondary" style={{ width: '100%', justifyContent: 'center' }}>
             <ArrowLeft size={16} />
             <span>{t('wait.go_back')}</span>
           </button>
@@ -1006,7 +1009,7 @@ export const Waitroom: React.FC<WaitroomProps> = ({
             </div>
 
             <div style={{ display: 'flex', gap: '1rem', marginTop: '0.5rem' }}>
-              <button type="button" onClick={onBack} className="premium-btn premium-btn-secondary" style={{ flex: 1, justifyContent: 'center' }}>
+              <button type="button" {...tapProps('back', onBack)} className="premium-btn premium-btn-secondary" style={{ flex: 1, justifyContent: 'center' }}>
                 {t('common.cancel')}
               </button>
               <button type="submit" className="premium-btn premium-btn-primary" style={{ flex: 1, justifyContent: 'center' }}>
@@ -1142,7 +1145,7 @@ export const Waitroom: React.FC<WaitroomProps> = ({
                       style={{ flex: 1, height: '40px', fontSize: '0.85rem' }}
                     />
                     <button
-                      onClick={sendKnock}
+                      {...tapProps('knock', () => { if (knockMessage.trim()) sendKnock(); })}
                       disabled={!knockMessage.trim()}
                       className="premium-btn premium-btn-secondary"
                       style={{ height: '40px', padding: '0 0.9rem', fontSize: '0.85rem', fontWeight: 700, cursor: knockMessage.trim() ? 'pointer' : 'not-allowed', opacity: knockMessage.trim() ? 1 : 0.5 }}
@@ -1157,7 +1160,7 @@ export const Waitroom: React.FC<WaitroomProps> = ({
               )}
             </div>
 
-            <button onClick={onBack} className="premium-btn premium-btn-secondary" style={{ width: '100%', justifyContent: 'center' }}>
+            <button type="button" {...tapProps('back', onBack)} className="premium-btn premium-btn-secondary" style={{ width: '100%', justifyContent: 'center' }}>
               {t('wait.leave_waitroom')}
             </button>
           </div>

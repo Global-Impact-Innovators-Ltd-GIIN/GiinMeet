@@ -17,6 +17,13 @@
 //   admit-all    { meetingId, accessToken }
 //     Host or co-host admits everyone currently waiting, up to the
 //     host tier capacity. Returns how many were admitted.
+//   status       { meetingId, participantRowId }
+//     A waiting guest polls their own row. Server-side, because the
+//     direct anon read can be refused by row security and then the
+//     guest waits forever on a decision the host already made. If a
+//     duplicate row for the same person was admitted (the host list
+//     showed the older row), this row heals to Admitted too, so the
+//     phone leaves the waiting screen on its next poll.
 //   check-regular { meetingId, accessToken }
 //     Signed-in caller: true when the meeting host listed this email
 //     as a regular, so the client may bypass the lobby.
@@ -72,7 +79,7 @@ async function isHostOrCoHost(
 
 export async function POST(req: NextRequest) {
   try {
-    const limited = checkRateLimit(req, 'meetings-waiting-room', 30, 60 * 1000);
+    const limited = checkRateLimit(req, 'meetings-waiting-room', 120, 60 * 1000);
     if (limited) return limited;
     const body = await readJsonBody(req);
     const admin = getAdminClient();
@@ -196,6 +203,46 @@ export async function POST(req: NextRequest) {
         brand,
         greenRoom,
       });
+    }
+
+    // ---- status: a waiting guest polls their own row. ----
+    if (action === 'status') {
+      const participantRowId = typeof body.participantRowId === 'string' ? body.participantRowId : '';
+      if (!isUuid(participantRowId)) {
+        return errorWithSecurity('BAD_REQUEST', 'That participant id is not valid.', 400);
+      }
+      const { data: row } = await admin
+        .from('meeting_participants')
+        .select('id,status,user_id,name')
+        .eq('id', participantRowId)
+        .eq('meeting_id', meetingId)
+        .maybeSingle();
+      if (!row) return jsonWithSecurity({ ok: true, status: 'Waiting' });
+      const own = (row as any).status as string;
+      if (own === 'Admitted' || own === 'Declined' || own === 'Removed') {
+        return jsonWithSecurity({ ok: true, status: own });
+      }
+      // Duplicate rows for the same person (refresh, rejoin): the host
+      // may have admitted another row while this device polls this
+      // one. The decision is for the person, so it applies here too.
+      const { data: admittedRows } = await admin
+        .from('meeting_participants')
+        .select('id,user_id,name')
+        .eq('meeting_id', meetingId)
+        .eq('status', 'Admitted')
+        .neq('id', participantRowId);
+      const myName = String((row as any).name || '').trim().toLowerCase();
+      const twin = (admittedRows || []).find((r: any) =>
+        ((row as any).user_id && r.user_id === (row as any).user_id) ||
+        (!(row as any).user_id && !r.user_id && myName && String(r.name || '').trim().toLowerCase() === myName));
+      if (twin) {
+        await admin.from('meeting_participants')
+          .update({ status: 'Admitted', updated_at: new Date().toISOString() })
+          .eq('id', participantRowId)
+          .eq('meeting_id', meetingId);
+        return jsonWithSecurity({ ok: true, status: 'Admitted' });
+      }
+      return jsonWithSecurity({ ok: true, status: own || 'Waiting' });
     }
 
     // ---- knock: a waiting guest sends one line to the host. ----

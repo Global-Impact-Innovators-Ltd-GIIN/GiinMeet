@@ -230,7 +230,7 @@ export async function POST(req: NextRequest) {
     // server broadcast on the room channel is not. The list poll
     // stays as the fallback and dedupe is by message id.
     try {
-      await broadcastToRoom(admin, meetingId, 'chat-message', { server: true, message: data });
+      await broadcastToRoom(admin, meetingId, 'chat-message', { server: true, message: { ...data, sender_row_id: caller.participantRowId || null } });
     } catch (e: any) {
       console.error('[Chat API] Message broadcast failed, poll will deliver:', e?.message || e);
     }

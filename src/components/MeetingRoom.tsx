@@ -2040,6 +2040,24 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   // (or switched it) is stopped instead of published.
   const bgFxEnableTokenRef = useRef(0);
   const [unreadChatCount, setUnreadChatCount] = useState(0);
+  // One message counts once: signed-in clients hear the same message
+  // on realtime AND on the server broadcast, and the badge counted
+  // both. Own messages never count.
+  const countedUnreadIdsRef = useRef<Set<string>>(new Set());
+  const countUnreadOnce = (messageId: string | undefined, isSelf: boolean) => {
+    if (isSelf) return;
+    if (activePanelRef.current === 'chat' && chatCenterTabRef.current === 'chat') return;
+    if (messageId) {
+      if (countedUnreadIdsRef.current.has(messageId)) return;
+      countedUnreadIdsRef.current.add(messageId);
+      if (countedUnreadIdsRef.current.size > 500) countedUnreadIdsRef.current.clear();
+    }
+    setUnreadChatCount(c => c + 1);
+  };
+  // Opening chat clears the badge, whichever path opened it.
+  useEffect(() => {
+    if (activePanel === 'chat' && chatCenterTab === 'chat') setUnreadChatCount(0);
+  }, [activePanel, chatCenterTab]);
   // A ref mirror of activePanel so realtime handlers (which close over the
   // first render) can tell whether the chat panel is open right now.
   const activePanelRef = useRef(activePanel);
@@ -2421,7 +2439,7 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
     let alive = true;
     const check = async () => {
       try {
-        const status = await giinApi.checkParticipantStatus(myParticipantRowId);
+        const status = await giinApi.checkParticipantStatus(myParticipantRowId, meetingId);
         if (alive && status === 'Admitted') setReinvited(true);
       } catch (e) { /* keep waiting */ }
     };
@@ -5979,9 +5997,7 @@ ${interviewCode}`);
             // Unread badge: a message from someone else while the chat
             // panel is closed counts as unread. (Your own messages can't
             // reach here with the panel closed, you send from the panel.)
-            if (!isSelf && (activePanelRef.current !== 'chat' || chatCenterTabRef.current !== 'chat')) {
-              setUnreadChatCount(c => c + 1);
-            }
+            countUnreadOnce(mappedMsg.id, isSelf);
           }
         }
       )
@@ -6876,7 +6892,7 @@ ${interviewCode}`);
           sender: msg.sender_name,
           text: msg.text,
           time: new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          self: currentUser ? (msg.user_id === currentUser.id) : false
+          self: currentUser ? (msg.user_id === currentUser.id) : (!!msg.sender_row_id && msg.sender_row_id === myParticipantRowId)
         };
         setMessages(prev => {
           if (prev.some(m => (m as any).id === mappedMsg.id)) return prev;
@@ -6888,9 +6904,7 @@ ${interviewCode}`);
           }
           return [...prev, mappedMsg];
         });
-        if (!mappedMsg.self && (activePanelRef.current !== 'chat' || chatCenterTabRef.current !== 'chat')) {
-          setUnreadChatCount(c => c + 1);
-        }
+        countUnreadOnce(mappedMsg.id, mappedMsg.self);
       })
       .on('broadcast', { event: 'chat-message-deleted' }, (payload: any) => {
         // Phase 4 (B5): the server deleted a chat message for the
@@ -17026,17 +17040,16 @@ ${interviewCode}`);
                 height: '20px',
                 padding: '0 5px',
                 borderRadius: '10px',
-                backgroundColor: '#EF4444',
+                backgroundColor: '#25D366',
                 color: 'white',
                 fontSize: '0.7rem',
                 fontWeight: 700,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                border: '2px solid #0B0F19',
-                animation: 'pulse-red 1.5s ease-out infinite'
-              }}>
-                {unreadChatCount > 9 ? '9+' : unreadChatCount}
+                border: '2px solid #0B0F19'
+              }} aria-label={`${unreadChatCount} unread messages`}>
+                {unreadChatCount > 99 ? '99+' : unreadChatCount}
               </span>
             )}
           </button>

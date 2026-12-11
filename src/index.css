@@ -812,6 +812,24 @@ h1, h2, h3, h4, h5, h6 {
   cursor: pointer;
   transition: all var(--transition-fast);
   text-decoration: none;
+  /* One tap must act on a phone (Suku, 2026-12-11): no double-tap
+     zoom delay, no tap flash holding the click back. */
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Touch screens have no hover. The hover lift below made iOS Safari
+   spend the first tap on the hover state, so buttons (the pre-join
+   Continue above all) needed a second tap to fire. */
+@media (hover: none) {
+  .premium-btn:hover,
+  .premium-btn-primary:hover,
+  .premium-btn-accent:hover,
+  .premium-btn-secondary:hover,
+  .premium-btn-danger:hover {
+    transform: none;
+    box-shadow: none;
+  }
 }
 
 .premium-btn-primary {

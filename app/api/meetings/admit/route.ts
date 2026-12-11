@@ -335,8 +335,11 @@ export async function POST(req: NextRequest) {
           .neq('id', participantId)
           .maybeSingle();
         if (alreadyIn) {
+          // Admitted, not Left: this device polls THIS row, and a
+          // Left verdict left the phone on the waiting screen while
+          // the host already saw their card in the room.
           await admin.from('meeting_participants')
-            .update({ status: 'Left', updated_at: new Date().toISOString() })
+            .update({ status: 'Admitted', updated_at: new Date().toISOString() })
             .eq('id', participantId);
           await clearStaleWaiting(admin, meetingId, participantId);
           try {
@@ -366,11 +369,42 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // Flip the row with the service-role key.
+    // Every duplicate row for this person gets the same decision.
+    // A refresh or rejoin leaves two Waiting rows; the host list
+    // showed one, the guest device polls the other, and marking the
+    // polled row Left left the phone waiting while the host saw
+    // their card in the room (Suku, 2026-12-11). The room list
+    // dedupes admitted rows to one card, so this stays one person.
+    const duplicateIds: string[] = [participantId];
+    try {
+      const { data: targetRow } = await admin
+        .from('meeting_participants')
+        .select('user_id, name')
+        .eq('id', participantId)
+        .eq('meeting_id', meetingId)
+        .maybeSingle();
+      if (targetRow) {
+        const { data: waitingRows } = await admin
+          .from('meeting_participants')
+          .select('id, user_id, name')
+          .eq('meeting_id', meetingId)
+          .eq('status', 'Waiting')
+          .neq('id', participantId);
+        const targetName = String((targetRow as any).name || '').trim().toLowerCase();
+        for (const r of (waitingRows || []) as any[]) {
+          const samePerson = (targetRow as any).user_id
+            ? r.user_id === (targetRow as any).user_id
+            : !r.user_id && targetName && String(r.name || '').trim().toLowerCase() === targetName;
+          if (samePerson) duplicateIds.push(r.id);
+        }
+      }
+    } catch { /* the named row below still flips */ }
+
+    // Flip the rows with the service-role key.
     const { data: updated, error: updateError } = await admin
       .from('meeting_participants')
       .update({ status, updated_at: new Date().toISOString() })
-      .eq('id', participantId)
+      .in('id', duplicateIds)
       .eq('meeting_id', meetingId)
       .select('id');
     if (updateError) {
@@ -385,7 +419,11 @@ export async function POST(req: NextRequest) {
     // database row is the source of truth — if the broadcast fails,
     // the guest still sees the decision on their next poll.
     try {
-      await broadcastToRoom(admin, meetingId, 'waitroom-response', { server: true, targetKey: participantId, status });
+      // One targeted broadcast per duplicate row id, so the guest
+      // device hears the decision whichever row it holds.
+      for (const targetKey of duplicateIds) {
+        await broadcastToRoom(admin, meetingId, 'waitroom-response', { server: true, targetKey, status });
+      }
       if (settings && typeof settings === 'object') {
         // Security audit: client settings must never override the
         // server marker on this broadcast.
