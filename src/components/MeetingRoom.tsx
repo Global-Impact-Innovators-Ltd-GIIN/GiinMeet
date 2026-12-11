@@ -267,6 +267,8 @@ import { LiveStreamPanel } from './LiveStreamPanel';
 import { TipPanel } from './TipPanel';
 import { GreenRoomPanel } from './GreenRoomPanel';
 import { ShortLinkBox } from './ShortLinkBox';
+import { MeetingCountdownChip } from './MeetingCountdown';
+import { parseDurationMinutes } from '../utils/tiers';
 import { t, useUiLanguage, LANGUAGES } from '../i18n';
 import { useClickOutside, useClickOutsideMany } from '../hooks/useClickOutside';
 
@@ -786,6 +788,127 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   // Q&A Board States
   const [qaQuestions, setQaQuestions] = useState<{ id: string; text: string; author: string; upvotes: number; upvotedBy: string[]; createdAt: number; answered: boolean }[]>([]);
   const [newQuestionText, setNewQuestionText] = useState('');
+
+  // Meeting duration countdown (Suku, 2026-12-11): the host sets how
+  // many minutes the meeting should last, everyone sees the countdown
+  // in the top bar, the host is alerted at 30, 10 and 5 minutes left,
+  // everyone is alerted at 10 and 5, and at zero the meeting ends
+  // automatically for everyone. The end time travels on the
+  // signalling channel; a late joiner asks and the host answers, the
+  // same pattern as the agenda. A meeting scheduled with a duration
+  // arms the timer from its scheduled start plus that duration; the
+  // host can extend or turn it off from the countdown chip.
+  const [countdownEndsAt, setCountdownEndsAt] = useState<number | null>(null);
+  const countdownEndsAtRef = useRef<number | null>(null);
+  useEffect(() => { countdownEndsAtRef.current = countdownEndsAt; }, [countdownEndsAt]);
+  const countdownAlertsFiredRef = useRef<Set<string>>(new Set());
+  const countdownEndedRef = useRef(false);
+  const applyCountdownEndsAt = (endsAt: number | null) => {
+    countdownAlertsFiredRef.current = new Set();
+    countdownEndedRef.current = false;
+    setCountdownEndsAt(endsAt);
+  };
+  const broadcastCountdown = (endsAt: number | null) => {
+    if (sigChannelRef.current) {
+      sigChannelRef.current.send({ type: 'broadcast', event: 'meeting-countdown', payload: { endsAt } });
+    }
+  };
+  const setMeetingDurationMinutes = (minutes: number | null) => {
+    const endsAt = minutes ? Date.now() + minutes * 60 * 1000 : null;
+    applyCountdownEndsAt(endsAt);
+    broadcastCountdown(endsAt);
+    try {
+      if (endsAt) localStorage.setItem(`giin_countdown_${meetingId}`, String(endsAt));
+      else localStorage.removeItem(`giin_countdown_${meetingId}`);
+    } catch (e) { /* storage is best effort */ }
+    triggerToast(minutes ? `Meeting timer set. This meeting ends in ${minutes} minutes.` : 'Meeting timer turned off.');
+  };
+  const extendMeetingMinutes = (minutes: number) => {
+    const base = countdownEndsAtRef.current && countdownEndsAtRef.current > Date.now() ? countdownEndsAtRef.current : Date.now();
+    const endsAt = base + minutes * 60 * 1000;
+    applyCountdownEndsAt(endsAt);
+    broadcastCountdown(endsAt);
+    try { localStorage.setItem(`giin_countdown_${meetingId}`, String(endsAt)); } catch (e) { /* best effort */ }
+    triggerToast(`Meeting extended by ${minutes} minutes.`);
+  };
+  // Arm from the schedule, or restore the host timer after a refresh.
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const saved = Number(localStorage.getItem(`giin_countdown_${meetingId}`) || 0);
+        if (active && saved > Date.now() && !countdownEndsAtRef.current) {
+          applyCountdownEndsAt(saved);
+          return;
+        }
+      } catch (e) { /* best effort */ }
+      try {
+        const { data } = await giinApi.getMeetingDetails(meetingId);
+        if (!active || !data || countdownEndsAtRef.current) return;
+        const startMs = data.time ? new Date(data.time).getTime() : NaN;
+        const durationMinutes = parseDurationMinutes(data.duration);
+        if (Number.isFinite(startMs) && durationMinutes > 0) {
+          const endsAt = startMs + durationMinutes * 60 * 1000;
+          // Only arm from the schedule while the planned end is still
+          // ahead. A meeting already past its planned end is not
+          // killed on join; the host can set a fresh timer instead.
+          if (endsAt > Date.now()) applyCountdownEndsAt(endsAt);
+        }
+      } catch (e) { /* a missing schedule never blocks the room */ }
+    })();
+    return () => { active = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [meetingId]);
+  // Alerts and the automatic end. Runs on every client for the
+  // alerts; only the host client ends the meeting at zero, and the
+  // existing server end flow takes everyone else out.
+  useEffect(() => {
+    if (!countdownEndsAt) return;
+    const check = () => {
+      const msLeft = countdownEndsAt - Date.now();
+      const fired = countdownAlertsFiredRef.current;
+      const alertOnce = (key: string, message: string) => {
+        if (fired.has(key)) return;
+        fired.add(key);
+        triggerToast(message);
+      };
+      if (msLeft <= 30 * 60 * 1000 && msLeft > 10 * 60 * 1000 && isAdminRef.current) {
+        alertOnce('30', '30 minutes left in this meeting.');
+      }
+      if (msLeft <= 10 * 60 * 1000 && msLeft > 5 * 60 * 1000) {
+        alertOnce('10', isAdminRef.current
+          ? '10 minutes left. Please let everyone know the meeting ends soon.'
+          : 'This meeting ends in 10 minutes.');
+      }
+      if (msLeft <= 5 * 60 * 1000 && msLeft > 0) {
+        alertOnce('5', isAdminRef.current
+          ? '5 minutes left. Please wrap up, the meeting ends automatically.'
+          : 'This meeting ends in 5 minutes.');
+      }
+      if (msLeft <= 0 && !countdownEndedRef.current) {
+        countdownEndedRef.current = true;
+        triggerToast('Meeting time is up. The meeting is ending now.');
+        if (isAdminRef.current) {
+          try { localStorage.removeItem(`giin_countdown_${meetingId}`); } catch (e) { /* best effort */ }
+          onEndMeetingRef.current();
+        }
+      }
+    };
+    check();
+    const id = setInterval(check, 1000);
+    return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [countdownEndsAt, meetingId]);
+  // Host heartbeat so late joiners and rejoins pick the timer up even
+  // if they missed the set broadcast.
+  useEffect(() => {
+    if (!countdownEndsAt) return;
+    const id = setInterval(() => {
+      if (isAdminRef.current) broadcastCountdown(countdownEndsAtRef.current);
+    }, 30000);
+    return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [countdownEndsAt]);
 
   // Q&A banner: every new question pops an animated ticker banner for
   // everyone in the room (the sender sees it too), auto-dismissed after
@@ -6318,6 +6441,18 @@ ${interviewCode}`);
           sigChannelRef.current.send({ type: 'broadcast', event: 'agenda-update', payload: { items: agendaItemsRef.current } });
         }
       })
+      .on('broadcast', { event: 'meeting-countdown' }, (payload: any) => {
+        const endsAt = typeof payload.payload?.endsAt === 'number' ? payload.payload.endsAt : null;
+        // Ignore heartbeats that repeat the value we already have, so
+        // the alert thresholds are not re-armed every 30 seconds.
+        if (endsAt === countdownEndsAtRef.current) return;
+        applyCountdownEndsAt(endsAt);
+      })
+      .on('broadcast', { event: 'meeting-countdown-request' }, () => {
+        if (isAdminRef.current && countdownEndsAtRef.current && sigChannelRef.current) {
+          sigChannelRef.current.send({ type: 'broadcast', event: 'meeting-countdown', payload: { endsAt: countdownEndsAtRef.current } });
+        }
+      })
       // Phase 3 (Feature 1): start-breakout / end-breakout used to be
       // handled here, but this P2P signalling channel splits per room
       // (-breakout-N), so the host could not reach split rooms over it.
@@ -6406,6 +6541,7 @@ ${interviewCode}`);
             setTimeout(() => {
               if (sigChannelRef.current) {
                 sigChannelRef.current.send({ type: 'broadcast', event: 'agenda-request', payload: { senderKey: myKey } });
+                sigChannelRef.current.send({ type: 'broadcast', event: 'meeting-countdown-request', payload: { senderKey: myKey } });
               }
             }, 1500);
           }
@@ -10348,6 +10484,14 @@ ${interviewCode}`);
             {participants.length + 1}
           </span>
           </Tooltip>
+          {/* Meeting duration countdown: everyone sees the time
+              left, the host taps it to set, extend or turn off. */}
+          <MeetingCountdownChip
+            endsAt={countdownEndsAt}
+            isHost={!!isAdmin}
+            onSetMinutes={setMeetingDurationMinutes}
+            onExtendMinutes={extendMeetingMinutes}
+          />
           <Tooltip label={t('room.minimize')} tapMode="activate">
           <button 
             onClick={() => onMinimizeToggle?.(true)}
