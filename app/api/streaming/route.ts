@@ -36,7 +36,7 @@ import { isHost } from '../_lib/meetingAccess';
 
 // One egress per room at a time: starting a second stream while one
 // is live is refused, so a double tap cannot bill two egresses.
-const MAX_ACTIVE_EGRESS = 1;
+const MAX_ACTIVE_EGRESS = 4;
 
 function getEgressClient(): EgressClient | null {
   const url = process.env.LIVEKIT_URL;
@@ -106,6 +106,12 @@ export async function POST(req: NextRequest) {
 
     // ---- stop: stop every active egress for this room. ----
     if (action === 'stop') {
+      const onlyId = typeof body.egressId === 'string' ? body.egressId : '';
+      if (onlyId) {
+        await egress.stopEgress(onlyId);
+        const left = await egress.listEgress({ roomName: roomSlug, active: true });
+        return jsonWithSecurity({ ok: true, streaming: (left || []).length > 0, stopped: 1 });
+      }
       const list = await egress.listEgress({ roomName: roomSlug, active: true });
       const stopped: string[] = [];
       for (const e of list || []) {
@@ -119,43 +125,72 @@ export async function POST(req: NextRequest) {
       return jsonWithSecurity({ ok: true, streaming: false, stopped: stopped.length });
     }
 
-    // ---- start: one RTMP egress for the room. ----
+    // ---- start: one egress per destination (multistream). Each
+    // destination gets its own egress, so health and stop are per
+    // platform and each platform receives its own shape: TikTok
+    // portrait 720x1280, YouTube/Facebook/X landscape 1280x720.
+    // Cost honesty: every destination is a separate LiveKit egress
+    // billed per minute on the LiveKit plan, three platforms cost
+    // roughly three times one.
     if (action === 'start') {
-      const platform = typeof body.platform === 'string' ? body.platform.trim().toLowerCase() : '';
-      const rtmpUrl = typeof body.rtmpUrl === 'string' ? body.rtmpUrl.trim() : '';
-      const streamKey = typeof body.streamKey === 'string' ? body.streamKey.trim() : '';
-      if (!['youtube', 'facebook', 'tiktok', 'x', 'custom'].includes(platform)) {
-        return errorWithSecurity('BAD_REQUEST', 'Choose YouTube, Facebook, TikTok or a custom RTMP platform.', 400);
+      const rawDestinations = Array.isArray(body.destinations) && body.destinations.length > 0
+        ? body.destinations
+        : [{ platform: body.platform, rtmpUrl: body.rtmpUrl, streamKey: body.streamKey, shape: body.shape }];
+      if (rawDestinations.length > MAX_ACTIVE_EGRESS) {
+        return errorWithSecurity('BAD_REQUEST', 'You can stream to at most ' + MAX_ACTIVE_EGRESS + ' destinations at once.', 400);
       }
-      // The RTMP URL must be an rtmp or rtmps URL the host pasted
-      // (YouTube and Facebook have fixed ingest URLs, TikTok and
-      // custom give the host their own). Anything else is refused.
-      if (!/^rtmps?:\/\//i.test(rtmpUrl) || rtmpUrl.length > 500) {
-        return errorWithSecurity('BAD_REQUEST', 'That RTMP URL is not valid. Paste the RTMP server URL from the platform.', 400);
+      const destinations: { platform: string; rtmpUrl: string; streamKey: string; shape: string }[] = [];
+      for (const d of rawDestinations) {
+        const platform = typeof d?.platform === 'string' ? d.platform.trim().toLowerCase() : '';
+        const rtmpUrl = typeof d?.rtmpUrl === 'string' ? d.rtmpUrl.trim() : '';
+        const streamKey = typeof d?.streamKey === 'string' ? d.streamKey.trim() : '';
+        const shape = d?.shape === 'portrait' ? 'portrait' : 'landscape';
+        if (!['youtube', 'facebook', 'tiktok', 'x', 'custom'].includes(platform)) {
+          return errorWithSecurity('BAD_REQUEST', 'Choose YouTube, Facebook, TikTok, X or a custom RTMP platform.', 400);
+        }
+        if (!/^rtmps?:\/\//i.test(rtmpUrl) || rtmpUrl.length > 500) {
+          return errorWithSecurity('BAD_REQUEST', 'The RTMP URL for ' + platform + ' is not valid. Paste the RTMP server URL from the platform.', 400);
+        }
+        if (!streamKey || streamKey.length > 200) {
+          return errorWithSecurity('BAD_REQUEST', 'A stream key is required for ' + platform + '. Copy it from the platform, it is never stored.', 400);
+        }
+        destinations.push({ platform, rtmpUrl, streamKey, shape });
       }
-      if (!streamKey || streamKey.length > 200) {
-        return errorWithSecurity('BAD_REQUEST', 'A stream key is required. Copy it from the platform, it is never stored.', 400);
-      }
-      // A live egress already running: refuse a second one.
       const existing = await egress.listEgress({ roomName: roomSlug, active: true });
-      if ((existing || []).length >= MAX_ACTIVE_EGRESS) {
-        return errorWithSecurity('ALREADY_STREAMING', 'This meeting is already streaming live. Stop the stream first.', 409);
+      if ((existing || []).length + destinations.length > MAX_ACTIVE_EGRESS) {
+        return errorWithSecurity('ALREADY_STREAMING', 'This meeting already has ' + (existing || []).length + ' live destination(s). At most ' + MAX_ACTIVE_EGRESS + ' can run at once.', 409);
       }
-      // Build the full RTMP URL in memory only. The key is never
-      // written to a log, a database row or the response.
-      const fullUrl = rtmpUrl.replace(/\/+$/, '') + '/' + streamKey;
-      const info: any = await egress.startRoomCompositeEgress(
-        roomSlug,
-        { stream: { protocol: StreamProtocol.RTMP, urls: [fullUrl] } },
-        { encodingOptions: EncodingOptionsPreset.H264_720P_30 },
-      );
-      console.log('[Streaming API] Started egress', { room: roomSlug, platform, egressId: info?.egressId || null });
+      const started: { platform: string; shape: string; egressId: string | null; startedAt: string }[] = [];
+      const failed: { platform: string; message: string }[] = [];
+      for (const d of destinations) {
+        try {
+          const fullUrl = d.rtmpUrl.replace(/\/+$/, '') + '/' + d.streamKey;
+          const encodingOptions: any = d.shape === 'portrait'
+            ? { width: 720, height: 1280, framerate: 30, videoBitrate: 3000, audioBitrate: 128 }
+            : { width: 1280, height: 720, framerate: 30, videoBitrate: 3000, audioBitrate: 128 };
+          const info: any = await egress.startRoomCompositeEgress(
+            roomSlug,
+            { stream: { protocol: StreamProtocol.RTMP, urls: [fullUrl] } },
+            { encodingOptions },
+          );
+          console.log('[Streaming API] Started egress', { room: roomSlug, platform: d.platform, shape: d.shape, egressId: info?.egressId || null });
+          started.push({ platform: d.platform, shape: d.shape, egressId: info?.egressId || null, startedAt: new Date().toISOString() });
+        } catch (err: any) {
+          console.error('[Streaming API] Failed to start egress for', d.platform, err?.message || err);
+          failed.push({ platform: d.platform, message: 'Could not start ' + d.platform + '. Check its RTMP URL and stream key.' });
+        }
+      }
+      if (started.length === 0) {
+        return errorWithSecurity('START_FAILED', failed[0]?.message || 'Could not start the stream.', 502);
+      }
       return jsonWithSecurity({
         ok: true,
         streaming: true,
-        platform,
-        egressId: info?.egressId || null,
-        startedAt: new Date().toISOString(),
+        platform: started[0].platform,
+        egressId: started[0].egressId,
+        startedAt: started[0].startedAt,
+        destinations: started,
+        failed,
       });
     }
 

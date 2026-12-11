@@ -82,18 +82,18 @@ export const TipPanel: React.FC<Props> = ({ meetingId, tipperName = '', currency
   };
 
   if (loading) {
-    return <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0 }}>{t('common.loading')}</p>;
+    return <p style={{ fontSize: '0.8rem', color: '#B6C2D6', margin: 0 }}>{t('common.loading')}</p>;
   }
 
   const totalEntries = Object.entries(totals);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }} aria-label={t('pay.tips')}>
-      <h4 style={{ fontSize: '0.9rem', fontWeight: 700, margin: 0 }}>{t('pay.tips')}</h4>
-      <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0 }}>
+      <h4 style={{ fontSize: '0.95rem', fontWeight: 800, margin: 0, color: '#FFFFFF' }}>{t('pay.tips')}</h4>
+      <p style={{ fontSize: '0.8rem', color: '#B6C2D6', margin: 0 }}>
         {paymentsConnected ? t('pay.payments_live_note') : t('pay.tips_not_live_note')}
       </p>
-      {note && <p role="status" style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0 }}>{note}</p>}
+      {note && <p role="status" style={{ fontSize: '0.8rem', color: '#B6C2D6', margin: 0 }}>{note}</p>}
 
       <div aria-live="polite">
         {totalEntries.length === 0 ? (
@@ -120,7 +120,7 @@ export const TipPanel: React.FC<Props> = ({ meetingId, tipperName = '', currency
             style={{
               padding: '0.4rem 0.8rem',
               fontSize: '0.8rem',
-              outline: amount === preset && customAmount.trim() === '' ? '2px solid var(--color-accent)' : undefined,
+              outline: amount === preset && customAmount.trim() === '' ? '2px solid var(--color-accent)' : '1px solid #3B4A6B', backgroundColor: amount === preset && customAmount.trim() === '' ? 'rgba(250,189,2,0.22)' : '#16213A', color: amount === preset && customAmount.trim() === '' ? '#FDE68A' : '#F1F5F9', fontWeight: 800,
               outlineOffset: '2px',
             }}
             aria-pressed={amount === preset && customAmount.trim() === ''}
@@ -138,13 +138,13 @@ export const TipPanel: React.FC<Props> = ({ meetingId, tipperName = '', currency
           onChange={(e) => { setCustomAmount(e.target.value); setAmount(null); }}
           placeholder={t('pay.other_amount')}
           aria-label={t('pay.other_amount')}
-          style={{ width: '130px', padding: '0.45rem 0.7rem', borderRadius: '8px', border: '1px solid var(--border-color)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', fontSize: '0.85rem' }}
+          style={{ width: '130px', padding: '0.45rem 0.7rem', borderRadius: '8px', border: '1px solid #3B4A6B', backgroundColor: '#16213A', color: '#F1F5F9', fontSize: '0.85rem' }}
         />
         <select
           value={tipCurrency}
           onChange={(e) => setTipCurrency(e.target.value)}
           aria-label={t('pay.currency')}
-          style={{ padding: '0.45rem 0.7rem', borderRadius: '8px', border: '1px solid var(--border-color)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', fontSize: '0.85rem' }}
+          style={{ padding: '0.45rem 0.7rem', borderRadius: '8px', border: '1px solid #3B4A6B', backgroundColor: '#16213A', color: '#F1F5F9', fontSize: '0.85rem' }}
         >
           {PAYMENT_CURRENCIES.map((c) => (
             <option key={c} value={c}>{c}</option>
@@ -159,7 +159,7 @@ export const TipPanel: React.FC<Props> = ({ meetingId, tipperName = '', currency
           onChange={(e) => setName(e.target.value)}
           placeholder={t('pay.your_name_optional')}
           aria-label={t('pay.your_name_optional')}
-          style={{ flex: '1 1 120px', minWidth: 0, padding: '0.45rem 0.7rem', borderRadius: '8px', border: '1px solid var(--border-color)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', fontSize: '0.85rem' }}
+          style={{ flex: '1 1 120px', minWidth: 0, padding: '0.45rem 0.7rem', borderRadius: '8px', border: '1px solid #3B4A6B', backgroundColor: '#16213A', color: '#F1F5F9', fontSize: '0.85rem' }}
         />
         <input
           type="text"
@@ -168,13 +168,13 @@ export const TipPanel: React.FC<Props> = ({ meetingId, tipperName = '', currency
           placeholder={t('pay.tip_message_optional')}
           aria-label={t('pay.tip_message_optional')}
           maxLength={200}
-          style={{ flex: '2 1 180px', minWidth: 0, padding: '0.45rem 0.7rem', borderRadius: '8px', border: '1px solid var(--border-color)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', fontSize: '0.85rem' }}
+          style={{ flex: '2 1 180px', minWidth: 0, padding: '0.45rem 0.7rem', borderRadius: '8px', border: '1px solid #3B4A6B', backgroundColor: '#16213A', color: '#F1F5F9', fontSize: '0.85rem' }}
         />
         <select
           value={method}
           onChange={(e) => setMethod(e.target.value)}
           aria-label={t('pay.how_would_you_like_to_pay')}
-          style={{ padding: '0.45rem 0.7rem', borderRadius: '8px', border: '1px solid var(--border-color)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', fontSize: '0.85rem' }}
+          style={{ padding: '0.45rem 0.7rem', borderRadius: '8px', border: '1px solid #3B4A6B', backgroundColor: '#16213A', color: '#F1F5F9', fontSize: '0.85rem' }}
         >
           {PAYMENT_METHODS.map((m) => (
             <option key={m.value} value={m.value}>{t(m.labelKey)}</option>
@@ -190,18 +190,18 @@ export const TipPanel: React.FC<Props> = ({ meetingId, tipperName = '', currency
           {sending ? t('common.loading') : t('pay.send_tip')}
         </button>
       </div>
-      {sendNote && <p role="status" style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0 }}>{sendNote}</p>}
+      {sendNote && <p role="status" style={{ fontSize: '0.8rem', color: '#B6C2D6', margin: 0 }}>{sendNote}</p>}
 
-      <h5 style={{ fontSize: '0.85rem', fontWeight: 700, margin: '0.5rem 0 0' }}>{t('pay.tip_feed')}</h5>
+      <h5 style={{ fontSize: '0.85rem', fontWeight: 800, margin: '0.5rem 0 0', color: '#FFFFFF' }}>{t('pay.tip_feed')}</h5>
       {tips.length === 0 ? (
-        <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0 }}>{t('pay.no_tips_yet')}</p>
+        <p style={{ fontSize: '0.8rem', color: '#B6C2D6', margin: 0 }}>{t('pay.no_tips_yet')}</p>
       ) : (
         <ul style={{ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: '0.5rem', maxHeight: '260px', overflowY: 'auto' }}>
           {tips.map((tip) => (
             <li key={tip.id} style={{ fontSize: '0.85rem', borderLeft: '2px solid var(--color-accent)', paddingLeft: '0.6rem' }}>
               <strong>{tip.tipperName}</strong>{' · '}{formatMoney(tip.amountCents, tip.currency)}
               {' · '}{tip.status === 'paid' ? t('pay.status_paid') : t('pay.status_pledged')}
-              {tip.message ? <div style={{ color: 'var(--text-muted)' }}>{tip.message}</div> : null}
+              {tip.message ? <div style={{ color: '#B6C2D6' }}>{tip.message}</div> : null}
             </li>
           ))}
         </ul>

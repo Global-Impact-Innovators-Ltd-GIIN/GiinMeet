@@ -3383,9 +3383,15 @@ export const giinApi = {
     });
     return data as { ok: boolean; streaming: boolean; platform: string; egressId: string | null; startedAt: string };
   },
-  stopStream: async (meetingId: string, roomSlug: string) => {
+  startStreams: async (meetingId: string, roomSlug: string, destinations: { platform: string; rtmpUrl: string; streamKey: string; shape: 'portrait' | 'landscape' }[]) => {
     const data = await giinApi.phaseDCall('/api/streaming', {
-      action: 'stop', meetingId, roomSlug,
+      action: 'start', meetingId, roomSlug, destinations,
+    });
+    return data as { ok: boolean; streaming: boolean; destinations: { platform: string; shape: string; egressId: string | null; startedAt: string }[]; failed: { platform: string; message: string }[] };
+  },
+  stopStream: async (meetingId: string, roomSlug: string, egressId?: string) => {
+    const data = await giinApi.phaseDCall('/api/streaming', {
+      action: 'stop', meetingId, roomSlug, egressId,
     });
     return data as { ok: boolean; streaming: boolean; stopped: number };
   },

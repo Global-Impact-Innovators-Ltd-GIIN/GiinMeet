@@ -12,7 +12,7 @@ import {
   SendHorizontal, Edit2, ShieldCheck, AlertTriangle, Copy, Check, Settings,
   MoreHorizontal, BarChart3, Volume2, VolumeX, Info, Languages, Sparkles, Sliders, Minimize2, Maximize2, Smile,
   LogOut, UserCheck, User, Keyboard, X, Hand, Paperclip, ListChecks, Plus, Trash2, GripVertical, ExternalLink,
-  ChevronUp, ChevronDown, Globe, HelpCircle, Download, Search, GraduationCap, Share2, RotateCcw
+  ChevronUp, ChevronDown, Globe, HelpCircle, Download, Search, GraduationCap, Share2, RotateCcw, Megaphone, PartyPopper, Droplets, Siren, Trophy
 } from 'lucide-react';
 import { Tooltip } from './Tooltip';
 import { ScreenAnnotation } from './ScreenAnnotation';
@@ -13194,8 +13194,52 @@ ${interviewCode}`);
                 Only people you bring on stage appear on stream. Panic cuts to standby, the meeting stays private.
               </p>
 
+              {/* Square icon tiles for broadcast tools (Suku live test
+                  2026-12-11): icon on top, short label under, gold
+                  when active, generous tap targets. */}
+              <div className="broadcast-tool-grid" role="group" aria-label="Broadcast tools">
+                <button type="button" className={`broadcast-tool-tile${stagePanic ? '' : ' tile-active'}`}
+                  onClick={() => document.getElementById('broadcast-scene-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                  aria-label="Scenes">
+                  <Clapperboard size={24} /><span>Scenes</span>
+                </button>
+                <button type="button" className={`broadcast-tool-tile${luckyDraw.spinning ? ' tile-active' : ''}`}
+                  onClick={runLuckyDraw} disabled={luckyDraw.spinning} aria-label="Spin the lucky draw">
+                  <Trophy size={24} /><span>{luckyDraw.spinning ? 'Spinning' : 'Lucky draw'}</span>
+                </button>
+                <button type="button" className={`broadcast-tool-tile${applauseLevel > 0 ? ' tile-active' : ''}`}
+                  onClick={() => triggerToast('Applause meter shows live audience energy from reactions.')}
+                  aria-label="Applause meter">
+                  <PartyPopper size={24} /><span>Applause{applauseLevel > 0 ? ` ${applauseLevel}` : ''}</span>
+                </button>
+                <button type="button" className="broadcast-tool-tile"
+                  onClick={() => document.getElementById('broadcast-onstage-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                  aria-label="Bring people on stage">
+                  <Users size={24} /><span>On stage</span>
+                </button>
+                <button type="button" className={`broadcast-tool-tile${stageBanner ? ' tile-active' : ''}`}
+                  onClick={() => document.getElementById('broadcast-banner-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                  aria-label="Announcement banner">
+                  <Megaphone size={24} /><span>Banner</span>
+                </button>
+                <button type="button" className="broadcast-tool-tile"
+                  onClick={() => document.getElementById('broadcast-checklist-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                  aria-label="Go-live checklist">
+                  <ListChecks size={24} /><span>Checklist</span>
+                </button>
+                <button type="button" className={`broadcast-tool-tile${stageWatermark ? ' tile-active' : ''}`}
+                  onClick={toggleStageWatermark} aria-pressed={stageWatermark} aria-label="Name watermark">
+                  <Droplets size={24} /><span>Watermark</span>
+                </button>
+                <button type="button" className={`broadcast-tool-tile tile-danger${stagePanic ? ' tile-active' : ''}`}
+                  onClick={toggleStagePanic}
+                  aria-pressed={stagePanic} aria-label={stagePanic ? 'Back live' : 'Panic, cut to standby'}>
+                  <Siren size={24} /><span>{stagePanic ? 'Back live' : 'Panic'}</span>
+                </button>
+              </div>
+
               <div>
-                <div style={{ fontSize: '0.72rem', fontWeight: 900, letterSpacing: '0.08em', color: '#FDE68A', marginBottom: '0.45rem' }}>SCENE</div>
+                <div id="broadcast-scene-section" style={{ fontSize: '0.72rem', fontWeight: 900, letterSpacing: '0.08em', color: '#FDE68A', marginBottom: '0.45rem' }}>SCENE</div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
                   {([['intro', 'Intro'], ['speaker', 'Speaker'], ['slides', 'Slides'], ['break', 'Break'], ['closing', 'Closing']] as const).map(([scene, label]) => (
                     <button
@@ -13287,7 +13331,7 @@ ${interviewCode}`);
               </div>
 
               <div>
-                <div style={{ fontSize: '0.72rem', fontWeight: 900, letterSpacing: '0.08em', color: '#FDE68A', marginBottom: '0.45rem' }}>ON STAGE, ONE TAP</div>
+                <div id="broadcast-onstage-section" style={{ fontSize: '0.72rem', fontWeight: 900, letterSpacing: '0.08em', color: '#FDE68A', marginBottom: '0.45rem' }}>ON STAGE, ONE TAP</div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.45rem 0.6rem', borderRadius: '10px', backgroundColor: 'rgba(255,255,255,0.03)', border: '1px solid #1E293B' }}>
                     <span style={{ flex: 1, minWidth: 0, color: 'white', fontSize: '0.85rem', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>You{isAdmin ? ' (Host)' : ''}</span>
@@ -13387,7 +13431,7 @@ ${interviewCode}`);
               </div>
 
               <div>
-                <div style={{ fontSize: '0.72rem', fontWeight: 900, letterSpacing: '0.08em', color: '#FDE68A', marginBottom: '0.45rem' }}>ANNOUNCEMENT BANNER</div>
+                <div id="broadcast-banner-section" style={{ fontSize: '0.72rem', fontWeight: 900, letterSpacing: '0.08em', color: '#FDE68A', marginBottom: '0.45rem' }}>ANNOUNCEMENT BANNER</div>
                 <div style={{ display: 'flex', gap: '0.4rem' }}>
                   <input
                     type="text"
@@ -13466,7 +13510,7 @@ ${interviewCode}`);
               )}
 
               <div>
-                <div style={{ fontSize: '0.72rem', fontWeight: 900, letterSpacing: '0.08em', color: '#FDE68A', marginBottom: '0.45rem' }}>GO-LIVE CHECKLIST</div>
+                <div id="broadcast-checklist-section" style={{ fontSize: '0.72rem', fontWeight: 900, letterSpacing: '0.08em', color: '#FDE68A', marginBottom: '0.45rem' }}>GO-LIVE CHECKLIST</div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', fontSize: '0.82rem', color: '#E2E8F0' }}>
                   <span>{isVideoOn ? '✅' : '⬜'} Camera on and framed portrait</span>
                   <span>{!isMuted ? '✅' : '⬜'} Microphone live</span>

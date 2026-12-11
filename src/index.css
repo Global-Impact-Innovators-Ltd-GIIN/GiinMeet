@@ -2710,3 +2710,84 @@ button:disabled {
 .camera-off-avatar.speaking {
   animation: camera-off-speaking 1.1s ease-in-out infinite;
 }
+
+/* Broadcast contrast + square tool tiles (Suku live test 2026-12-11).
+   Every form field inside a dark meeting panel or popover is solid
+   navy with bright text and a clear border, whatever the app theme.
+   Native select options render dark text on white, always readable. */
+.meeting-side-panel input,
+.meeting-side-panel select,
+.meeting-side-panel textarea,
+.solid-popover input,
+.solid-popover select,
+.solid-popover textarea,
+.solid-mode-panel input,
+.solid-mode-panel select,
+.solid-mode-panel textarea {
+  background-color: #16213A !important;
+  color: #F1F5F9 !important;
+  border: 1px solid #3B4A6B !important;
+  color-scheme: dark;
+}
+.meeting-side-panel input::placeholder,
+.meeting-side-panel textarea::placeholder,
+.solid-popover input::placeholder,
+.solid-mode-panel input::placeholder,
+.solid-mode-panel textarea::placeholder {
+  color: #9FB0CC !important;
+  opacity: 1;
+}
+.meeting-side-panel select option,
+.solid-popover select option,
+.solid-mode-panel select option {
+  background-color: #FFFFFF;
+  color: #0B1220;
+}
+.meeting-side-panel input:focus,
+.meeting-side-panel select:focus,
+.meeting-side-panel textarea:focus {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}
+
+/* Square icon tiles for broadcast tools, TikTok Live Studio style,
+   GiinMeet navy and gold. Icon on top, short label under. */
+.broadcast-tool-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.5rem;
+}
+.broadcast-tool-tile {
+  aspect-ratio: 1 / 1;
+  min-height: 72px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  padding: 0.5rem 0.25rem;
+  border-radius: 14px;
+  border: 1px solid #334155;
+  background: linear-gradient(160deg, #1B2745, #111C30);
+  color: #F1F5F9;
+  font-size: 0.72rem;
+  font-weight: 800;
+  line-height: 1.15;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.1s ease;
+}
+.broadcast-tool-tile:hover { border-color: var(--color-accent); }
+.broadcast-tool-tile:active { transform: scale(0.97); }
+.broadcast-tool-tile svg { color: #FDE68A; flex-shrink: 0; }
+.broadcast-tool-tile.tile-active {
+  border-color: var(--color-accent);
+  background: linear-gradient(160deg, rgba(250,189,2,0.28), rgba(250,189,2,0.10));
+  color: #FDE68A;
+}
+.broadcast-tool-tile.tile-danger { border-color: rgba(239,68,68,0.55); }
+.broadcast-tool-tile.tile-danger svg { color: #FCA5A5; }
+.broadcast-tool-tile.tile-danger.tile-active {
+  background: linear-gradient(160deg, rgba(220,38,38,0.4), rgba(220,38,38,0.15));
+  color: #FECACA;
+}
