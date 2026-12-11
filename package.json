@@ -35,5 +35,12 @@
     "typescript": "~6.0.2",
     "typescript-eslint": "^8.59.2",
     "vite": "^8.0.12"
-  }
+  },
+  "browserslist": [
+    "safari >= 14",
+    "ios_saf >= 14",
+    "chrome >= 90",
+    "firefox >= 90",
+    "edge >= 90"
+  ]
 }

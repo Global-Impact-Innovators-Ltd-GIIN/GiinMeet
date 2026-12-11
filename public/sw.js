@@ -11,7 +11,7 @@
 //     those are always live, so a stale cache can never show an old
 //     meeting state or another user's data.
 // Bump CACHE_NAME when the shell changes, so old caches are dropped.
-const CACHE_NAME = 'giinmeet-v1';
+const CACHE_NAME = 'giinmeet-v2';
 const SHELL_URLS = [
   '/',
   '/favicon.ico',
@@ -58,7 +58,26 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Static assets: cache first, network fills the cache.
+  // Code is network-first (Safari blank-page fix, 2026-12-11):
+  // cache-first JS/CSS served a stale shell against new chunks and
+  // the app rendered a header with nothing under it. Images and
+  // icons stay cache-first; everything else prefers the network
+  // and only falls back to cache offline.
+  const isImage = /\.(png|jpe?g|webp|svg|ico|gif)$/i.test(url.pathname);
+  if (!isImage) {
+    event.respondWith(
+      fetch(event.request)
+        .then((response) => {
+          if (response && response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy)).catch(() => undefined);
+          }
+          return response;
+        })
+        .catch(() => caches.match(event.request)),
+    );
+    return;
+  }
   event.respondWith(
     caches.match(event.request).then((cached) => {
       if (cached) return cached;

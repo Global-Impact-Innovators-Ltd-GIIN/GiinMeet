@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { safeUuid } from '../utils/safeUuid';
 import { ShieldAlert, ArrowLeft, Loader2, Sparkles, UserPlus, CheckCircle } from 'lucide-react';
 import { giinApi, supabase, isMeetingHostForUser } from '../supabaseClient';
 import { t } from '../i18n';
@@ -74,7 +75,7 @@ export const Waitroom: React.FC<WaitroomProps> = ({
 
 
   const [waitingStatus, setWaitingStatus] = useState<'Waiting' | 'Admitted' | 'Declined' | 'None'>('None');
-  const [guestKey] = useState(() => user?.id || crypto.randomUUID());
+  const [guestKey] = useState(() => user?.id || safeUuid());
 
   // Round 9 (9A/9B/9C): a hard stop shown instead of the join form ,
   // removed by the host, link expired, or meeting ended.

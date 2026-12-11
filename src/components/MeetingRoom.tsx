@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { safeUuid } from '../utils/safeUuid';
 import { Room as LiveKitRoom, RoomEvent, Track, ExternalE2EEKeyProvider } from 'livekit-client';
 import { MeetingFeedback } from './MeetingFeedback';
 import { ClassroomModePanel } from './ClassroomModePanel';
@@ -2396,7 +2397,7 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   // Guests have no signed-in account, so they get a stable random UUID for
   // this visit. It must be a UUID: the token route registers the participant
   // by user_id, and a non-UUID guest key broke that upsert.
-  const [myKey] = useState(() => currentUser?.id || crypto.randomUUID());
+  const [myKey] = useState(() => currentUser?.id || safeUuid());
   // Our own meeting_participants row id (set when we joined via the
   // waiting room / host creation flow). Guests have user_id NULL in the
   // database, so this row id, not myKey, is the only reliable way to

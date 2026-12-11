@@ -599,6 +599,7 @@ h1, h2, h3, h4, h5, h6 {
 #root {
   width: 100% !important;
   max-width: 100% !important;
+  min-height: 100vh;
   min-height: 100dvh;
   margin: 0;
   border: none;
@@ -1046,6 +1047,7 @@ button:disabled {
     top: 0 !important;
     left: 0 !important;
     bottom: 0 !important;
+    height: 100vh !important;
     height: 100dvh !important;
     width: 280px !important;
     max-width: 85vw !important;
@@ -2024,6 +2026,7 @@ button:disabled {
   /* Cap the spotlight by the visible height as well as the width, so a
      single wide tile can never grow taller than the meeting area
      (top bar + toolbar + grid padding + filmstrip ≈ 400px). */
+  max-width: min(100%, calc((100vh - 400px) * 16 / 9));
   max-width: min(100%, calc((100dvh - 400px) * 16 / 9));
 }
 .meeting-grid.speaker-mode .meeting-card:not(.spotlight) {
@@ -2049,6 +2052,7 @@ button:disabled {
    width; every other tile is hidden, on desktop and on phones. */
 .meeting-grid.focus-mode .meeting-card.spotlight {
   flex: 1 1 100%;
+  max-width: min(100%, calc((100vh - 400px) * 16 / 9));
   max-width: min(100%, calc((100dvh - 400px) * 16 / 9));
 }
 .meeting-grid.focus-mode .meeting-card:not(.spotlight) {
@@ -2389,6 +2393,7 @@ button:disabled {
      mixed tiles share the stage, and more tiles scroll. */
   .meeting-grid:not(.speaker-mode) .meeting-card:not(.spotlight) {
     flex: 0 0 auto !important;
+    width: min(100%, calc((100vh - 300px) * var(--tile-aspect, 1.778) / 1.6)) !important;
     width: min(100%, calc((100dvh - 300px) * var(--tile-aspect, 1.778) / 1.6)) !important;
     max-width: 100% !important;
     align-self: center;
@@ -2824,6 +2829,7 @@ body.giin-data-saver .meeting-card.participant-tile video { filter: grayscale(0.
 @keyframes giin-rain-fall { to { transform: translateY(112vh) rotate(680deg); opacity: 0.7; } }
 
 /* Compact menus and panels, nothing cut off (Suku, 2026-12-11) */
+.solid-popover { max-height: calc(100vh - 150px); overflow-y: auto; font-size: 0.85rem; }
 .solid-popover { max-height: calc(100dvh - 150px); overflow-y: auto; font-size: 0.85rem; }
 .meeting-side-panel { max-height: 100%; }
 .meeting-side-panel h4 { font-size: 0.95rem; }
@@ -2836,6 +2842,7 @@ body.giin-data-saver .meeting-card.participant-tile video { filter: grayscale(0.
 .giin-immersive {
   position: fixed !important;
   inset: 0 !important;
+  height: 100vh !important;
   height: 100dvh !important;
   width: 100vw !important;
   z-index: 9000;
@@ -2955,6 +2962,7 @@ body.giin-data-saver .meeting-card.participant-tile video { filter: grayscale(0.
   .solid-popover { padding: 1.25rem !important; }
 }
 @media (max-height: 480px) and (orientation: landscape) {
+  .solid-popover { max-height: calc(100vh - 24px); }
   .solid-popover { max-height: calc(100dvh - 24px); }
   .meeting-side-panel { width: min(340px, 52vw) !important; }
 }

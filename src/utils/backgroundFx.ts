@@ -937,7 +937,7 @@ export const startBackgroundFx = async (
     }
   } catch (e) { /* fall through to fixed-rate capture */ }
   if (!outTrack) {
-    outTrack = canvas.captureStream(30).getVideoTracks()[0] || null;
+    try { outTrack = canvas.captureStream(30).getVideoTracks()[0] || null; } catch (e) { outTrack = null; }
   }
   if (!outTrack) {
     stopped = true;

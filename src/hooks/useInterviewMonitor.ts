@@ -1,4 +1,5 @@
 // Live Interview Mode — candidate-side detection hook.
+import { safeUuid } from '../utils/safeUuid';
 //
 // A browser cannot prevent tab switching. No website can lock the
 // browser. What this hook does is DETECT it at once and flag it, and
@@ -71,7 +72,7 @@ const LONG_ABSENCE_SECONDS = 60;
 
 function makeClientId(): string {
   try {
-    return crypto.randomUUID();
+    return safeUuid();
   } catch (e) {
     return `ev-${Date.now()}-${Math.floor(Math.random() * 1000000)}`;
   }
