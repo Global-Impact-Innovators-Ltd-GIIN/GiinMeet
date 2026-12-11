@@ -1048,19 +1048,19 @@ export const Dashboard: React.FC<DashboardProps> = ({
         ) : personalRoom ? (
           <>
             <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>{t('dash.personalRoomHint')}</p>
-            <code style={{ fontSize: '0.8rem', padding: '0.6rem 0.75rem', borderRadius: '8px', backgroundColor: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>{buildShortPersonalRoomLink(personalRoom.slug)}</code>
-            {/* Personal room actions (Suku, 2026-12-11): compact buttons
-                at the original Start room size, natural width, aligned
-                2 by 2 grid. Copy link and Start room top row, Change
-                handle under Copy link, New link under Start room.
-                Start room bright yellow for emphasis, the rest blue. */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'max-content max-content', gap: '0.5rem', justifyContent: 'start', justifyItems: 'stretch', maxWidth: '100%', overflowX: 'auto' }}>
-              <button type="button" onClick={handleCopyPersonalLink} style={{ padding: '0.5rem 0.9rem', fontSize: '0.8rem', fontWeight: 700, borderRadius: '8px', border: 'none', background: 'linear-gradient(135deg, var(--color-primary) 0%, #001A4C 100%)', color: '#FFFFFF', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', whiteSpace: 'nowrap' }}>{copiedPersonalLink ? <><Check size={14} /> {t('common.copied')}</> : <><Copy size={14} /> {t('dash.copy_link')}</>}</button>
-              <button type="button" onClick={handleStartPersonalRoom} style={{ fontWeight: 700, borderRadius: '8px', border: '1px solid #E6B800', backgroundColor: '#FFD400', color: '#1A1400', cursor: 'pointer', padding: '0.5rem 0.9rem', fontSize: '0.8rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', whiteSpace: 'nowrap' }}><Video size={14} /> {t('dash.start_room')}</button>
-              <button type="button" onClick={() => setShowHandleEditor((v) => !v)} style={{ padding: '0.5rem 0.9rem', fontSize: '0.8rem', fontWeight: 700, borderRadius: '8px', border: 'none', background: 'linear-gradient(135deg, var(--color-primary) 0%, #001A4C 100%)', color: '#FFFFFF', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', whiteSpace: 'nowrap' }}>
+            {/* Personal room actions (Suku, 2026-12-11): link and all
+                four compact buttons in one horizontal row, side by
+                side, card keeps its original size. Only Start room
+                yellow, the rest New Meeting blue. Narrow phones: link
+                on its own line, four buttons still one row below. */}
+            <div className="personal-room-row">
+              <code style={{ fontSize: '0.8rem', padding: '0.5rem 0.75rem', borderRadius: '8px', backgroundColor: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{buildShortPersonalRoomLink(personalRoom.slug)}</code>
+              <button type="button" className="pr-btn pr-btn-blue" onClick={handleCopyPersonalLink}>{copiedPersonalLink ? <><Check size={14} /> {t('common.copied')}</> : <><Copy size={14} /> {t('dash.copy_link')}</>}</button>
+              <button type="button" className="pr-btn pr-btn-yellow" onClick={handleStartPersonalRoom}><Video size={14} /> {t('dash.start_room')}</button>
+              <button type="button" className="pr-btn pr-btn-blue" onClick={() => setShowHandleEditor((v) => !v)}>
                 <Pencil size={14} /> {showHandleEditor ? 'Hide handle' : 'Change handle'}
               </button>
-              <button type="button" disabled={newLinkSaving} onClick={() => void handleNewPersonalLink()} style={{ padding: '0.5rem 0.9rem', fontSize: '0.8rem', fontWeight: 700, borderRadius: '8px', border: 'none', background: 'linear-gradient(135deg, var(--color-primary) 0%, #001A4C 100%)', color: '#FFFFFF', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', whiteSpace: 'nowrap', opacity: newLinkSaving ? 0.65 : 1 }}>
+              <button type="button" className="pr-btn pr-btn-blue" disabled={newLinkSaving} onClick={() => void handleNewPersonalLink()} style={{ opacity: newLinkSaving ? 0.65 : 1 }}>
                 <RefreshCw size={14} /> {newLinkSaving ? 'Making...' : 'New link'}
               </button>
             </div>
