@@ -6,7 +6,7 @@ import {
 import { DeviceSettingsModal } from './DeviceSettingsModal';
 import { buildJoinLink } from '../supabaseClient';
 import { ShortLinkBox } from './ShortLinkBox';
-import { getParticipantInitials } from '../utils/getParticipantInitials';
+import { CameraOffAvatar } from './CameraOffAvatar';
 import { t } from '../i18n';
 
 interface MeetingLobbyProps {
@@ -14,7 +14,7 @@ interface MeetingLobbyProps {
   meetingTitle: string;
   passcode: string;
   hostName: string;
-  currentUser: { name: string; email: string } | null;
+  currentUser: { name: string; email: string; avatar_url?: string } | null;
   onJoin: (videoOn: boolean, audioOn: boolean) => void;
   onCancel: () => void;
   // Phase 3 (Feature 4), shared workspace brand, passed from App.
@@ -170,33 +170,7 @@ export const MeetingLobby: React.FC<MeetingLobbyProps> = ({
                 }}
               />
             ) : (
-              <div style={{
-                textAlign: 'center',
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                gap: '1rem',
-                color: 'var(--text-muted)'
-              }}>
-                <div style={{
-                  width: '80px',
-                  height: '80px',
-                  borderRadius: '50%',
-                  backgroundColor: 'rgba(255, 255, 255, 0.05)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontSize: '2rem',
-                  fontWeight: 700,
-                  color: 'var(--color-secondary)'
-                }}>
-                  {getParticipantInitials(currentUser?.name)}
-                </div>
-                <div>
-                  <h4 style={{ color: 'white', fontSize: '1rem', margin: '0 0 0.25rem 0' }}>{t('lobby.camera_is_off')}</h4>
-                  <p style={{ fontSize: '0.8rem', margin: 0 }}>{t('lobby.configure_devices_before_entering')}</p>
-                </div>
-              </div>
+              <CameraOffAvatar name={currentUser?.name || ''} avatarUrl={currentUser?.avatar_url} size="lg" statusText={t('lobby.camera_is_off')} />
             )}
 
             {/* Quick settings floating overlay */}

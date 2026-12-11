@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Sparkles, Shield, Sun, Gauge, PartyPopper, X, Volume2, Share2, HeartPulse, Stamp, Zap, ListChecks } from 'lucide-react';
+import { Sparkles, Shield, Sun, Gauge, PartyPopper, X, Volume2, Share2, HeartPulse, Stamp, ListChecks } from 'lucide-react';
 
 // Features 81 to 95 (Suku approved all, 2026-12-11). Self contained
 // studio tools panel mounted once in the meeting room. View effects
@@ -19,14 +19,17 @@ interface Props {
   rainTrigger: number;
   onCelebrate: () => void;
   onInstantPoll: (question: string) => void;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
 }
 
-const tile: React.CSSProperties = { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, padding: '14px 6px', borderRadius: 14, border: '1px solid #334155', background: '#16213A', color: '#F1F5F9', cursor: 'pointer', fontSize: '0.72rem', fontWeight: 700, minHeight: 76 };
+const tile: React.CSSProperties = { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, padding: '14px 6px', borderRadius: 14, border: '1px solid #334155', background: '#16213A', color: '#F1F5F9', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 700, minHeight: 76 };
 const tileOn: React.CSSProperties = { ...tile, border: '2px solid #FABD02', background: '#24304D', color: '#FABD02' };
-const head: React.CSSProperties = { color: '#FABD02', fontWeight: 800, fontSize: '0.8rem', textTransform: 'uppercase', letterSpacing: '0.06em', margin: '16px 0 8px' };
+const head: React.CSSProperties = { color: '#FABD02', fontWeight: 800, fontSize: '0.85rem', textTransform: 'uppercase', letterSpacing: '0.06em', margin: '16px 0 8px' };
 
 export const Wave81Tools: React.FC<Props> = (props) => {
-  const [open, setOpen] = useState(false);
+  const open = props.open;
+  const setOpen = props.onOpenChange;
   const [smartFrame, setSmartFrame] = useState(false);
   const [focusShield, setFocusShield] = useState(false);
   const [lowLight, setLowLight] = useState(false);
@@ -95,8 +98,8 @@ export const Wave81Tools: React.FC<Props> = (props) => {
     const text = `${props.meetingTitle}\nGiinMeet recap, ${new Date().toLocaleDateString()}\nPeople: ${props.participants.map(p => p.name).join(', ')}\n${highlights || 'No chat highlights yet.'}`;
     try {
       if ((navigator as any).share) await (navigator as any).share({ title: props.meetingTitle, text });
-      else { await navigator.clipboard.writeText(text); setNote('Recap copied. Paste it anywhere to share.'); }
-    } catch { setNote('Recap ready in chat highlights. Copy was blocked by the browser.'); }
+      else { await navigator.clipboard.writeText(text); setNote('Recap copied.'); }
+    } catch { setNote('Copy blocked by browser.'); }
   };
 
   const pronounce = (name: string) => {
@@ -107,15 +110,11 @@ export const Wave81Tools: React.FC<Props> = (props) => {
 
   return (
     <>
-      <button type="button" onClick={() => setOpen(!open)} aria-label="Studio tools"
-        style={{ position: 'fixed', right: 14, bottom: 96, zIndex: 1200, display: 'flex', alignItems: 'center', gap: 6, padding: '10px 14px', borderRadius: 999, border: 'none', background: '#FABD02', color: '#111827', fontWeight: 800, fontSize: '0.8rem', cursor: 'pointer', boxShadow: '0 6px 20px rgba(0,0,0,0.45)' }}>
-        <Sparkles size={16} /> Studio
-      </button>
 
       {focusShield && (
         <button type="button" onClick={() => { setFocusShield(false); setBody('giin-focus-shield', false); }}
           style={{ position: 'fixed', top: 14, left: '50%', transform: 'translateX(-50%)', zIndex: 1300, padding: '8px 16px', borderRadius: 999, border: '2px solid #FABD02', background: '#0F172A', color: '#FABD02', fontWeight: 800, cursor: 'pointer' }}>
-          Focus shield on. Tap to exit
+          Exit focus
         </button>
       )}
 
@@ -129,9 +128,9 @@ export const Wave81Tools: React.FC<Props> = (props) => {
       )}
 
       {open && (
-        <div role="dialog" aria-label="Studio tools" style={{ position: 'fixed', right: 12, bottom: 150, zIndex: 1250, width: 'min(360px, calc(100vw - 24px))', maxHeight: '72vh', overflowY: 'auto', background: '#0F172A', border: '1px solid #334155', borderRadius: 18, padding: 16, color: '#F1F5F9', boxShadow: '0 18px 50px rgba(0,0,0,0.6)' }}>
+        <div role="dialog" aria-label="Studio tools" style={{ position: 'fixed', right: 12, bottom: 84, zIndex: 1250, width: 'min(360px, calc(100vw - 24px))', maxHeight: '72vh', overflowY: 'auto', background: '#0F172A', border: '1px solid #334155', borderRadius: 18, padding: 16, color: '#F1F5F9', boxShadow: '0 18px 50px rgba(0,0,0,0.6)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <strong style={{ fontSize: '1rem' }}>Studio tools</strong>
+            <strong style={{ fontSize: '1.05rem' }}>Studio</strong>
             <button type="button" onClick={() => setOpen(false)} aria-label="Close studio tools" style={{ background: 'none', border: 'none', color: '#F1F5F9', cursor: 'pointer' }}><X size={20} /></button>
           </div>
 
@@ -142,32 +141,32 @@ export const Wave81Tools: React.FC<Props> = (props) => {
             <button type="button" style={lowLight ? tileOn : tile} onClick={() => { const v = !lowLight; setLowLight(v); setBody('giin-low-light', v); }}><Sun size={20} />Low light</button>
             <button type="button" style={dataSaver ? tileOn : tile} onClick={() => { const v = !dataSaver; setDataSaver(v); setBody('giin-data-saver', v); }}><Gauge size={20} />Data saver</button>
           </div>
-          {poorConn && !dataSaver && <p style={{ color: '#FABD02', fontSize: '0.8rem' }}>Weak connection detected. Data saver keeps audio clear with still tiles.</p>}
-          {dataSaver && <p style={{ color: '#B6C2D6', fontSize: '0.8rem' }}>Audio first. Video tiles pause as stills on your screen to save data.</p>}
+          {poorConn && !dataSaver && <p style={{ color: '#FABD02', fontSize: '0.8rem' }}>Weak connection. Try Data saver.</p>}
+          {dataSaver && <p style={{ color: '#B6C2D6', fontSize: '0.8rem' }}>Audio first, still tiles.</p>}
 
           <div style={head}>Audience energy</div>
           <div style={{ height: 14, borderRadius: 999, background: '#1E293B', overflow: 'hidden' }}>
             <div style={{ height: '100%', width: `${energy}%`, background: 'linear-gradient(90deg,#38BDF8,#FABD02)', transition: 'width 0.5s ease' }} />
           </div>
-          <p style={{ color: '#B6C2D6', fontSize: '0.8rem', margin: '6px 0 0' }}>{energy}% from reactions, raised hands and chat.</p>
+          <p style={{ color: '#B6C2D6', fontSize: '0.8rem', margin: '6px 0 0' }}>{energy}%</p>
 
           {props.isHost && (
             <>
               <div style={head}>Celebrate</div>
               <button type="button" style={{ ...tile, width: '100%', flexDirection: 'row', justifyContent: 'center', minHeight: 52 }} onClick={() => { setRain(Date.now()); props.onCelebrate(); }}>
-                <PartyPopper size={20} /> Applause rain for everyone
+                <PartyPopper size={20} /> Applause rain
               </button>
               <div style={head}>Instant poll from chat</div>
-              {questions.length === 0 ? <p style={{ color: '#B6C2D6', fontSize: '0.82rem' }}>When someone asks a question in chat, turn it into a poll here in one tap.</p>
+              {questions.length === 0 ? <p style={{ color: '#B6C2D6', fontSize: '0.85rem' }}>No chat questions yet.</p>
                 : questions.map((q, i) => (
-                  <button key={i} type="button" onClick={() => props.onInstantPoll(q.text)} style={{ display: 'flex', gap: 8, alignItems: 'center', width: '100%', textAlign: 'left', padding: '10px 12px', marginBottom: 6, borderRadius: 10, border: '1px solid #334155', background: '#16213A', color: '#F1F5F9', cursor: 'pointer', fontSize: '0.82rem' }}>
+                  <button key={i} type="button" onClick={() => props.onInstantPoll(q.text)} style={{ display: 'flex', gap: 8, alignItems: 'center', width: '100%', textAlign: 'left', padding: '10px 12px', marginBottom: 6, borderRadius: 10, border: '1px solid #334155', background: '#16213A', color: '#F1F5F9', cursor: 'pointer', fontSize: '0.85rem' }}>
                     <ListChecks size={16} color="#FABD02" /> {q.text}
                   </button>
                 ))}
             </>
           )}
 
-          <div style={head}>Names, tap to hear</div>
+          <div style={head}>Names</div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
             {props.participants.map(p => (
               <button key={p.id} type="button" onClick={() => pronounce(p.name)} style={{ display: 'flex', gap: 5, alignItems: 'center', padding: '7px 11px', borderRadius: 999, border: '1px solid #334155', background: '#16213A', color: '#F1F5F9', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 700 }}>
@@ -180,29 +179,28 @@ export const Wave81Tools: React.FC<Props> = (props) => {
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <HeartPulse size={30} color="#FABD02" />
             <strong style={{ fontSize: '1.6rem' }}>{health.score}</strong>
-            <span style={{ color: '#B6C2D6', fontSize: '0.8rem' }}>Participation {health.participation}% · Speaking balance {health.balance}% · {health.minutes} min in</span>
+            <span style={{ color: '#B6C2D6', fontSize: '0.8rem' }}>{health.participation}% joined in · {health.minutes} min</span>
           </div>
-          {health.speakers.map(([name, secs]) => <div key={name} style={{ fontSize: '0.8rem', color: '#E2E8F0' }}>{name}: {secs}s speaking</div>)}
+          {health.speakers.map(([name, secs]) => <div key={name} style={{ fontSize: '0.8rem', color: '#E2E8F0' }}>{name}: {secs}s</div>)}
 
           <div style={head}>Recap</div>
           <button type="button" onClick={recap} style={{ ...tile, width: '100%', flexDirection: 'row', justifyContent: 'center', minHeight: 52 }}>
-            <Share2 size={18} /> One tap recap, share highlights
+            <Share2 size={18} /> Share recap
           </button>
-          <p style={{ color: '#B6C2D6', fontSize: '0.78rem' }}>Shareable recap card from chat highlights. A video recap needs meeting recording switched on.</p>
+          <p style={{ color: '#B6C2D6', fontSize: '0.85rem' }}>Video recap needs recording on.</p>
           {note && <p style={{ color: '#FABD02', fontSize: '0.8rem' }}>{note}</p>}
 
           <div style={head}>Meeting passport</div>
           {props.currentUserId ? (
             <>
-              <p style={{ color: '#B6C2D6', fontSize: '0.78rem', marginTop: 0 }}>Attendance stamps saved on this device for your account.</p>
+              <p style={{ color: '#B6C2D6', fontSize: '0.85rem', marginTop: 0 }}>Stamps saved on this device.</p>
               {stamps.slice(0, 6).map((s: any, i: number) => (
-                <div key={i} style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: '0.82rem', padding: '6px 0', borderBottom: '1px solid #1E293B' }}>
+                <div key={i} style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: '0.85rem', padding: '6px 0', borderBottom: '1px solid #1E293B' }}>
                   <Stamp size={16} color="#FABD02" /> {s.title} <span style={{ color: '#94A3B8' }}>{new Date(s.date).toLocaleDateString()}</span>
                 </div>
               ))}
             </>
-          ) : <p style={{ color: '#B6C2D6', fontSize: '0.82rem' }}>Sign in to collect attendance stamps.</p>}
-          <p style={{ color: '#64748B', fontSize: '0.72rem', display: 'flex', gap: 5, alignItems: 'center' }}><Zap size={12} /> Co-presenter: when two people share, both screens show side by side. Sign language window: pin the interpreter from Participants.</p>
+          ) : <p style={{ color: '#B6C2D6', fontSize: '0.85rem' }}>Sign in for stamps.</p>}
         </div>
       )}
     </>

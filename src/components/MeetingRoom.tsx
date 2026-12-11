@@ -640,6 +640,7 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [isAnnotating, setIsAnnotating] = useState(false);
   const [activePanel, setActivePanel] = useState<'none' | 'chat' | 'participants' | 'workspace' | 'host-settings' | 'polls' | 'filters' | 'soundboard' | 'info' | 'transcript' | 'interview' | 'stream' | 'greenroom' | 'broadcast'>('none');
+  const [studioOpen, setStudioOpen] = useState(false);
   // Parity Wave I: the participant whose member profile screen is open.
   const [profileParticipant, setProfileParticipant] = useState<Participant | null>(null);
   const [profileBusy, setProfileBusy] = useState(false);
@@ -997,19 +998,19 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
     const next = !stagePanic;
     setStagePanic(next);
     broadcastStageState({ panic: next });
-    triggerToast(next ? 'Panic: stream cut to standby. The meeting continues privately.' : 'Back live on stage.');
+    triggerToast(next ? 'Panic: standby. Meeting private.' : 'Back live on stage.');
   };
   const setStageOrientationAndBroadcast = (orientation: StageOrientation) => {
     setStageOrientation(orientation);
     try { localStorage.setItem('giin_stage_orientation', orientation); } catch (e) { /* choice still applies live */ }
     broadcastStageState({ orientation });
-    triggerToast(orientation === 'portrait' ? 'Stage is portrait 9:16, ready for TikTok.' : orientation === 'landscape' ? 'Stage is landscape 16:9.' : 'Stage shape is automatic. It follows the people and the share.');
+    triggerToast(orientation === 'portrait' ? 'Stage is portrait 9:16, ready for TikTok.' : orientation === 'landscape' ? 'Stage is landscape 16:9.' : 'Automatic shape.');
   };
   const toggleStageWatermark = () => {
     const next = !stageWatermark;
     setStageWatermark(next);
     broadcastStageState({ watermark: next });
-    triggerToast(next ? 'Watermark on. Your name shows faintly over the stage and shared content.' : 'Watermark off.');
+    triggerToast(next ? 'Watermark on.' : 'Watermark off.');
   };
   const toggleAntiRaid = () => {
     const next = !antiRaidOn;
@@ -1018,7 +1019,7 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
     if (sigChannelRef.current) {
       sigChannelRef.current.send({ type: 'broadcast', event: 'anti-raid-update', payload: { enabled: next } });
     }
-    triggerToast(next ? 'Anti-raid on. A sudden spike of new joins will wait for your approval.' : 'Anti-raid off.');
+    triggerToast(next ? 'Anti-raid on.' : 'Anti-raid off.');
   };
   // Feature 60: fair random winner from the current participants,
   // picked with crypto randomness before the spin starts, then the
@@ -1027,7 +1028,7 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   const runLuckyDraw = () => {
     const names = participants.map(pp => pp.name).filter(Boolean);
     if (names.length === 0) {
-      triggerToast('No participants yet. The lucky draw spins through the people in the meeting.');
+      triggerToast('No participants yet.');
       return;
     }
     luckyTimersRef.current.forEach(clearTimeout);
@@ -6562,7 +6563,7 @@ ${interviewCode}`);
               setAntiRaidSpikeUntil(raidSpikeUntilRef.current);
               if (nowMs - raidToastAtRef.current > 60000) {
                 raidToastAtRef.current = nowMs;
-                triggerToast('Anti-raid: a spike of new joins is being held in the waiting room for your approval.');
+                triggerToast('Anti-raid: joins held for approval.');
               }
             }
             holdForRaid = raidSpikeUntilRef.current > nowMs;
@@ -7274,8 +7275,8 @@ ${interviewCode}`);
 
       setIsScreenSharing(true);
       triggerToast(screenAudioTrack
-        ? 'Screen sharing started with system audio, others can hear the sound of what you share.'
-        : 'Screen sharing started without system audio, this browser or screen choice did not provide audio. To share sound, pick a browser tab and tick "Share audio" in the picker.');
+        ? 'Sharing with sound.'
+        : 'Sharing without sound. Pick a tab, tick Share audio.');
       return true;
     } catch (err: any) {
       console.warn('[Screen Share] Permission denied or failed.', err);
@@ -7412,11 +7413,11 @@ ${interviewCode}`);
     if (track) {
       track.enabled = on;
       triggerToast(on
-        ? 'Screen sound is on, others can hear the sound of what you share.'
-        : 'Screen sound is off, others hear your voice but not the sound of what you share.');
+        ? 'Screen sound on.'
+        : 'Screen sound off.');
     } else if (isScreenSharing) {
       triggerToast(on
-        ? 'This share has no audio track, stop sharing and start again to share sound.'
+        ? 'No audio track. Reshare for sound.'
         : 'Screen sound is off for the next share.');
     }
   };
@@ -9132,7 +9133,7 @@ ${interviewCode}`);
   const handleGenerateBackground = async () => {
     const prompt = bgPrompt.trim();
     if (!prompt) {
-      triggerToast('Describe the backdrop first, for example: golden sunset over the ocean.');
+      triggerToast('Describe it first.');
       return;
     }
     const dataUrl = generateBackdropFromPrompt(prompt);
@@ -13184,7 +13185,7 @@ ${interviewCode}`);
                 </button>
               </div>
               <p style={{ margin: 0, fontSize: '0.8rem', color: '#B6C2D6', lineHeight: 1.45 }}>
-                Only people you bring on stage appear on stream. Panic cuts to standby, the meeting stays private.
+                Only on-stage people stream.
               </p>
 
               {/* Square icon tiles for broadcast tools (Suku live test
@@ -13201,7 +13202,7 @@ ${interviewCode}`);
                   <Trophy size={24} /><span>{luckyDraw.spinning ? 'Spinning' : 'Lucky draw'}</span>
                 </button>
                 <button type="button" className={`broadcast-tool-tile${applauseLevel > 0 ? ' tile-active' : ''}`}
-                  onClick={() => triggerToast('Applause meter shows live audience energy from reactions.')}
+                  onClick={() => triggerToast('Live audience energy.')}
                   aria-label="Applause meter">
                   <PartyPopper size={24} /><span>Applause{applauseLevel > 0 ? ` ${applauseLevel}` : ''}</span>
                 </button>
@@ -13388,7 +13389,7 @@ ${interviewCode}`);
                     );
                   })}
                   {participants.length === 0 && (
-                    <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>No guests yet. People who join appear here, off stage until you bring them on.</span>
+                    <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>No guests yet.</span>
                   )}
                 </div>
                 {canModerate && (
@@ -13405,21 +13406,21 @@ ${interviewCode}`);
               <div>
                 <div style={{ fontSize: '0.72rem', fontWeight: 900, letterSpacing: '0.08em', color: '#FDE68A', marginBottom: '0.45rem' }}>SCREEN SHARE ON STREAM</div>
                 {isScreenSharing ? (
-                  <span style={{ fontSize: '0.82rem', color: '#86EFAC' }}>You are sharing. Your screen can show in the Slides scene.</span>
+                  <span style={{ fontSize: '0.82rem', color: '#86EFAC' }}>You are sharing.</span>
                 ) : Object.keys(remoteScreenStreams).length > 0 ? (
                   stageShareApproved ? (
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                      <span style={{ flex: 1, fontSize: '0.82rem', color: '#86EFAC' }}>Guest share approved for the stream.</span>
+                      <span style={{ flex: 1, fontSize: '0.82rem', color: '#86EFAC' }}>Share approved.</span>
                       <button type="button" onClick={() => { setStageShareApproved(false); broadcastStageState({ shareApproved: false }); }} style={{ padding: '0.4rem 0.7rem', borderRadius: '999px', border: 'none', minHeight: '38px', backgroundColor: '#DC2626', color: 'white', fontSize: '0.78rem', fontWeight: 800, cursor: 'pointer' }}>Revoke</button>
                     </div>
                   ) : (
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                      <span style={{ flex: 1, fontSize: '0.82rem', color: '#FDE68A' }}>A guest is sharing. It stays off stream until you approve.</span>
+                      <span style={{ flex: 1, fontSize: '0.82rem', color: '#FDE68A' }}>Guest sharing. Approve to stream.</span>
                       <button type="button" onClick={() => { setStageShareApproved(true); broadcastStageState({ shareApproved: true }); setStageSceneAndBroadcast('slides'); }} style={{ padding: '0.4rem 0.7rem', borderRadius: '999px', border: 'none', minHeight: '38px', backgroundColor: '#059669', color: 'white', fontSize: '0.78rem', fontWeight: 800, cursor: 'pointer' }}>Approve</button>
                     </div>
                   )
                 ) : (
-                  <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>Nobody is sharing. Guest shares need your approval before they reach the stream.</span>
+                  <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>Nobody sharing.</span>
                 )}
               </div>
 
@@ -13459,7 +13460,7 @@ ${interviewCode}`);
                       <span style={{ color: '#FDE68A', fontWeight: 700 }}>{m.sender}: </span>{maskBadWords(m.text)}
                     </button>
                   ))}
-                  {messages.length === 0 && <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Chat comments appear here. Tap one to show it big on stream.</span>}
+                  {messages.length === 0 && <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Tap a comment to feature it.</span>}
                 </div>
               </div>
 
@@ -13514,9 +13515,9 @@ ${interviewCode}`);
                   <TableDownloadMenu
                     label="Download attendance list"
                     getData={() => attendanceExportData(meetingTitle, `giinmeet-attendance-${meetingId.slice(0, 8)}`, readClassroomAttendance())}
-                    onEmpty={() => triggerToast('No attendance recorded yet in this browser.')}
+                    onEmpty={() => triggerToast('No attendance yet.')}
                   />
-                  <span style={{ color: '#FDE68A', lineHeight: 1.45 }}>TikTok rules reminder: no copyrighted music, no offensive content, keep the panic button ready. Guests stay off stream until you bring them on.</span>
+                  <span style={{ color: '#FDE68A', lineHeight: 1.45 }}>No copyrighted music. Panic ready.</span>
                 </div>
               </div>
             </div>
@@ -13754,8 +13755,8 @@ ${interviewCode}`);
                   })}
                   title={t('memberprof.profile')}
                 >
-                  <div style={{ width: '32px', height: '32px', borderRadius: '50%', backgroundColor: 'var(--color-accent)', color: 'black', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 600, fontSize: '0.85rem' }}>
-                    Y
+                  <div style={{ width: '36px', height: '36px', borderRadius: '50%', overflow: 'hidden', backgroundColor: '#0A2456', border: '2px solid #FABD02', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: '0.85rem', flexShrink: 0 }}>
+                    {currentUser?.avatar_url ? <img src={currentUser.avatar_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : getParticipantInitials(currentUser?.name || 'You')}
                   </div>
                   <div>
                     <div style={{ fontSize: '0.9rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '0.3rem', minWidth: 0 }}>{t('room.you')}{currentUser ? <VerifiedBadge /> : null}<OrgBadge org={orgBadges[myKey] || (myParticipantRowId ? orgBadges[myParticipantRowId] : undefined)} /></div>
@@ -13775,8 +13776,8 @@ ${interviewCode}`);
                     onClick={() => setProfileParticipant(p)}
                     title={t('memberprof.profile')}
                   >
-                    <div style={{ width: '32px', height: '32px', borderRadius: '50%', backgroundColor: p.avatarBg, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 600, fontSize: '0.85rem', color: 'white', flexShrink: 0 }}>
-                      {p.avatar}
+                    <div style={{ width: '36px', height: '36px', borderRadius: '50%', overflow: 'hidden', backgroundColor: '#0A2456', border: '2px solid #FABD02', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: '0.85rem', color: 'white', flexShrink: 0 }}>
+                      {(p.avatarUrl || peerStates[p.userId || p.id]?.avatarUrl) ? <img src={p.avatarUrl || peerStates[p.userId || p.id]?.avatarUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : p.avatar}
                     </div>
                     <div style={{ minWidth: 0 }}>
                       <div style={{ fontSize: '0.9rem', fontWeight: 600, display: 'flex', alignItems: 'center', minWidth: 0 }}><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</span>{p.userId ? <VerifiedBadge /> : null}<OrgBadge org={orgBadges[p.userId || p.id]} /></div>
@@ -14248,7 +14249,7 @@ ${interviewCode}`);
                 </div>
                 <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>
                   {antiRaidSpikeUntil > Date.now()
-                    ? 'A join spike is being held in the waiting room right now. Approve the people you know.'
+                    ? 'Join spike held. Approve known people.'
                     : 'When on, a sudden spike of new joins (five or more inside 30 seconds) is held in the waiting room for your approval, even with the waiting room off. People already in the meeting stay in.'}
                 </span>
               </div>
@@ -15173,12 +15174,12 @@ ${interviewCode}`);
                 </div>
                 <p style={{ fontSize: '0.7rem', color: 'var(--text-muted)', margin: 0, lineHeight: 1.3 }}>
                   {noiseSuppressionStatus === 'unavailable'
-                    ? 'Noise cleaning could not start on this device, your normal microphone is still on, with the browser’s own noise reduction.'
+                    ? 'Noise cleaning failed. Mic still on.'
                     : noiseSuppressionStatus === 'loading'
                     ? 'Starting noise cleaning…'
                     : isNoiseSuppressionOn
-                    ? 'AI noise cleaning is on: street noise, generators, keyboards and fans are removed on this device before anyone hears them. It keeps working in low-bandwidth mode, and your audio never leaves this device.'
-                    : 'Noise cleaning is off, only the browser’s own noise reduction is on. Turn it on to strip out street noise, generators, keyboards and fans before anyone hears them.'}
+                    ? 'Noise cleaning on.r audio never leaves this device.'
+                    : 'Noise cleaning off.'}
                 </p>
               </div>
 
@@ -15424,7 +15425,7 @@ ${interviewCode}`);
                     }}
                     style={{ width: '100%', accentColor: 'var(--color-accent)', minHeight: '32px' }}
                   />
-                  <span style={{ fontWeight: 400, fontSize: '0.7rem' }}>Brightens and softens your face for everyone. Works while blur or a background is on.</span>
+                  <span style={{ fontWeight: 400, fontSize: '0.7rem' }}>Brightens your face.</span>
                 </label>
                 {/* Phase 3 (A4): upload your own photo, see it, remove it. */}
                 <input
@@ -15585,7 +15586,7 @@ ${interviewCode}`);
                     
                     {transcripts.length === 0 ? (
                       <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyItems: 'center', justifyContent: 'center', color: 'var(--text-muted)', fontSize: '0.8rem', height: '150px', textAlign: 'center' }}>
-                        {isCaptionsEnabled ? 'Listening for speech...' : 'Turn on captions to view live transcription history.'}
+                        {isCaptionsEnabled ? 'Listening for speech...' : 'Captions off.'}
                       </div>
                     ) : (
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
@@ -15703,7 +15704,7 @@ ${interviewCode}`);
                     </div>
                   ) : (
                     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '1rem', height: '200px', textAlign: 'center' }}>
-                      <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{summaryNote || 'Generate a short summary of this meeting from the transcript, decisions and action items included.'}</span>
+                      <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{summaryNote || 'Summary from transcript.'}</span>
                       <button 
                         onClick={generateAiSummary}
                         className="premium-btn premium-btn-primary"
@@ -15746,7 +15747,7 @@ ${interviewCode}`);
               <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{t('room.sounds_play_for_everyone_in')}</span>
               <button
                 onClick={toggleSoundEffects}
-                title={soundEffectsEnabled ? 'Mute hand-raise and soundboard sounds for yourself' : 'Unmute hand-raise and soundboard sounds'}
+                title={soundEffectsEnabled ? 'Mute sounds for me' : 'Unmute hand-raise and soundboard sounds'}
                 style={{
                   padding: '0.5rem 0.75rem',
                   borderRadius: '6px',
@@ -16036,7 +16037,7 @@ ${interviewCode}`);
                   <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'white' }}>{t('room.meeting_agenda_2')}</span>
                 </div>
                 <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', lineHeight: 1.5, margin: 0 }}>
-                  {isAdmin ? 'Set the agenda for this meeting. Everyone who joins sees it as a sticky note they can move or close.' : 'Set by the host. It appears as a sticky note when you join.'}
+                  {isAdmin ? 'Everyone sees this agenda.' : 'Set by host.'}
                 </p>
                 {isAdmin && (
                   <form onSubmit={(e) => { e.preventDefault(); handleAddAgendaItem(); }} style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
@@ -16060,7 +16061,7 @@ ${interviewCode}`);
                 )}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
                   {agendaItems.length === 0 ? (
-                    <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', textAlign: 'center', padding: '1rem 0' }}>{isAdmin ? 'No agenda yet, add the first item above.' : 'No agenda has been set yet.'}</p>
+                    <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', textAlign: 'center', padding: '1rem 0' }}>{isAdmin ? 'No agenda yet.' : 'No agenda yet.'}</p>
                   ) : agendaItems.map((item, idx) => (
                     <div key={item.id} style={{ display: 'flex', alignItems: 'flex-start', gap: '0.6rem', padding: '0.6rem 0.75rem', border: '1px solid #1E293B', borderRadius: '8px', backgroundColor: 'rgba(250, 189, 2, 0.06)' }}>
                       <span style={{ width: '20px', height: '20px', borderRadius: '50%', backgroundColor: 'var(--color-accent)', color: '#0B0F19', fontSize: '0.7rem', fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{idx + 1}</span>
@@ -16457,7 +16458,7 @@ ${interviewCode}`);
               transition: 'all 0.2s ease',
               backdropFilter: 'blur(4px)'
             }}
-            title={isRecording ? 'Stop recording (saves to this device)' : 'Record your camera and mic on this device'}
+            title={isRecording ? 'Stop recording (saves to this device)' : 'Record on this device'}
           >
             <span style={{ width: '18px', height: '18px', borderRadius: '50%', backgroundColor: isRecording ? 'white' : '#EF4444', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               <span style={{ width: '8px', height: '8px', borderRadius: isRecording ? '2px' : '50%', backgroundColor: isRecording ? '#EF4444' : 'white' }} />
@@ -16897,8 +16898,8 @@ ${interviewCode}`);
             {e2eeEnabled && (
               <span
                 title={e2eeActive
-                  ? 'Audio and video are encrypted between participants with the meeting passcode as the key. Chat, files, names and meeting details are not covered.'
-                  : 'Encryption is on for this meeting, but media on this device is using standard transport encryption only.'}
+                  ? 'Media encrypted. Chat not covered.'
+                  : 'Standard encryption only here.'}
                 style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', marginLeft: '0.5rem', color: e2eeActive ? '#10B981' : '#F59E0B', fontSize: '0.8rem', fontWeight: 600 }}
               >
                 {e2eeActive ? 'Encrypted media' : 'Encryption on, standard media here'}
@@ -18148,6 +18149,32 @@ ${interviewCode}`);
             </button>
             </Tooltip>
 
+            <Tooltip label="Studio" tapMode="activate">
+            <button
+              onClick={() => setStudioOpen(!studioOpen)}
+              aria-label="Studio"
+              aria-pressed={studioOpen}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.4rem',
+                flexShrink: 0,
+                backgroundColor: studioOpen ? 'rgba(250, 189, 2, 0.18)' : 'transparent',
+                border: '1px solid #1E293B',
+                padding: '0.45rem 0.75rem',
+                borderRadius: 'var(--radius-sm)',
+                color: studioOpen ? 'var(--color-accent)' : 'var(--text-main)',
+                fontSize: '0.8rem',
+                fontWeight: 700,
+                cursor: 'pointer',
+                height: '36px'
+              }}
+            >
+              <Sparkles size={16} />
+              <span>Studio</span>
+            </button>
+            </Tooltip>
+
             <Tooltip label={t('room.chat')} tapMode="activate">
             <button 
               onClick={() => setActivePanel(activePanel === 'chat' ? 'none' : 'chat')} aria-label={t('room.chat')}
@@ -18722,6 +18749,8 @@ ${interviewCode}`);
       )}
 
       <Wave81Tools
+        open={studioOpen}
+        onOpenChange={setStudioOpen}
         participants={participants.map(p => ({ id: p.id, name: p.name, isSpeaking: !!(peerStates[p.userId || p.id]?.isSpeaking), avatarUrl: p.avatarUrl }))}
         messages={messages}
         handCount={handRaises.length}

@@ -35,11 +35,11 @@ const PLATFORM_LABELS: Record<StreamPlatform, string> = {
   custom: 'Custom RTMP',
 };
 const PLATFORM_KEY_HINTS: Record<StreamPlatform, string> = {
-  tiktok: 'RTMP URL and key: TikTok Live Studio, if your account has LIVE access. Sent portrait 9:16.',
-  youtube: 'Stream key: YouTube Studio, Go Live. Sent landscape 16:9.',
-  facebook: 'Stream key: Facebook Live Producer. Sent landscape 16:9.',
-  x: 'RTMP URL and key: X Media Studio, Producer. Sent landscape 16:9.',
-  custom: 'Paste any RTMP server URL and key. Sent landscape 16:9.',
+  tiktok: 'From TikTok Live Studio.',
+  youtube: 'From YouTube Studio.',
+  facebook: 'From Facebook Live Producer.',
+  x: 'From X Media Studio.',
+  custom: 'Any RTMP server.',
 };
 const PLATFORM_SHAPES: Record<StreamPlatform, 'portrait' | 'landscape'> = {
   tiktok: 'portrait',
@@ -208,7 +208,7 @@ export const LiveStreamPanel: React.FC<LiveStreamPanelProps> = ({ meetingId, roo
     display: 'block', fontSize: '0.8rem', fontWeight: 800, color: '#F1F5F9', marginBottom: '0.35rem',
   };
   const hintStyle: React.CSSProperties = {
-    display: 'block', fontSize: '0.75rem', color: '#B6C2D6', marginTop: '0.35rem', lineHeight: 1.45,
+    display: 'block', fontSize: '0.8rem', color: '#B6C2D6', marginTop: '0.35rem', lineHeight: 1.45,
   };
   const duration = (startedAt: string | null) => {
     if (!startedAt) return '';
@@ -225,8 +225,8 @@ export const LiveStreamPanel: React.FC<LiveStreamPanelProps> = ({ meetingId, roo
         <h4 style={{ color: '#FFFFFF', fontSize: '1.05rem', margin: '0 0 0.35rem' }}>
           {t('stream.title')}
         </h4>
-        <span style={{ fontSize: '0.82rem', color: '#B6C2D6', lineHeight: 1.45 }}>
-          Go live on one platform, or several at once. Select each destination, paste its key, one Go live starts them all.
+        <span style={{ fontSize: '0.85rem', color: '#B6C2D6' }}>
+          Pick platforms. Paste keys. Go live.
         </span>
       </div>
 
@@ -264,7 +264,7 @@ export const LiveStreamPanel: React.FC<LiveStreamPanelProps> = ({ meetingId, roo
       )}
 
       <div>
-        <span style={labelStyle}>Platforms (select one or more)</span>
+        <span style={labelStyle}>Platforms</span>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }} role="group" aria-label="Choose platforms">
           {(Object.keys(PLATFORM_LABELS) as StreamPlatform[]).map((p) => {
             const isOn = selected.includes(p);
@@ -290,7 +290,7 @@ export const LiveStreamPanel: React.FC<LiveStreamPanelProps> = ({ meetingId, roo
           })}
         </div>
         <span style={hintStyle}>
-          TikTok receives portrait 9:16. YouTube, Facebook and X receive landscape 16:9. Each platform gets its own shape, nothing is stretched.
+          TikTok portrait. Others landscape.
         </span>
       </div>
 
@@ -323,7 +323,7 @@ export const LiveStreamPanel: React.FC<LiveStreamPanelProps> = ({ meetingId, roo
               placeholder={t('stream.stream_key_placeholder')}
               style={inputStyle}
             />
-            <span style={hintStyle}>{PLATFORM_KEY_HINTS[p]} Sent once, never stored.</span>
+            <span style={hintStyle}>{PLATFORM_KEY_HINTS[p]}</span>
           </div>
         </div>
       ))}
@@ -347,8 +347,8 @@ export const LiveStreamPanel: React.FC<LiveStreamPanelProps> = ({ meetingId, roo
         </span>
       )}
 
-      <span style={{ fontSize: '0.75rem', color: '#B6C2D6', lineHeight: 1.45 }}>
-        Streaming runs on LiveKit Cloud. Each destination is its own stream billed per minute, so three platforms cost roughly three times one.
+      <span style={{ fontSize: '0.8rem', color: '#B6C2D6' }}>
+        Each platform billed per minute.
       </span>
     </div>
   );

@@ -17,7 +17,7 @@ export const CameraOffAvatar: React.FC<{
 }> = ({ name, avatarUrl, speaking = false, size = 'md', statusText, showName = true }) => {
   const [imgFailed, setImgFailed] = useState(false);
   const showPhoto = !!avatarUrl && !imgFailed;
-  const diameter = size === 'lg' ? 'min(44%, 210px)' : size === 'sm' ? 'min(52%, 92px)' : 'min(46%, 150px)';
+  const diameter = size === 'lg' ? 'min(54%, 250px)' : size === 'sm' ? 'min(62%, 115px)' : 'min(56%, 185px)';
   const fontSize = size === 'lg' ? 'clamp(2rem, 6vw, 3.6rem)' : size === 'sm' ? 'clamp(1rem, 3vw, 1.6rem)' : 'clamp(1.5rem, 4.5vw, 2.6rem)';
   const nameSize = size === 'lg' ? '1.25rem' : size === 'sm' ? '0.8rem' : '1rem';
 

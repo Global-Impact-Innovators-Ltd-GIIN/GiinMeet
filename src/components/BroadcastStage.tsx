@@ -188,8 +188,8 @@ export const BroadcastStage: React.FC<BroadcastStageProps> = ({
   const standby = panic || scene === 'break';
   const standbyTitle = panic ? 'We will be right back' : 'Short break';
   const standbyText = panic
-    ? 'Please stay with us. The live session continues in a moment.'
-    : 'We are taking a short break. Stay with us, we return shortly.';
+    ? 'Back in a moment.'
+    : 'Short break. Back shortly.';
 
   return (
     <div
@@ -265,8 +265,8 @@ export const BroadcastStage: React.FC<BroadcastStageProps> = ({
               </div>
               <div style={{ color: '#CBD5E1', fontSize: '1rem', lineHeight: 1.5, maxWidth: '340px' }}>
                 {standby ? standbyText : scene === 'intro'
-                  ? 'Welcome. The live session begins in a moment, please stay with us.'
-                  : 'Thank you for joining us live. See you at the next session.'}
+                  ? 'Starting in a moment.'
+                  : 'See you next time.'}
               </div>
             </div>
           ) : scene === 'slides' && shareStream ? (
@@ -309,7 +309,7 @@ export const BroadcastStage: React.FC<BroadcastStageProps> = ({
             <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center', padding: '1.5rem', gap: '0.7rem' }}>
               <div style={{ color: 'white', fontWeight: 900, fontSize: '1.6rem' }}>The stage is empty</div>
               <div style={{ color: '#CBD5E1', fontSize: '0.95rem', lineHeight: 1.5, maxWidth: '320px' }}>
-                Bring someone on stage from the broadcast controls and they appear here, portrait and ready for TikTok.
+                Bring someone on stage.
               </div>
             </div>
           ) : (

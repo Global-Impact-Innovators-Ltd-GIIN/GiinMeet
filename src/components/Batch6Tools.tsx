@@ -83,7 +83,7 @@ export const ApplauseMeter: React.FC<{ level: number; compact?: boolean }> = ({ 
       </div>
       {!compact && (
         <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', lineHeight: 1.4 }}>
-          Fed by real reactions from the room. It rises as people react and settles back down on its own.
+          
         </span>
       )}
     </div>
@@ -336,9 +336,9 @@ export const ImpactHiveExport: React.FC<{
           onClick={async () => {
             try {
               await navigator.clipboard.writeText(JSON.stringify(payload(), null, 2));
-              setNote('Copied. Paste it into ImpactHive import.');
+              setNote('Copied.');
             } catch (e) {
-              setNote('Copy was blocked by the browser. Use the JSON download instead.');
+              setNote('Copy blocked. Use JSON download.');
             }
           }}
         >
@@ -346,7 +346,7 @@ export const ImpactHiveExport: React.FC<{
         </button>
       </div>
       <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', lineHeight: 1.4 }}>
-        {note || 'A task file labelled for ImpactHive import. GiinMeet is not connected to ImpactHive yet, so import the file there.'}
+        {note || 'Import this file in ImpactHive.'}
       </span>
     </div>
   );
