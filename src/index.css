@@ -2791,3 +2791,12 @@ button:disabled {
   background: linear-gradient(160deg, rgba(220,38,38,0.4), rgba(220,38,38,0.15));
   color: #FECACA;
 }
+
+/* Features 81, 85, 90, 91, 94 (Suku, 2026-12-11) */
+body.giin-smart-frame .meeting-card.speaking video { transform: scale(1.18); transform-origin: 50% 32%; transition: transform 0.8s ease; }
+.meeting-card video { transition: transform 0.8s ease, filter 0.4s ease; }
+body.giin-focus-shield .meeting-side-panel, body.giin-focus-shield [class*="toast"], body.giin-focus-shield .reactions-picker { display: none !important; }
+body.giin-low-light .meeting-card video { filter: brightness(1.45) contrast(1.12) saturate(1.1); }
+body.giin-data-saver .meeting-card.participant-tile video { filter: grayscale(0.4) brightness(0.85); }
+.giin-rain-drop { position: absolute; top: -4%; width: 10px; height: 18px; border-radius: 3px; animation: giin-rain-fall 3.4s ease-in forwards; }
+@keyframes giin-rain-fall { to { transform: translateY(112vh) rotate(680deg); opacity: 0.7; } }

@@ -308,6 +308,7 @@ import { ShortLinkBox } from './ShortLinkBox';
 import { MeetingCountdownChip } from './MeetingCountdown';
 import { BroadcastStage, type StagePerson, type StageScene, type StageOrientation } from './BroadcastStage';
 import { VerifiedBadge, WatermarkOverlay, ApplauseMeter, generateBackdropFromPrompt, ImpactHiveExport } from './Batch6Tools';
+import { Wave81Tools } from './Wave81Tools';
 import { parseDurationMinutes } from '../utils/tiers';
 import { t, useUiLanguage, LANGUAGES, setUiLanguage } from '../i18n';
 import { useClickOutside, useClickOutsideMany } from '../hooks/useClickOutside';
@@ -870,6 +871,7 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   // Feature 61: applause meter, fed by real reaction events in
   // triggerReaction and decaying on a timer below.
   const [applauseLevel, setApplauseLevel] = useState(0);
+  const [rainTrigger, setRainTrigger] = useState(0);
   const applauseLevelRef = useRef(0);
   useEffect(() => {
     const timer = setInterval(() => {
@@ -6725,6 +6727,7 @@ ${interviewCode}`);
         const data = payload.payload;
         playSynthesizedSound(data.soundType);
       })
+      .on('broadcast', { event: 'applause-rain' }, () => { setRainTrigger(Date.now()); })
       .on('broadcast', { event: 'launch-poll' }, (payload: any) => {
         const data = payload.payload;
         setPolls(prev => {
@@ -12287,44 +12290,34 @@ ${interviewCode}`);
                     aspectRatio: window.innerWidth < 768 ? 'auto' : '16/9',
                     margin: window.innerWidth < 768 ? '0.5rem' : '1.5rem'
                   }}>
-                    {isScreenSharing ? (
-                      <video
-                        key={screenStream?.id || 'local-screen'}
-                        ref={el => {
-                          if (el && screenStream && el.srcObject !== screenStream) {
-                            el.srcObject = screenStream;
-                          }
-                        }}
-                        autoPlay
-                        playsInline
-                        muted
-                        style={{ width: '100%', height: '100%', objectFit: 'contain' }}
-                      />
-                    ) : (
-                      (() => {
-                        const screenPeerKey = screenSharePeerKey;
-                        const screenStreamObj = screenPeerKey ? remoteScreenStreams[screenPeerKey] : null;
-                        const screenPeerName = screenPeerKey ? (peerStates[screenPeerKey]?.name || 'Participant') : 'Remote Peer';
-                        return screenStreamObj ? (
-                          <video
-                            key={screenStreamObj?.id || 'remote-screen'}
-                            ref={el => {
-                              if (el && screenStreamObj && el.srcObject !== screenStreamObj) {
-                                el.srcObject = screenStreamObj;
-                              }
-                            }}
-                            autoPlay
-                            playsInline
-                            style={{ width: '100%', height: '100%', objectFit: 'contain' }}
-                          />
-                        ) : (
-                          <div className="flex-center" style={{ flex: 1, flexDirection: 'column', gap: '1rem' }}>
-                            <AlertTriangle color="var(--color-accent)" size={32} />
-                            <span style={{ fontSize: '0.9rem', color: 'var(--text-muted)' }}>Waiting for screen stream from {screenPeerName}...</span>
-                          </div>
-                        );
-                      })()
-                    )}
+                    {(() => {
+                      // 86 Co-presenter: two shared screens side by side.
+                      const shares: { key: string; stream: any; label: string; muted: boolean }[] = [];
+                      if (isScreenSharing && screenStream) shares.push({ key: 'local-share', stream: screenStream, label: 'Your screen', muted: true });
+                      Object.keys(remoteScreenStreams).slice(0, isScreenSharing ? 1 : 2).forEach(k => {
+                        shares.push({ key: k, stream: remoteScreenStreams[k], label: peerStates[k]?.name || 'Participant', muted: false });
+                      });
+                      if (shares.length === 0) return (
+                        <div className="flex-center" style={{ flex: 1, flexDirection: 'column', gap: '1rem' }}>
+                          <AlertTriangle color="var(--color-accent)" size={32} />
+                          <span style={{ fontSize: '0.9rem', color: '#E2E8F0' }}>Waiting for screen stream...</span>
+                        </div>
+                      );
+                      return (
+                        <div style={{ display: 'flex', flexDirection: window.innerWidth < 768 ? 'column' : 'row', gap: 8, width: '100%', height: '100%' }}>
+                          {shares.map(sh => (
+                            <div key={sh.key} style={{ flex: 1, position: 'relative', minWidth: 0, minHeight: 0 }}>
+                              <video
+                                ref={el => { if (el && sh.stream && el.srcObject !== sh.stream) el.srcObject = sh.stream; }}
+                                autoPlay playsInline muted={sh.muted}
+                                style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                              />
+                              {shares.length > 1 && <span style={{ position: 'absolute', top: 8, left: 8, background: 'rgba(7,9,14,0.85)', color: '#FABD02', fontWeight: 800, fontSize: '0.72rem', padding: '3px 9px', borderRadius: 999 }}>{sh.label}</span>}
+                            </div>
+                          ))}
+                        </div>
+                      );
+                    })()}
 
                     {/* Feature 68: name watermark over shared content */}
                     {stageWatermark && <WatermarkOverlay text={`${currentUser?.name || 'Guest'} · ${meetingTitle}`} />}
@@ -18727,6 +18720,25 @@ ${interviewCode}`);
           <style>{`@keyframes giin-confetti-fall { 0% { transform: translateY(0) rotate(0deg); opacity: 1; } 100% { transform: translateY(105vh) rotate(720deg); opacity: 0.6; } }`}</style>
         </div>
       )}
+
+      <Wave81Tools
+        participants={participants.map(p => ({ id: p.id, name: p.name, isSpeaking: !!(peerStates[p.userId || p.id]?.isSpeaking), avatarUrl: p.avatarUrl }))}
+        messages={messages}
+        handCount={handRaises.length}
+        applauseLevel={applauseLevel}
+        isHost={isHost}
+        meetingTitle={meetingTitle}
+        meetingId={meetingId}
+        currentUserId={currentUser?.id}
+        rainTrigger={rainTrigger}
+        onCelebrate={() => { sigChannelRef.current?.send({ type: 'broadcast', event: 'applause-rain', payload: {} }); }}
+        onInstantPoll={(question: string) => {
+          const poll = { id: 'poll-' + Math.random().toString(36).substring(2, 9), question, options: ['Yes', 'No'], votes: [0, 0], creatorId: currentUser?.id || myKey, isQuiz: false, correctOption: null, isClosed: false, timeLimitSeconds: null, launchedAt: null, closesAt: null };
+          setPolls(prev => [...prev, poll]);
+          sigChannelRef.current?.send({ type: 'broadcast', event: 'launch-poll', payload: { poll } });
+          triggerToast('Poll launched from chat.');
+        }}
+      />
 
       {/* Applause meter for the host and presenter (feature 61) */}
       {(canControlStage || isScreenSharing) && applauseLevel > 1 && (
