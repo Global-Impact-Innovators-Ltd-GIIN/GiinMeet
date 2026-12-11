@@ -53,6 +53,9 @@ export const LiveStreamPanel: React.FC<LiveStreamPanelProps> = ({ meetingId, roo
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [statusChecked, setStatusChecked] = useState(false);
+  const [egressId, setEgressId] = useState<string | null>(null);
+  const [egressStatus, setEgressStatus] = useState<number | null>(null);
+  const [nowTick, setNowTick] = useState(() => Date.now());
 
   // On open, ask the server whether this room is already streaming
   // (for example the host reloaded the page mid-stream), so the panel
@@ -65,6 +68,8 @@ export const LiveStreamPanel: React.FC<LiveStreamPanelProps> = ({ meetingId, roo
       // panel already knew and never guess one.
       setLivePlatform((prev) => (data.streaming ? prev : null));
       setLiveSince(data.streaming ? (data.active?.[0]?.startedAt || null) : null);
+      setEgressId(data.streaming ? (data.active?.[0]?.egressId || null) : null);
+      setEgressStatus(data.streaming && typeof data.active?.[0]?.status === 'number' ? data.active[0].status : null);
       onStreamingChange?.(!!data.streaming, null);
     } catch (e) {
       // The panel still works: start reports the true state.
@@ -76,6 +81,15 @@ export const LiveStreamPanel: React.FC<LiveStreamPanelProps> = ({ meetingId, roo
   useEffect(() => {
     refreshStatus();
   }, [refreshStatus]);
+
+  // Stream health: tick the live duration every second and re-check
+  // the egress status with the server every 15 seconds while live.
+  useEffect(() => {
+    if (!isLive) return;
+    const tick = window.setInterval(() => setNowTick(Date.now()), 1000);
+    const poll = window.setInterval(() => { refreshStatus(); }, 15000);
+    return () => { window.clearInterval(tick); window.clearInterval(poll); };
+  }, [isLive, refreshStatus]);
 
   const handlePlatformChange = (next: StreamPlatform) => {
     setPlatform(next);
@@ -102,6 +116,8 @@ export const LiveStreamPanel: React.FC<LiveStreamPanelProps> = ({ meetingId, roo
       setIsLive(true);
       setLivePlatform((data.platform as StreamPlatform) || platform);
       setLiveSince(data.startedAt || new Date().toISOString());
+      setEgressId(data.egressId || null);
+      setEgressStatus(0);
       onStreamingChange?.(true, (data.platform as StreamPlatform) || platform);
     } catch (e: any) {
       setErrorMsg(e?.message || t('stream.start_failed'));
@@ -118,6 +134,8 @@ export const LiveStreamPanel: React.FC<LiveStreamPanelProps> = ({ meetingId, roo
       setIsLive(false);
       setLivePlatform(null);
       setLiveSince(null);
+      setEgressId(null);
+      setEgressStatus(null);
       onStreamingChange?.(false, null);
     } catch (e: any) {
       setErrorMsg(e?.message || t('stream.stop_failed'));
@@ -196,6 +214,30 @@ export const LiveStreamPanel: React.FC<LiveStreamPanelProps> = ({ meetingId, roo
             {new Date(liveSince).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
           </span>
         )}
+      </div>
+
+
+      {/* Stream health: egress status, platform and live duration.
+          Viewer count is not shown because no platform API is
+          connected, and a made up number would mislead the host. */}
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }} aria-label="Stream health">
+        {[
+          ['Stream status', !statusChecked ? 'Checking' : isLive ? (egressStatus === 1 ? 'Live and sending' : egressStatus === 0 ? 'Starting' : egressStatus === 2 ? 'Ending' : 'Live') : 'Not streaming'],
+          ['Platform', isLive ? (livePlatform ? PLATFORM_LABELS[livePlatform] : 'Live, platform not recorded') : 'None'],
+          ['Live duration', isLive && liveSince ? (() => { const secs = Math.max(0, Math.floor((nowTick - new Date(liveSince).getTime()) / 1000)); const h = Math.floor(secs / 3600); const m = Math.floor((secs % 3600) / 60); const sec = secs % 60; return (h > 0 ? h + 'h ' : '') + m + 'm ' + String(sec).padStart(2, '0') + 's'; })() : '0m 00s'],
+          ['Egress', isLive ? (egressId ? 'Running, id ' + egressId.slice(0, 12) : 'Running') : 'Idle'],
+        ].map(([label, value]) => (
+          <div key={label} style={{ padding: '0.6rem 0.75rem', borderRadius: '8px', border: '1px solid var(--border-color)', backgroundColor: 'var(--bg-app)' }}>
+            <span style={{ display: 'block', fontSize: '0.68rem', fontWeight: 700, letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-muted)' }}>{label}</span>
+            <span style={{ display: 'block', fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-main)', marginTop: '0.15rem', overflowWrap: 'anywhere' }}>{value}</span>
+          </div>
+        ))}
+        <span style={{ gridColumn: '1 / -1', fontSize: '0.75rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>
+          Viewer count needs the platform API connected, so GiinMeet does not guess it. Check viewers inside TikTok, YouTube or Facebook while live.
+        </span>
+        <button type="button" onClick={() => refreshStatus()} style={{ gridColumn: '1 / -1', minHeight: '38px', borderRadius: '8px', border: '1px solid rgba(250,189,2,0.5)', backgroundColor: 'rgba(250,189,2,0.08)', color: '#FDE68A', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer' }}>
+          Refresh stream health
+        </button>
       </div>
 
       {!isLive && (

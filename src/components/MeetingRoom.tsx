@@ -2017,6 +2017,8 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   // Phase 4 (B8), chat search: a word or a link, filters the feed.
   const [chatSearchQuery, setChatSearchQuery] = useState('');
   const [chatInput, setChatInput] = useState('');
+  const [showChatEmoji, setShowChatEmoji] = useState(false);
+  const [replyTo, setReplyTo] = useState<{ sender: string; text: string } | null>(null);
   const [participants, setParticipants] = useState<Participant[]>([]);
 
   // Guests have no signed-in account, so they get a stable random UUID for
@@ -9744,7 +9746,10 @@ ${interviewCode}`);
     if (!chatInput.trim()) return;
 
     const senderName = currentUser?.name || currentUser?.email?.split('@')[0] || 'Guest';
-    const text = chatInput;
+    const text = replyTo
+      ? `Reply to ${replyTo.sender}: "${replyTo.text.slice(0, 120)}"\n${chatInput}`
+      : chatInput;
+    setReplyTo(null);
     // Phase C2b (10): a whisper goes only to the tagged person, never
     // into the shared messages table, so it never reaches the shared
     // transcript or the library.
@@ -12591,6 +12596,14 @@ ${interviewCode}`);
                     ? <TranslatedChatText messageId={m.id} text={m.text} lang={chatLang} meetingId={meetingId} onUnavailable={(reason) => setChatTranslationUnavailable(reason)} />
                     : renderChatText(m.text)}
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => setReplyTo({ sender: m.sender, text: m.text })}
+                    aria-label={`Reply to ${m.sender}`}
+                    style={{ background: 'none', border: 'none', color: 'var(--color-accent)', fontSize: '0.7rem', fontWeight: 600, cursor: 'pointer', padding: '0.15rem 0', alignSelf: m.self ? 'flex-end' : 'flex-start' }}
+                  >
+                    Reply
+                  </button>
                   {/* Phase 4 (B5): the host, a co-host or a moderator can delete any message, for everyone. */}
                   {canModerate && m.id && !m.pending && (
                     <button
@@ -12663,6 +12676,14 @@ ${interviewCode}`);
             )}
 
             {/* Chat Input, Chat tab only (B10). */}
+            {chatCenterTab === 'chat' && replyTo && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.5rem 0.75rem', borderTop: '1px solid #1E293B', backgroundColor: 'rgba(250,189,2,0.08)', flexShrink: 0 }}>
+                <span style={{ flex: 1, minWidth: 0, fontSize: '0.78rem', color: '#E2E8F0', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  Replying to <strong style={{ color: '#FDE68A' }}>{replyTo.sender}</strong>: {replyTo.text}
+                </span>
+                <button type="button" onClick={() => setReplyTo(null)} aria-label="Cancel reply" style={{ background: 'none', border: 'none', color: '#94A3B8', cursor: 'pointer', fontSize: '1rem', lineHeight: 1, padding: '0.25rem' }}>&times;</button>
+              </div>
+            )}
             {chatCenterTab === 'chat' && (
             <form onSubmit={sendChatMessage} className="meeting-chat-form" style={{ padding: '0.75rem', borderTop: '1px solid #1E293B', display: 'flex', gap: '0.5rem', flexShrink: 0, minHeight: 0, alignItems: 'center' }}>
               {/* Phase C2b (10), whisper to one person instead of everyone. */}
@@ -12679,6 +12700,38 @@ ${interviewCode}`);
                   <option key={p.userId || p.id} value={p.userId || p.id} style={{ color: 'black' }}>Whisper: {p.name}</option>
                 ))}
               </select>
+              <span style={{ position: 'relative', flexShrink: 0 }}>
+                <button
+                  type="button"
+                  aria-label="Emoji picker"
+                  aria-expanded={showChatEmoji}
+                  onClick={() => setShowChatEmoji(open => !open)}
+                  style={{ background: '#1E293B', border: 'none', borderRadius: '4px', width: '34px', height: '34px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white', cursor: 'pointer', fontSize: '1rem' }}
+                >
+                  😊
+                </button>
+                {showChatEmoji && (
+                  <span style={{
+                    position: 'absolute', bottom: '42px', left: 0, zIndex: 15000,
+                    display: 'grid', gridTemplateColumns: 'repeat(6, 40px)', gap: '2px',
+                    padding: '8px', borderRadius: '14px',
+                    backgroundColor: '#0F172A', border: '1px solid #1E293B',
+                    boxShadow: '0 10px 25px rgba(0,0,0,0.5)',
+                  }}>
+                    {['😀','😂','😍','🙏','👏','👍','❤️','🔥','🎉','😮','😢','🤔','👀','💯','🙌','😴','🤝','✨','📌','✅','❌','⏰','📚','🎤'].map(emoji => (
+                      <button
+                        key={emoji}
+                        type="button"
+                        aria-label={`Insert ${emoji}`}
+                        onClick={() => setChatInput(prev => prev + emoji)}
+                        style={{ background: 'none', border: 'none', fontSize: '1.25rem', cursor: 'pointer', width: '40px', height: '40px', display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: '8px' }}
+                      >
+                        {emoji}
+                      </button>
+                    ))}
+                  </span>
+                )}
+              </span>
               <label
                 title={t('room.share_a_file_up_to')}
                 style={{
@@ -13080,6 +13133,30 @@ ${interviewCode}`);
                   <span>{stageBanner ? '✅' : '⬜'} Announcement banner set</span>
                   <span>✅ Name titles, logo and LIVE badge on stage</span>
                   <span>✅ Chat bad-word filter on, delete control ready</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const rows = readClassroomAttendance();
+                      const header = 'Name,Joined,Left,Minutes present';
+                      const lines = rows.map(r => {
+                        const joined = new Date(r.joinedAt).toLocaleString();
+                        const left = r.leftAt ? new Date(r.leftAt).toLocaleString() : 'Still in meeting';
+                        const minutes = Math.max(0, Math.round(((r.leftAt || Date.now()) - r.joinedAt) / 60000));
+                        return `"${r.name.replace(/"/g, '""')}","${joined}","${left}",${minutes}`;
+                      });
+                      const blob = new Blob([[header, ...lines].join('\n')], { type: 'text/csv;charset=utf-8' });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = `giinmeet-attendance-${meetingId.slice(0, 8)}.csv`;
+                      a.click();
+                      URL.revokeObjectURL(url);
+                      if (rows.length === 0) triggerToast('No attendance recorded yet in this browser.');
+                    }}
+                    style={{ marginTop: '0.35rem', minHeight: '42px', borderRadius: '10px', border: '1px solid rgba(250,189,2,0.5)', backgroundColor: 'rgba(250,189,2,0.1)', color: '#FDE68A', fontWeight: 800, fontSize: '0.85rem', cursor: 'pointer' }}
+                  >
+                    Download attendance list (CSV)
+                  </button>
                   <span style={{ color: '#FDE68A', lineHeight: 1.45 }}>TikTok rules reminder: no copyrighted music, no offensive content, keep the panic button ready. Guests stay off stream until you bring them on.</span>
                 </div>
               </div>
