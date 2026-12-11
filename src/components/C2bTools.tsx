@@ -10,7 +10,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Building2, ChevronLeft, ChevronRight, FileText, Globe, Hand, Headphones,
-  Languages, Lock, Mic, Monitor, Square, StickyNote, Volume2, X,
+  Languages, Lock, Mic, Square, StickyNote, Volume2, X,
 } from 'lucide-react';
 import { giinApi, supabase } from '../supabaseClient';
 import { LANGUAGES, t } from '../i18n';
@@ -649,56 +649,48 @@ export function RemoteControlPanel({ meetingId, myKey, sharerKey, sharerName, st
     try { await fn(); onRefresh(); } catch (e: any) { setError(e?.message || 'That did not go through.'); } finally { setBusy(false); }
   };
 
+  // Suku, 2026-12-11: just the button, nothing else to read. Minimal
+  // states only: Ask to control, Waiting, Controlling with Stop, and
+  // Allow or Deny for the sharer. No explanatory text.
+  if (amSharer && pendingForMe.length === 0 && !status?.grant && !error) return null;
+
   return (
-    <div className="solid-popover" style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', padding: '0.6rem 0.75rem', borderRadius: '8px' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-        <Monitor size={14} color="var(--color-accent)" />
-        <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'white' }}>{t('c2b.remote_control')}</span>
-      </div>
+    <div className="solid-popover" style={{ display: 'inline-flex', flexDirection: 'column', gap: '0.4rem', padding: '0.45rem 0.55rem', borderRadius: '10px', maxWidth: '100%' }}>
       {amSharer ? (
         <>
-          <p style={{ margin: 0, fontSize: '0.75rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>
-            {status?.grant
-              ? t('c2b.is_controlling_your_shared_screen', { v1: status.grant.controller_name })
-              : 'Nobody is controlling your screen. You approve anyone who asks.'}
-          </p>
           {pendingForMe.map((r) => (
-            <div key={r.id} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <span style={{ fontSize: '0.8rem', color: 'white', flex: 1 }}>{r.controller_name} asks to control your screen</span>
+            <div key={r.id} style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+              <span style={{ fontSize: '0.8rem', color: 'white' }}>{r.controller_name} asks to control</span>
               <button onClick={() => act(() => giinApi.remoteControl(meetingId, 'grant', { controllerKey: r.controller_key }))} disabled={busy} className="premium-btn premium-btn-primary" style={{ fontSize: '0.75rem', padding: '0.35rem 0.6rem' }}>{t('c2b.allow')}</button>
               <button onClick={() => act(() => giinApi.remoteControl(meetingId, 'deny', { controllerKey: r.controller_key }))} disabled={busy} className="premium-btn premium-btn-secondary" style={{ fontSize: '0.75rem', padding: '0.35rem 0.6rem' }}>{t('c2b.deny')}</button>
             </div>
           ))}
           {status?.grant && (
-            <button onClick={() => act(() => giinApi.remoteControl(meetingId, 'revoke', { controllerKey: status.grant!.controller_key }))} disabled={busy} className="premium-btn premium-btn-secondary" style={{ fontSize: '0.8rem', padding: '0.45rem 0.6rem', alignSelf: 'flex-start' }}>
-              {t('c2b.take_control_back')}
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+              <span style={{ fontSize: '0.8rem', color: 'white' }}>{status.grant.controller_name} is controlling</span>
+              <button onClick={() => act(() => giinApi.remoteControl(meetingId, 'revoke', { controllerKey: status.grant!.controller_key }))} disabled={busy} className="premium-btn premium-btn-secondary" style={{ fontSize: '0.75rem', padding: '0.35rem 0.6rem' }}>
+                {t('c2b.take_control_back')}
+              </button>
+            </div>
           )}
         </>
       ) : myGrant ? (
-        <>
-          <p style={{ margin: 0, fontSize: '0.75rem', color: 'white', lineHeight: 1.45 }}>
-            You are controlling {sharerName}&#39;s shared screen. Move your pointer over the shared screen to point and click. Arrow keys, Space and Page Up or Down turn the pages of a document open in GiinMeet.
-          </p>
-          <p style={{ margin: 0, fontSize: '0.7rem', color: 'var(--text-muted)' }}>{t('c2b.control_works_on_the_shared')}</p>
-          <button onClick={() => act(() => giinApi.remoteControl(meetingId, 'revoke'))} disabled={busy} className="premium-btn premium-btn-secondary" style={{ fontSize: '0.8rem', padding: '0.45rem 0.6rem', alignSelf: 'flex-start' }}>
-            {t('c2b.stop_controlling')}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }} title="Arrow keys turn document pages in GiinMeet">
+          <span style={{ fontSize: '0.8rem', color: 'white' }}>Controlling</span>
+          <button onClick={() => act(() => giinApi.remoteControl(meetingId, 'revoke'))} disabled={busy} className="premium-btn premium-btn-secondary" style={{ fontSize: '0.75rem', padding: '0.35rem 0.6rem' }}>
+            Stop
           </button>
-        </>
+        </div>
       ) : (
-        <>
-          <p style={{ margin: 0, fontSize: '0.75rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>
-            {sharerName} is sharing. With their permission, you can point and click on their shared screen, and turn document pages with the arrow keys. A browser cannot control apps on their computer.
-          </p>
-          <button
-            onClick={() => act(async () => { await giinApi.remoteControl(meetingId, 'request', { sharerKey }); setAsked(true); })}
-            disabled={busy || asked}
-            className="premium-btn premium-btn-primary"
-            style={{ fontSize: '0.8rem', padding: '0.45rem 0.6rem', alignSelf: 'flex-start' }}
-          >
-            <Hand size={14} /> {asked ? 'Request sent, waiting for the sharer' : 'Ask to control'}
-          </button>
-        </>
+        <button
+          onClick={() => act(async () => { await giinApi.remoteControl(meetingId, 'request', { sharerKey }); setAsked(true); })}
+          disabled={busy || asked}
+          className="premium-btn premium-btn-primary"
+          style={{ fontSize: '0.8rem', padding: '0.45rem 0.7rem', justifyContent: 'center' }}
+          title="Arrow keys turn document pages in GiinMeet"
+        >
+          <Hand size={14} /> {asked ? 'Waiting for approval' : 'Ask to control'}
+        </button>
       )}
       {error && <p style={{ margin: 0, fontSize: '0.75rem', color: '#F87171' }}>{error}</p>}
     </div>

@@ -12411,7 +12411,7 @@ ${interviewCode}`);
                       <span style={{ position: 'absolute', left: `${remoteClick.x * 100}%`, top: `${remoteClick.y * 100}%`, transform: 'translate(-50%, -50%)', width: '28px', height: '28px', borderRadius: '50%', border: '2px solid var(--color-accent)', backgroundColor: 'rgba(250,189,2,0.25)', zIndex: 30, pointerEvents: 'none', animation: 'pop-in 0.25s ease' }} />
                     )}
                     {currentSharerKey && (
-                      <div style={{ position: 'absolute', top: '12px', right: '12px', zIndex: 30, width: 'min(320px, calc(100% - 24px))' }}>
+                      <div style={{ position: 'absolute', top: '12px', right: '12px', zIndex: 30, maxWidth: 'calc(100% - 24px)', display: 'flex', justifyContent: 'flex-end' }}>
                         <RemoteControlPanel
                           meetingId={meetingId}
                           myKey={myCanonicalKey}
