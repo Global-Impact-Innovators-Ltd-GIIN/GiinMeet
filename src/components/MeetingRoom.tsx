@@ -16,6 +16,7 @@ import { ScreenAnnotation } from './ScreenAnnotation';
 import { WorkspacePanel } from './WorkspacePanel';
 import { DeviceSettingsModal } from './DeviceSettingsModal';
 import { getParticipantInitials } from '../utils/getParticipantInitials';
+import { fitGrid } from '../utils/gridFit';
 import { sortHandRaiseQueue, nextLayoutMode, layoutModeHint } from '../utils/phaseB';
 import { downloadSavedChat } from '../utils/savedChat';
 import { startBackgroundFx, GIIN_BACKDROP_VARIANTS, type BackgroundFxMode, type GiinBackdropVariant } from '../utils/backgroundFx';
@@ -930,6 +931,14 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
       return {
         aspectRatio: String(aspect),
         maxWidth: `min(100%, calc((100dvh - 400px) * ${aspect.toFixed(3)}))`,
+        ['--tile-aspect' as any]: aspect.toFixed(3),
+      };
+    }
+    if (layoutMode === 'grid') {
+      // Fit-to-viewport grid: the grid cell sizes the tile, the
+      // tile keeps its own aspect inside the cell.
+      return {
+        aspectRatio: String(aspect),
         ['--tile-aspect' as any]: aspect.toFixed(3),
       };
     }
@@ -11817,12 +11826,26 @@ ${interviewCode}`);
             // Phase 3 (A10): in grid view the pinned tiles live in the
             // pinned row above the grid, so they do not paginate.
             const paginatedCount = (layoutMode === 'speaker' || layoutMode === 'side') ? Math.max(0, totalTiles - 1) : (layoutMode === 'grid' ? Math.max(0, totalTiles - effectivePinnedKeys.length) : totalTiles);
-            let gridPageSize = pageSizeFor(stageHeightBase);
-            let gridTotalPages = Math.max(1, Math.ceil(paginatedCount / gridPageSize));
-            if (gridTotalPages > 1) {
-              gridPageSize = pageSizeFor(Math.max(240, stageHeightBase - 52));
-              gridTotalPages = Math.max(1, Math.ceil(paginatedCount / gridPageSize));
-            }
+            // Fit-to-viewport (Suku, 2026-12-11): no pagination, no
+            // scrolling, nobody hidden. Every tile shows and tiles
+            // shrink as more people join.
+            void pageSizeFor;
+            let gridPageSize = Math.max(1, totalTiles);
+            let gridTotalPages = 1;
+            const fitGap = isPhoneStage ? 8 : 12;
+            const pinnedCount = layoutMode === 'grid' ? effectivePinnedKeys.length : 0;
+            const fitCount = Math.max(1, totalTiles - pinnedCount);
+            const fitAvailH = Math.max(200, stageHeightBase - (pinnedCount > 0 ? 215 : 0));
+            const tileAspectsList = ['local', ...remotePeerKeys].map(k => tileAspectFor(k));
+            const avgAspect = tileAspectsList.reduce((a, b) => a + b, 0) / Math.max(1, tileAspectsList.length);
+            const gridFit = fitGrid(fitCount, stageWidth, fitAvailH, fitGap, avgAspect);
+            const othersCount = Math.max(0, totalTiles - 1);
+            const filmstripW = othersCount > 0
+              ? Math.max(56, Math.min(170, Math.floor((stageWidth - fitGap * (othersCount - 1)) / othersCount)))
+              : 170;
+            const railTileH = othersCount > 0
+              ? Math.max(48, Math.floor((stageHeightBase - fitGap * (othersCount - 1)) / othersCount))
+              : stageHeightBase;
             const safeGridPage = Math.min(gridPage, gridTotalPages - 1);
             const gridPageStart = safeGridPage * gridPageSize;
             const gridPageEnd = Math.min(paginatedCount, gridPageStart + gridPageSize);
@@ -12500,14 +12523,17 @@ ${interviewCode}`);
                   </div>
 
                   {/* Participant Sidebar */}
-                  <div className="screenshare-sidebar scroll-refined" style={{
+                  <div className="screenshare-sidebar" style={{
                     width: window.innerWidth < 768 ? '100%' : '260px',
                     display: 'flex',
                     flexDirection: window.innerWidth < 768 ? 'row' : 'column',
                     gap: '0.5rem',
                     padding: window.innerWidth < 768 ? '0.5rem' : '1.5rem 1.5rem 1.5rem 0',
-                    overflowY: window.innerWidth < 768 ? 'hidden' : 'auto',
-                    overflowX: window.innerWidth < 768 ? 'auto' : 'hidden'
+                    overflow: 'hidden',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    ['--share-tile-h' as any]: `${Math.max(44, Math.floor((stageHeightBase - 8 * (totalTiles - 1)) / Math.max(1, totalTiles)))}px`,
+                    ['--share-tile-w' as any]: `${Math.max(56, Math.floor((stageWidth - 8 * (totalTiles - 1)) / Math.max(1, totalTiles)))}px`,
                   }}>
                     {localVideoCard}
                     {remoteVideoCards}
@@ -12609,17 +12635,25 @@ ${interviewCode}`);
                           </div>
                         </div>
                       )}
-                      <div className={`meeting-tiles${participants.length === 0 && layoutMode === 'grid' ? ' solo-tiles' : ''}`} style={{
+                      <div className={`meeting-tiles${participants.length === 0 && layoutMode === 'grid' ? ' solo-tiles' : ''}${layoutMode === 'grid' ? ' fit-grid' : ''}`} style={{
                         margin: participants.length === 0 && layoutMode === 'grid' ? 'auto' : '0 auto',
                         flexShrink: 0,
                         width: '100%',
-                        display: layoutMode === 'side' && window.innerWidth >= 768 ? 'grid' : 'flex',
-                        gridTemplateColumns: layoutMode === 'side' && window.innerWidth >= 768 ? 'minmax(0, 1fr) 240px' : undefined,
+                        height: layoutMode === 'grid' ? `${fitAvailH}px` : undefined,
+                        maxHeight: layoutMode === 'grid' ? `${fitAvailH}px` : undefined,
+                        display: layoutMode === 'grid' || (layoutMode === 'side' && window.innerWidth >= 768) ? 'grid' : 'flex',
+                        gridTemplateColumns: layoutMode === 'grid'
+                          ? `repeat(${gridFit.cols}, minmax(0, 1fr))`
+                          : layoutMode === 'side' && window.innerWidth >= 768 ? 'minmax(0, 1fr) 240px' : undefined,
+                        gridTemplateRows: layoutMode === 'grid' ? `repeat(${gridFit.rows}, minmax(0, 1fr))` : undefined,
                         flexWrap: 'wrap',
-                        gap: window.innerWidth < 768 ? '0.75rem' : '1.25rem',
+                        gap: `${fitGap}px`,
                         justifyContent: 'center',
-                        alignContent: 'flex-start',
-                        alignItems: 'flex-start'
+                        alignContent: 'center',
+                        alignItems: 'center',
+                        ['--fit-cell-h' as any]: `${Math.floor(gridFit.cellHeight)}px`,
+                        ['--filmstrip-w' as any]: `${filmstripW}px`,
+                        ['--rail-tile-h' as any]: `${railTileH}px`,
                       }}>
                         {layoutMode === 'focus' ? (
                           <>{localVideoCard}{remoteVideoCards}</>
