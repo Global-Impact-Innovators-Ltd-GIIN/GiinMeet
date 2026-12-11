@@ -68,7 +68,7 @@ export function fitMixedGrid(
   gap: number,
   isPhone = false,
 ): MixedGridFit {
-  const list = (aspects.length ? aspects : [16 / 9]).map((a) => Math.max(0.55, Math.min(16 / 9, a || 16 / 9)));
+  const list = (aspects.length ? aspects : [16 / 9]).map((a) => Math.max(0.72, Math.min(16 / 9, a || 16 / 9)));
   const n = list.length;
   const width = Math.max(160, stageWidth);
   const height = Math.max(160, stageHeight);
@@ -86,7 +86,7 @@ export function fitMixedGrid(
     }
     // Caps: one person is large, never the whole screen; with
     // others present no tile dominates the stage.
-    const maxTileWidth = n === 1 ? (isPhone ? width : Math.min(width, 920)) : (isPhone ? width * 0.94 : Math.min(width, 640));
+    const maxTileWidth = n === 1 ? (isPhone ? width : Math.min(width, 920)) : (isPhone ? width * 0.94 : Math.min(width, 800));
     const widestAspect = Math.max(...list);
     tileHeight = Math.min(tileHeight, maxTileWidth / widestAspect);
     if (n === 1) tileHeight = Math.min(tileHeight, height * (isPhone ? 0.8 : 0.88));

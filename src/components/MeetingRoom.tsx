@@ -1031,7 +1031,7 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   };
   const tileAspectFor = (key: string): number => {
     const aspect = tileAspects[key];
-    return aspect ? Math.max(0.6, Math.min(16 / 9, aspect)) : 16 / 9;
+    return aspect ? Math.max(0.72, Math.min(16 / 9, aspect)) : 16 / 9;
   };
   const attachTileVideo = (el: HTMLVideoElement | null, key: string, stream: MediaStream | null | undefined) => {
     if (!el) return;
@@ -17506,7 +17506,7 @@ ${interviewCode}`);
                   className="hand-raise-menu-container scroll-refined"
                   style={{
                     position: window.innerWidth < 768 ? 'fixed' : 'absolute',
-                    bottom: window.innerWidth < 768 ? 'calc(65px + env(safe-area-inset-bottom))' : '55px',
+                    bottom: window.innerWidth < 768 ? 'calc(65px + env(safe-area-inset-bottom))' : '76px',
                     left: window.innerWidth < 768 ? '0' : '50%',
                     right: window.innerWidth < 768 ? '0' : 'auto',
                     transform: window.innerWidth < 768 ? 'none' : 'translateX(-50%)',
@@ -17805,11 +17805,11 @@ ${interviewCode}`);
                   style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, zIndex: 14000 }}
                 />
                 <div className="scroll-refined solid-popover" style={{
-                  position: window.innerWidth < 768 ? 'fixed' : 'absolute',
+                  position: 'fixed',
                   // 65px is the phone toolbar (~53px) plus a 12px gap:
                   // the 65px app bottom nav it used to clear is hidden
                   // while inside a live meeting.
-                  bottom: window.innerWidth < 768 ? 'calc(65px + env(safe-area-inset-bottom))' : '55px',
+                  bottom: window.innerWidth < 768 ? 'calc(65px + env(safe-area-inset-bottom))' : '76px',
                   left: window.innerWidth < 768 ? '16px' : '50%',
                   right: window.innerWidth < 768 ? '16px' : 'auto',
                   transform: window.innerWidth < 768 ? 'none' : 'translateX(-50%)',
