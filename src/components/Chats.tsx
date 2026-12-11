@@ -3975,7 +3975,7 @@ export const Chats: React.FC<ChatsProps> = ({
             </button>
           )}
           {showAssignments && activeThread.isGroup && (
-            <div style={{ position: 'fixed', inset: 0, zIndex: 300, background: 'var(--bg-main)', overflowY: 'auto' }}>
+            <div className="solid-mode-panel" style={{ position: 'fixed', inset: 0, zIndex: 300, overflowY: 'auto' }}>
               <AssignmentsPanel initialClass={activeThread.name} onClose={() => setShowAssignments(false)} />
             </div>
           )}

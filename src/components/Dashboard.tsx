@@ -15,6 +15,8 @@ import { WebinarRegistrations } from './WebinarRegistrations';
 import { ShortLinkBox } from './ShortLinkBox';
 import { CertificatesPanel } from './CertificatesPanel';
 import { NotesExport } from './NotesExport';
+import { TableDownloadMenu } from './TableDownloadMenu';
+import { attendanceExportData } from '../utils/tableExport';
 import { t, useUiLanguage } from '../i18n';
 import { DEFAULT_DURATION_FOR_TIER, DURATION_OPTIONS_FOR_TIER, TIER_LABELS, clampDurationToTier, filterDurationOptionsByMax, parseDurationMinutes, type PlanTier } from '../utils/tiers';
 
@@ -266,25 +268,6 @@ export const Dashboard: React.FC<DashboardProps> = ({
     }
   };
 
-  const downloadAttendanceCsv = (meeting: Meeting, rows: { name: string; joinedAt: number; leftAt: number | null }[]) => {
-    const esc = (v: string) => '"' + String(v).replace(/"/g, '""') + '"';
-    const fmt = (t: number) => new Date(t).toLocaleString();
-    const dur = (a: number, b: number | null) => {
-      const mins = Math.max(0, Math.round(((b || Date.now()) - a) / 60000));
-      return mins >= 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : `${mins}m`;
-    };
-    const lines = ['Name,Joined,Left,Duration'];
-    rows.forEach((r) => lines.push([esc(r.name), esc(fmt(r.joinedAt)), esc(r.leftAt ? fmt(r.leftAt) : 'Still in room at end'), esc(dur(r.joinedAt, r.leftAt))].join(',')));
-    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `attendance-${meeting.title.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-${meeting.id.slice(0, 8)}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-  };
   const [meetingCode, setMeetingCode] = useState('');
   const [joinError, setJoinError] = useState('');
   // Recurring meetings: a series is real separate meetings (one per
@@ -1438,14 +1421,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
                             </div>
                           ))}
                           <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{t('dash.recorded_in_this_browser_during')}</span>
-                          <button
-                            type="button"
-                            className="premium-btn premium-btn-secondary"
-                            style={{ alignSelf: 'flex-start', padding: '0.35rem 0.75rem', fontSize: '0.75rem', marginTop: '0.25rem' }}
-                            onClick={() => downloadAttendanceCsv(meeting, rows)}
-                          >
-                            {t('dash.download_csv')}
-                          </button>
+                          <span style={{ alignSelf: 'flex-start', marginTop: '0.25rem' }}>
+                            <TableDownloadMenu
+                              label="Download attendance"
+                              variant="secondary"
+                              getData={() => attendanceExportData(meeting.title, `attendance-${meeting.title.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-${meeting.id.slice(0, 8)}`, rows)}
+                            />
+                          </span>
                         </div>
                       );
                     } catch (e) {

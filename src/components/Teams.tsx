@@ -507,7 +507,7 @@ export const Teams: React.FC<TeamsProps> = ({ user, onStartMeeting, onScheduleTe
                     <ClipboardList size={15} /> {t('assign.title')}
                   </button>
                   {showAssignments && selectedTeam && (
-                    <div style={{ position: 'fixed', inset: 0, zIndex: 300, background: 'var(--bg-main)', overflowY: 'auto' }}>
+                    <div className="solid-mode-panel" style={{ position: 'fixed', inset: 0, zIndex: 300, overflowY: 'auto' }}>
                       <AssignmentsPanel initialClass={selectedTeam.name} onClose={() => setShowAssignments(false)} />
                     </div>
                   )}

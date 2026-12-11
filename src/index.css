@@ -837,6 +837,14 @@ h1, h2, h3, h4, h5, h6 {
    colours to the panels themselves. Secondary text is a brighter
    readable grey, not pure white. */
 .meeting-side-panel {
+  /* Solid navy, nothing see-through (Suku, 2026-12-11): every panel
+     in this shell (chat, participants, broadcast, green room,
+     breakout, polls, Q&A, whiteboard, tools) must read clearly
+     over video in every theme and UI style. */
+  background-color: #0B0F19 !important;
+  background-image: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
   --text-main: #F1F5F9;
   --text-muted: #B6C2D6;
   --border-color: rgba(255, 255, 255, 0.18);
@@ -2483,6 +2491,28 @@ button:disabled {
    --bg-card translucent (glassmorphism: rgba(30,41,59,0.4)), which
    left these cards unreadable over the video. Force a solid navy
    surface with readable text in every theme. */
+.solid-mode-panel {
+  background-color: #0B1220 !important;
+  background-image: none !important;
+  color: #F1F5F9;
+  --text-main: #F1F5F9;
+  --text-muted: #B6C2D6;
+  --border-color: rgba(255, 255, 255, 0.18);
+  --bg-card: #111C30;
+  --glass-bg: #111C30;
+  --glass-border: rgba(255, 255, 255, 0.14);
+}
+.solid-mode-panel .glass-panel {
+  background: #111C30 !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.solid-mode-panel .premium-btn-secondary {
+  color: #F1F5F9;
+  border-color: rgba(255, 255, 255, 0.32);
+  background-color: rgba(255, 255, 255, 0.05);
+}
 .solid-popover {
   background-color: #0B1526 !important;
   background-image: none !important;

@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Room as LiveKitRoom, RoomEvent, Track, ExternalE2EEKeyProvider } from 'livekit-client';
 import { MeetingFeedback } from './MeetingFeedback';
 import { ClassroomModePanel } from './ClassroomModePanel';
+import { TableDownloadMenu } from './TableDownloadMenu';
+import { attendanceExportData } from '../utils/tableExport';
 import { AssignmentsPanel } from './AssignmentsPanel';
 import { 
   Mic, MicOff, AudioLines, Video as VideoIcon, VideoOff, Monitor, Users, MessageSquare, PhoneOff,
@@ -5057,24 +5059,16 @@ ${interviewCode}`);
     }
   };
 
-  // Download every question asked, open and answered, as a text file.
-  const downloadQuestions = () => {
-    const lines = [
-      `Questions from ${meetingTitle}`,
-      `Downloaded ${new Date().toLocaleString()}`,
-      '',
-      ...[...qaQuestions]
-        .sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0))
-        .map(q => `[${q.answered ? 'Answered' : 'Open'}] ${q.text} (asked by ${q.author}, ${q.upvotes} upvotes)`),
-    ];
-    const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `giinmeet-questions-${meetingId.slice(0, 8)}.txt`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
+  // Download every question asked, open and answered, as PDF, Word or Excel.
+  const questionsExportData = () => ({
+    title: `Questions, ${meetingTitle}`,
+    subtitle: `${new Date().toLocaleDateString([], { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })} · ${qaQuestions.length} questions`,
+    headers: ['Question', 'Asked by', 'Upvotes', 'Status'],
+    rows: [...qaQuestions]
+      .sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0))
+      .map(q => [q.text, q.author, q.upvotes, q.answered ? 'Answered' : 'Open']),
+    filenameBase: `giinmeet-questions-${meetingId.slice(0, 8)}`,
+  });
 
   // Emoji Reactions Functions
   const sendReaction = (emoji: string) => {
@@ -10539,6 +10533,7 @@ ${interviewCode}`);
               <button 
                 onClick={() => onMinimizeToggle?.(false)}
                 title={t('room.restore_to_full_screen')}
+                aria-label={t('room.restore_to_full_screen')}
                 style={{
                   background: 'rgba(255, 255, 255, 0.15)',
                   border: 'none',
@@ -10956,7 +10951,7 @@ ${interviewCode}`);
             {meetingTitle}
           </h3>
         </div>
-        <div className="meeting-topbar-actions" style={{ display: 'flex', alignItems: 'center', gap: '1rem', fontSize: '0.85rem' }}>
+        <div className="meeting-topbar-actions" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.85rem' }}>
           {/* Phone only: connection dot and meeting timer live here, in
               the slim top strip, so the bottom bar stays one compact row. */}
           <Tooltip label={t('room.connection_status', { v1: connectionQuality === 'excellent' ? 'Excellent' : connectionQuality === 'good' ? 'Good' : connectionQuality === 'poor' ? 'Weak' : connectionQuality === 'lost' ? 'Poor' : 'Good' })} tapMode="activate">
@@ -10991,27 +10986,13 @@ ${interviewCode}`);
             onSetMinutes={setMeetingDurationMinutes}
             onExtendMinutes={extendMeetingMinutes}
           />
-          <Tooltip label={t('room.minimize')} tapMode="activate">
-          <button 
-            onClick={() => onMinimizeToggle?.(true)}
-            className="premium-btn premium-btn-secondary"
-            style={{
-              padding: '0.35rem 0.55rem',
-              fontSize: '0.75rem',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '4px',
-              border: '1px solid var(--border-color)',
-              borderRadius: '4px'
-            }}
-            aria-label={t('room.minimize')}
-          >
-            <Minimize2 size={14} />
-          </button>
-          </Tooltip>
-          <Tooltip label={isFullscreen ? t('interview.practice_exit_fullscreen') : t('interview.enter_full_screen')} tapMode="activate">
+          {/* One window toggle, not two look-alike buttons: click to
+              minimise to the floating window, the same toggle there
+              shows the expand icon and restores the meeting.
+              Fullscreen stays reachable in the More menu. */}
+          <Tooltip label={isMinimized ? t('room.restore_to_full_screen') : t('room.minimize_to_floating_window')} tapMode="activate">
           <button
-            onClick={toggleFullscreen}
+            onClick={() => onMinimizeToggle?.(!isMinimized)}
             className="premium-btn premium-btn-secondary"
             style={{
               padding: '0.35rem 0.55rem',
@@ -11022,9 +11003,10 @@ ${interviewCode}`);
               border: '1px solid var(--border-color)',
               borderRadius: '4px'
             }}
-            aria-label={isFullscreen ? t('interview.practice_exit_fullscreen') : t('interview.enter_full_screen')}
+            aria-label={isMinimized ? t('room.restore_to_full_screen') : t('room.minimize_to_floating_window')}
+            aria-pressed={isMinimized}
           >
-            {isFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+            {isMinimized ? <Maximize2 size={14} /> : <Minimize2 size={14} />}
           </button>
           </Tooltip>
 
@@ -13533,30 +13515,11 @@ ${interviewCode}`);
                   <span>{stageBanner ? '✅' : '⬜'} Announcement banner set</span>
                   <span>✅ Name titles, logo and LIVE badge on stage</span>
                   <span>✅ Chat bad-word filter on, delete control ready</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const rows = readClassroomAttendance();
-                      const header = 'Name,Joined,Left,Minutes present';
-                      const lines = rows.map(r => {
-                        const joined = new Date(r.joinedAt).toLocaleString();
-                        const left = r.leftAt ? new Date(r.leftAt).toLocaleString() : 'Still in meeting';
-                        const minutes = Math.max(0, Math.round(((r.leftAt || Date.now()) - r.joinedAt) / 60000));
-                        return `"${r.name.replace(/"/g, '""')}","${joined}","${left}",${minutes}`;
-                      });
-                      const blob = new Blob([[header, ...lines].join('\n')], { type: 'text/csv;charset=utf-8' });
-                      const url = URL.createObjectURL(blob);
-                      const a = document.createElement('a');
-                      a.href = url;
-                      a.download = `giinmeet-attendance-${meetingId.slice(0, 8)}.csv`;
-                      a.click();
-                      URL.revokeObjectURL(url);
-                      if (rows.length === 0) triggerToast('No attendance recorded yet in this browser.');
-                    }}
-                    style={{ marginTop: '0.35rem', minHeight: '42px', borderRadius: '10px', border: '1px solid rgba(250,189,2,0.5)', backgroundColor: 'rgba(250,189,2,0.1)', color: '#FDE68A', fontWeight: 800, fontSize: '0.85rem', cursor: 'pointer' }}
-                  >
-                    Download attendance list (CSV)
-                  </button>
+                  <TableDownloadMenu
+                    label="Download attendance list"
+                    getData={() => attendanceExportData(meetingTitle, `giinmeet-attendance-${meetingId.slice(0, 8)}`, readClassroomAttendance())}
+                    onEmpty={() => triggerToast('No attendance recorded yet in this browser.')}
+                  />
                   <span style={{ color: '#FDE68A', lineHeight: 1.45 }}>TikTok rules reminder: no copyrighted music, no offensive content, keep the panic button ready. Guests stay off stream until you bring them on.</span>
                 </div>
               </div>
@@ -13683,7 +13646,7 @@ ${interviewCode}`);
                 />
               )}
               {showRoomAssignments && (
-                <div style={{ position: 'fixed', inset: 0, zIndex: 400, background: 'var(--bg-main)', overflowY: 'auto' }}>
+                <div className="solid-mode-panel" style={{ position: 'fixed', inset: 0, zIndex: 400, overflowY: 'auto' }}>
                   <AssignmentsPanel onClose={() => setShowRoomAssignments(false)} />
                 </div>
               )}
@@ -15045,12 +15008,7 @@ ${interviewCode}`);
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                     <span style={{ fontSize: '0.75rem', fontWeight: 800, color: '#F1F5F9' }}>QUESTIONS ({qaQuestions.filter(q => !q.answered).length})</span>
                     {qaQuestions.length > 0 && (
-                      <button
-                        onClick={downloadQuestions}
-                        style={{ background: 'none', border: 'none', color: 'var(--color-accent)', cursor: 'pointer', fontSize: '0.72rem', fontWeight: 700, padding: '0.25rem 0' }}
-                      >
-                        Download questions
-                      </button>
+                      <TableDownloadMenu label="Download questions" variant="secondary" getData={questionsExportData} />
                     )}
                   </div>
                   {qaQuestions.filter(q => !q.answered).length === 0 ? (
@@ -17511,7 +17469,7 @@ ${interviewCode}`);
                   onClick={() => setShowMoreMenu(false)} 
                   style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, zIndex: 14000 }}
                 />
-                <div className="scroll-refined" style={{
+                <div className="scroll-refined solid-popover" style={{
                   position: window.innerWidth < 768 ? 'fixed' : 'absolute',
                   // 65px is the phone toolbar (~53px) plus a 12px gap:
                   // the 65px app bottom nav it used to clear is hidden

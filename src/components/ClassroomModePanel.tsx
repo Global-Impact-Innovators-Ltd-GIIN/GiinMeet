@@ -9,6 +9,8 @@
 import React, { useState } from 'react';
 import { ChevronLeft, ClipboardList, GraduationCap, MicOff, UserCheck, X } from 'lucide-react';
 import { t } from '../i18n';
+import { TableDownloadMenu } from './TableDownloadMenu';
+import { attendanceExportData } from '../utils/tableExport';
 
 export interface ClassroomAttendanceRow {
   key: string;
@@ -78,11 +80,20 @@ export const ClassroomModePanel: React.FC<ClassroomModePanelProps> = ({
   };
 
   return (
-    <div style={{ position: 'fixed', inset: 0, zIndex: 300, background: 'var(--bg-main)', overflowY: 'auto' }}>
+    <div className="solid-mode-panel" style={{ position: 'fixed', inset: 0, zIndex: 300, overflowY: 'auto' }}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', padding: '1.5rem 2rem', maxWidth: '960px', margin: '0 auto' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-          <button type="button" className="premium-btn premium-btn-secondary" style={{ padding: '0.4rem 0.6rem' }} onClick={onClose}>
-            <ChevronLeft size={15} /> {t('common.back')}
+          <button
+            type="button"
+            onClick={onClose}
+            style={{
+              display: 'inline-flex', alignItems: 'center', gap: '6px',
+              minHeight: '44px', padding: '0.55rem 1rem', borderRadius: '10px',
+              border: '1px solid rgba(250,189,2,0.6)', backgroundColor: 'rgba(250,189,2,0.14)',
+              color: '#FDE68A', fontWeight: 800, fontSize: '0.9rem', cursor: 'pointer',
+            }}
+          >
+            <ChevronLeft size={17} /> Back to meeting
           </button>
           <GraduationCap size={20} color="var(--color-accent)" />
           <h2 style={{ fontSize: '1.35rem', fontFamily: 'var(--font-heading)', margin: 0 }}>{t('classroom.title')}</h2>
@@ -94,7 +105,14 @@ export const ClassroomModePanel: React.FC<ClassroomModePanelProps> = ({
         <div className="glass-panel" style={{ padding: '1.25rem 1.5rem' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: '0.5rem' }}>
             <strong style={{ fontSize: '1rem' }}>{t('classroom.attendance')}</strong>
-            <span style={{ fontSize: '0.85rem', fontWeight: 700, color: '#6EE7B7' }}>{t('classroom.marked_auto')}</span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+              <span style={{ fontSize: '0.85rem', fontWeight: 700, color: '#6EE7B7' }}>{t('classroom.marked_auto')}</span>
+              <TableDownloadMenu
+                label="Download attendance"
+                variant="secondary"
+                getData={() => attendanceExportData(meetingTitle, 'giinmeet-attendance', attendance)}
+              />
+            </span>
           </div>
           <p style={{ fontSize: '0.9rem', color: 'var(--text-muted)', margin: '0.5rem 0 0' }}>
             {present.length} / {attendance.length} {t('classroom.present')}
