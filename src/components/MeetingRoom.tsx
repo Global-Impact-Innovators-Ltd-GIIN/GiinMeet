@@ -220,6 +220,10 @@ export interface PinnedChatMessage {
 // message never appears twice. Used by the chat poll, the post-send
 // reload, and the file-share reload alike.
 export const mergeChatWithPending = (dbMessages: ChatMessage[], prev: ChatMessage[]): ChatMessage[] => {
+  // A message this device already knows is its own stays on the
+  // right, whatever the fresh database mapping guessed.
+  const ownIds = new Set(prev.filter(m => m.self && m.id).map(m => m.id));
+  dbMessages = dbMessages.map(m => (m.id && ownIds.has(m.id) && !m.self ? { ...m, self: true } : m));
   const pending = prev.filter(m => m.pending && typeof m.id === 'string' && (m.id as string).startsWith('local-'));
   const unmatched = pending.filter(t => !dbMessages.some(d => d.sender === t.sender && d.text === t.text));
   return unmatched.length ? [...dbMessages, ...unmatched] : dbMessages;
@@ -2432,6 +2436,38 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   // dead whenever a guest was involved. Use this key for every
   // remote-control comparison and for naming the sharer.
   const myCanonicalKey = currentUser?.id || myParticipantRowId || myKey;
+  // Own chat messages sit on the right for everyone (Suku,
+  // 2026-12-11). A guest message row has no user_id, so the old
+  // mapping marked every guest message as someone else's and the
+  // whole chat sat on the left on the participant side. Own means:
+  // my account, my participant row (server broadcast), a message id
+  // this device sent, or, for a guest, my display name on a
+  // guest row.
+  const ownSentChatIds = (): string[] => {
+    try { return JSON.parse(localStorage.getItem(`giin_own_chat_ids_${meetingId}`) || '[]'); } catch (e) { return []; }
+  };
+  const rememberOwnChatId = (id?: string) => {
+    if (!id) return;
+    try {
+      const ids = [...ownSentChatIds().filter((x: string) => x !== id), id].slice(-200);
+      localStorage.setItem(`giin_own_chat_ids_${meetingId}`, JSON.stringify(ids));
+    } catch (e) { /* name matching still applies */ }
+  };
+  const isOwnChatMessage = (msg: any): boolean => {
+    if (!msg) return false;
+    if (currentUser && msg.user_id && msg.user_id === currentUser.id) return true;
+    if (msg.sender_row_id && myParticipantRowId && msg.sender_row_id === myParticipantRowId) return true;
+    if (msg.id && ownSentChatIds().includes(msg.id)) return true;
+    if (!currentUser && !msg.user_id && msg.sender_name) {
+      let ownName = '';
+      try {
+        ownName = localStorage.getItem(`admitted_meeting_name_${meetingId}`)
+          || localStorage.getItem(`giin_display_name_${meetingId}`) || '';
+      } catch (e) { /* no stored name */ }
+      if (ownName && String(msg.sender_name).trim().toLowerCase() === ownName.trim().toLowerCase()) return true;
+    }
+    return false;
+  };
   // Removed screen: host re-invite flips our row back to Admitted.
   const [reinvited, setReinvited] = useState(false);
   useEffect(() => {
@@ -5932,7 +5968,7 @@ ${interviewCode}`);
         const list = await giinApi.getMeetingChat(meetingId);
         if (list) {
           const mapped = list.map((msg: any) => {
-            const isSelf = currentUser ? (msg.user_id === currentUser.id) : false;
+            const isSelf = isOwnChatMessage(msg);
             return {
               id: msg.id,
               sender: msg.sender_name,
@@ -5972,7 +6008,7 @@ ${interviewCode}`);
         (payload: any) => {
           const msg = payload.new;
           if (msg && msg.thread_id === meetingId) {
-            const isSelf = currentUser ? (msg.user_id === currentUser.id) : false;
+            const isSelf = isOwnChatMessage(msg);
             const mappedMsg = {
               id: msg.id,
               sender: msg.sender_name,
@@ -6892,7 +6928,7 @@ ${interviewCode}`);
           sender: msg.sender_name,
           text: msg.text,
           time: new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          self: currentUser ? (msg.user_id === currentUser.id) : (!!msg.sender_row_id && msg.sender_row_id === myParticipantRowId)
+          self: isOwnChatMessage(msg)
         };
         setMessages(prev => {
           if (prev.some(m => (m as any).id === mappedMsg.id)) return prev;
@@ -8925,7 +8961,7 @@ ${interviewCode}`);
             sender: msg.sender_name,
             text: msg.text,
             time: new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-            self: currentUser ? (msg.user_id === currentUser.id) : false
+            self: isOwnChatMessage(msg)
           })), prev));
         }
       } catch (e) { /* the list stays as it is, the next poll retries */ }
@@ -10238,7 +10274,8 @@ ${interviewCode}`);
     triggerToast(`Uploading ${file.name}…`);
     try {
       const { name, path } = await giinApi.uploadMeetingChatFile(meetingId, file);
-      await giinApi.sendMeetingChat(meetingId, t('room.file_message', { v1: name, v2: path }));
+      const sentFile = await giinApi.sendMeetingChat(meetingId, t('room.file_message', { v1: name, v2: path }));
+      rememberOwnChatId(sentFile?.id);
       const list = await giinApi.getMeetingChat(meetingId);
       if (list) {
         setMessages(prev => mergeChatWithPending(list.map((msg: { id?: string; user_id: string; sender_name: string; text: string; created_at: string }) => ({
@@ -10246,7 +10283,7 @@ ${interviewCode}`);
           sender: msg.sender_name,
           text: msg.text,
           time: new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          self: currentUser ? (msg.user_id === currentUser.id) : false
+          self: isOwnChatMessage(msg)
         })), prev));
       }
     } catch (err: any) {
@@ -10416,6 +10453,7 @@ ${interviewCode}`);
 
     try {
       const sent = await giinApi.sendMeetingChat(meetingId, text);
+      rememberOwnChatId(sent?.id);
       // Resolve the optimistic copy from the server row at once, so
       // Sending never sticks even if the list reload is slow.
       if (sent?.id) {
@@ -10432,7 +10470,7 @@ ${interviewCode}`);
       const list = await giinApi.getMeetingChat(meetingId);
       if (list) {
         const mapped = list.map((msg: { id?: string; user_id: string; sender_name: string; text: string; created_at: string }) => {
-          const isSelf = currentUser ? (msg.user_id === currentUser.id) : false;
+          const isSelf = isOwnChatMessage(msg);
           return {
             id: msg.id,
             sender: msg.sender_name,
