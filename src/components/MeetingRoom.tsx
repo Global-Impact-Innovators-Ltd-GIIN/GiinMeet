@@ -1459,7 +1459,7 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   // processed track must never stop this raw source track: stopping it
   // starves the segmenter, the watchdog then tears the effect down and
   // the camera is left off (the 2026-12-11 background bug).
-  const bgFxSessionRef = useRef<{ track: MediaStreamTrack; stop: () => void; setBlurStrength?: (px: number) => void; setTouchUp?: (strength: number) => void; setBackdrop?: (variant: GiinBackdropVariant) => void } | null>(null);
+  const bgFxSessionRef = useRef<{ track: MediaStreamTrack; stop: () => void; setBlurStrength?: (px: number) => void; setTouchUp?: (strength: number) => void; setBackdrop?: (variant: GiinBackdropVariant) => void; setBackdropStrength?: (strength: number) => void } | null>(null);
   const bgFxRawTrackRef = useRef<MediaStreamTrack | null>(null);
   const livekitRoomRef = useRef<any>(null);
   // The room slug/id of the LiveKit room we minted for, so the token
@@ -1913,6 +1913,7 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   const [bgBlurStrength, setBgBlurStrength] = useState(14);
   const [bgTouchUp, setBgTouchUp] = useState(0);
   const [bgBackdrop, setBgBackdrop] = useState<GiinBackdropVariant>('navy');
+  const [bgStrength, setBgStrength] = useState(100);
   const [bgFxStatus, setBgFxStatus] = useState<string | null>(null);
   // Brief gold outline on the Background section when it is opened
   // straight from the hover icon on the local tile, so the eye lands
@@ -9284,7 +9285,7 @@ ${interviewCode}`);
         // The model failed mid-call: fall back to the normal camera.
         void disableBackgroundFx();
         triggerToast(t('room.the_background_effect_stopped_your'));
-      }, { image: imageElement, blurStrength: bgBlurStrength, touchUp: bgTouchUp, backdrop: backdropOverride || bgBackdrop });
+      }, { image: imageElement, blurStrength: bgBlurStrength, touchUp: bgTouchUp, backdrop: backdropOverride || bgBackdrop, backdropStrength: bgStrength / 100 });
       if (token !== bgFxEnableTokenRef.current) {
         try { session.stop(); } catch (e) { /* ignore */ }
         return;
@@ -15411,6 +15412,24 @@ ${interviewCode}`);
                     Generated on this device from your words, in navy and gold. Try beach, mountains, city, forest, classroom or starry night. No external AI service is used.
                   </span>
                 </div>
+                {/* Gallery strength slider, live while a backdrop is on. */}
+                <label style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+                  Strength {bgStrength}%
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={bgStrength}
+                    aria-label="Strength"
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      setBgStrength(v);
+                      bgFxSessionRef.current?.setBackdropStrength?.(v / 100);
+                    }}
+                    style={{ width: '100%', accentColor: 'var(--color-accent)', minHeight: '32px' }}
+                  />
+                </label>
                 {/* Blur strength slider, live while blur is on. */}
                 <label style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>
                   Blur strength {bgBlurStrength}px

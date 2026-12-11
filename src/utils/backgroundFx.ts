@@ -347,7 +347,9 @@ export const startBackgroundFx = async (
   const brandingCtx = brandingCanvas.getContext('2d');
   const erodeCanvas = makeCanvas();
   const erodeCtx = erodeCanvas.getContext('2d');
-  if (!ctx || !bgCtx || !personCtx || !maskCtx || !inputCtx || !backdropCtx || !brandingCtx || !erodeCtx) {
+  const prevMaskCanvas = makeCanvas();
+  const prevMaskCtx = prevMaskCanvas.getContext('2d');
+  if (!ctx || !bgCtx || !personCtx || !maskCtx || !inputCtx || !backdropCtx || !brandingCtx || !erodeCtx || !prevMaskCtx) {
     throw new Error('Background effects are not available in this browser, your video stays normal.');
   }
 
@@ -359,6 +361,7 @@ export const startBackgroundFx = async (
   let blurStrengthPx = Math.min(30, Math.max(4, options?.blurStrength ?? 14));
   let touchUpStrength = Math.min(1, Math.max(0, options?.touchUp ?? 0));
   let backdropVariant: GiinBackdropVariant = options?.backdrop ?? 'navy';
+  let backdropStrength = Math.min(1, Math.max(0, options?.backdropStrength ?? 1));
   let frameErrorReported = false;
   let firstFrameDone = false;
   let lastResultAt = 0;
@@ -396,6 +399,7 @@ export const startBackgroundFx = async (
     drawBrandingOverlay(brandingCtx, width, height);
     logoRedraw = () => drawBrandingOverlay(brandingCtx, width, height);
     erodeCanvas.width = personWidth; erodeCanvas.height = personHeight;
+    prevMaskCanvas.width = personWidth; prevMaskCanvas.height = personHeight;
     backdropDirty = true;
     ctx.imageSmoothingQuality = 'low';
     personCtx.imageSmoothingQuality = 'low';
@@ -427,6 +431,14 @@ export const startBackgroundFx = async (
   let outTrack: MediaStreamTrack | null = null;
 
   const segmenter = createSegmenter();
+  // Gallery perfection (Suku, 2026-12-11): the landscape model
+  // (selection 1) segments the full body more cleanly than the
+  // square model. Use it for gallery and photo modes when the
+  // device looks strong; tiers still step down if it cannot hold.
+  try {
+    const strong = (!nav.hardwareConcurrency || nav.hardwareConcurrency > 4) && (!nav.deviceMemory || nav.deviceMemory > 4);
+    segmenter?.setOptions({ modelSelection: mode !== 'blur' && strong ? 1 : 0 });
+  } catch (e) { /* square model stays */ }
   if (!segmenter) {
     throw new Error('Background effects could not be loaded, your video stays normal.');
   }
@@ -449,7 +461,19 @@ export const startBackgroundFx = async (
           }
           backdropDirty = false;
         }
-        ctx.drawImage(backdropCanvas, 0, 0);
+        if (backdropStrength < 1) {
+          // Strength below full: blurred real room underneath, the
+          // gallery backdrop blended over it at the chosen strength.
+          bgCtx.filter = `blur(${Math.max(2, Math.round(blurStrengthPx * (bgWidth / width)))}px)`;
+          bgCtx.drawImage(video, 0, 0, bgWidth, bgHeight);
+          bgCtx.filter = 'none';
+          ctx.drawImage(bgCanvas, 0, 0, width, height);
+          ctx.globalAlpha = backdropStrength;
+          ctx.drawImage(backdropCanvas, 0, 0);
+          ctx.globalAlpha = 1;
+        } else {
+          ctx.drawImage(backdropCanvas, 0, 0);
+        }
       }
       // Person cutout. Fast path: the mask alpha is the person, so
       // destination-in does the whole cutout on the GPU. The old
@@ -466,21 +490,38 @@ export const startBackgroundFx = async (
       maskCtx.globalCompositeOperation = 'source-over';
       maskCtx.clearRect(0, 0, personWidth, personHeight);
       maskCtx.drawImage(results.segmentationMask, 0, 0, personWidth, personHeight);
-      // Erode the mask by about a pixel: intersecting the mask with
-      // shifted copies of itself shaves the bright background fringe
-      // off the person's edge. That fringe, feathered and upscaled,
-      // was the white halo around head and body (Suku, 2026-12-11).
-      // No blur feather either: the upscale smooths the edge into
-      // the blurred background with no light rim.
+      // Mask refinement (Suku, 2026-12-11, background perfection).
+      // Blur mode erodes about a pixel to kill the white halo.
+      // Gallery and photo modes do the opposite: dilate the person
+      // mask (union of shifted copies) so the backdrop never eats
+      // into the body, then blend the previous frame mask in to
+      // stop edge flicker and fighting. The person is protected,
+      // the background stays at the background.
       erodeCtx.globalCompositeOperation = 'source-over';
       erodeCtx.clearRect(0, 0, personWidth, personHeight);
       erodeCtx.drawImage(maskCanvas, 0, 0);
-      maskCtx.globalCompositeOperation = 'destination-in';
-      maskCtx.drawImage(erodeCanvas, 1, 0);
-      maskCtx.drawImage(erodeCanvas, -1, 0);
-      maskCtx.drawImage(erodeCanvas, 0, 1);
-      maskCtx.drawImage(erodeCanvas, 0, -1);
+      if (mode === 'blur') {
+        maskCtx.globalCompositeOperation = 'destination-in';
+        maskCtx.drawImage(erodeCanvas, 1, 0);
+        maskCtx.drawImage(erodeCanvas, -1, 0);
+        maskCtx.drawImage(erodeCanvas, 0, 1);
+        maskCtx.drawImage(erodeCanvas, 0, -1);
+      } else {
+        maskCtx.globalCompositeOperation = 'lighter';
+        maskCtx.drawImage(erodeCanvas, 1, 0);
+        maskCtx.drawImage(erodeCanvas, -1, 0);
+        maskCtx.drawImage(erodeCanvas, 0, 1);
+        maskCtx.drawImage(erodeCanvas, 0, -1);
+        // Temporal smoothing: last frame mask at low weight.
+        maskCtx.globalAlpha = 0.35;
+        maskCtx.drawImage(prevMaskCanvas, 0, 0);
+        maskCtx.globalAlpha = 1;
+      }
       maskCtx.globalCompositeOperation = 'source-over';
+      // Remember this mask for the next frame.
+      prevMaskCtx.globalCompositeOperation = 'source-over';
+      prevMaskCtx.clearRect(0, 0, personWidth, personHeight);
+      prevMaskCtx.drawImage(maskCanvas, 0, 0);
       if (maskHasAlpha === null) {
         // Probe once: any non-opaque pixel means alpha carries the
         // person. Corners are background in normal framing, so this
@@ -642,5 +683,6 @@ export const startBackgroundFx = async (
     setBlurStrength: (px: number) => { blurStrengthPx = Math.min(30, Math.max(4, px)); },
     setTouchUp: (strength: number) => { touchUpStrength = Math.min(1, Math.max(0, strength)); },
     setBackdrop: (variant: GiinBackdropVariant) => { backdropVariant = variant; backdropDirty = true; },
+    setBackdropStrength: (strength: number) => { backdropStrength = Math.min(1, Math.max(0, strength)); },
   };
 };
