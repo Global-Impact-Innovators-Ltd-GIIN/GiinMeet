@@ -1482,7 +1482,7 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   // processed track must never stop this raw source track: stopping it
   // starves the segmenter, the watchdog then tears the effect down and
   // the camera is left off (the 2026-12-11 background bug).
-  const bgFxSessionRef = useRef<{ track: MediaStreamTrack; stop: () => void; setBlurStrength?: (px: number) => void; setTouchUp?: (strength: number) => void; setBackdrop?: (variant: GiinBackdropVariant) => void; setBackdropStrength?: (strength: number) => void } | null>(null);
+  const bgFxSessionRef = useRef<{ track: MediaStreamTrack; previewTrack?: MediaStreamTrack | null; stop: () => void; setBlurStrength?: (px: number) => void; setTouchUp?: (strength: number) => void; setBackdrop?: (variant: GiinBackdropVariant) => void; setBackdropStrength?: (strength: number) => void } | null>(null);
   const bgFxRawTrackRef = useRef<MediaStreamTrack | null>(null);
   const livekitRoomRef = useRef<any>(null);
   // The room slug/id of the LiveKit room we minted for, so the token
@@ -1933,6 +1933,10 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   const [showLowBandwidthSuggestion, setShowLowBandwidthSuggestion] = useState(false);
   // Phase B (16): blur / virtual background state.
   const [bgFxMode, setBgFxMode] = useState<BackgroundFxMode>('none');
+  // Mirrored local preview while an effect runs, so the self view
+  // never flips when blur or a background turns on or off. The
+  // published track stays true orientation for everyone else.
+  const [bgFxPreviewStream, setBgFxPreviewStream] = useState<MediaStream | null>(null);
   const [bgBlurStrength, setBgBlurStrength] = useState(14);
   const [bgTouchUp, setBgTouchUp] = useState(0);
   const [bgBackdrop, setBgBackdrop] = useState<GiinBackdropVariant>('navy');
@@ -2333,6 +2337,21 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   // dead whenever a guest was involved. Use this key for every
   // remote-control comparison and for naming the sharer.
   const myCanonicalKey = currentUser?.id || myParticipantRowId || myKey;
+  // Removed screen: host re-invite flips our row back to Admitted.
+  const [reinvited, setReinvited] = useState(false);
+  useEffect(() => {
+    if (endedState?.reason !== 'removed' || !myParticipantRowId) return;
+    let alive = true;
+    const check = async () => {
+      try {
+        const status = await giinApi.checkParticipantStatus(myParticipantRowId);
+        if (alive && status === 'Admitted') setReinvited(true);
+      } catch (e) { /* keep waiting */ }
+    };
+    check();
+    const id = setInterval(check, 3000);
+    return () => { alive = false; clearInterval(id); };
+  }, [endedState?.reason, myParticipantRowId]);
 
 
   // ------------------------------------------------------------------
@@ -9410,6 +9429,7 @@ ${interviewCode}`);
       }
       bgFxSessionRef.current = session;
       bgFxRawTrackRef.current = raw;
+      setBgFxPreviewStream(session.previewTrack ? new MediaStream([session.previewTrack]) : null);
       setBgFxMode(mode);
       // Phase 3 (A4): the choice is per user, saved on this device, so
       // the pre-join check can apply it again next time.
@@ -9419,6 +9439,7 @@ ${interviewCode}`);
     } catch (e: any) {
       setBgFxStatus(null);
       setBgFxMode('none');
+      setBgFxPreviewStream(null);
       // A load cancelled by the user (token moved on) is not an error
       // worth a toast: the video is already normal.
       if (token === bgFxEnableTokenRef.current) {
@@ -9435,6 +9456,7 @@ ${interviewCode}`);
     const raw = bgFxRawTrackRef.current;
     bgFxSessionRef.current = null;
     bgFxRawTrackRef.current = null;
+    setBgFxPreviewStream(null);
     if (session) {
       try { session.stop(); } catch (e) { /* ignore */ }
     }
@@ -10333,7 +10355,11 @@ ${interviewCode}`);
   // Files tab of the chat center.
   const fileMessages = messages.filter(m => FILE_MESSAGE_REGEX.test(m.text));
 
-  const isDirectCall = isP2PCall && participants.length <= 1 && !isScreenSharing && !Object.keys(peerStates).some(k => peerStates[k].isScreenSharing);
+  const liveParticipants = participants.filter(p => {
+    const keys = [p.userId, p.id].filter(Boolean) as string[];
+    return keys.some(k => livekitParticipantIds.has(k) || activePeerKeys.includes(k) || !!peerStates[k]);
+  });
+  const isDirectCall = isP2PCall && liveParticipants.length <= 1 && !isScreenSharing && !Object.keys(peerStates).some(k => peerStates[k].isScreenSharing);
 
   // Fix Round 6 (Phase 6), the ended screen. Rendered BEFORE the
   // minimised branch so a minimised participant sees it too. The media
@@ -10387,10 +10413,10 @@ ${interviewCode}`);
         <div style={{ width: '64px', height: '64px', borderRadius: '50%', backgroundColor: 'rgba(239, 68, 68, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           <PhoneOff size={28} color="#EF4444" />
         </div>
-        <h2 style={{ margin: 0, fontSize: '1.5rem', fontWeight: 800 }}>{endedState.reason === 'removed' ? 'You were removed from this meeting' : endedState.reason === 'interview-ended' ? t('interview.the_interview_has_ended') : 'This meeting has ended'}</h2>
+        <h2 style={{ margin: 0, fontSize: '1.5rem', fontWeight: 800 }}>{endedState.reason === 'removed' ? 'Removed by host.' : endedState.reason === 'interview-ended' ? t('interview.the_interview_has_ended') : 'This meeting has ended'}</h2>
         <p style={{ margin: 0, fontSize: '0.95rem', color: 'var(--text-muted)', maxWidth: '420px', lineHeight: 1.5 }}>
           {endedState.reason === 'removed'
-            ? 'The host removed you from this meeting. You can\'t rejoin with this link unless the host invites you back.'
+            ? (reinvited ? 'The host invited you back.' : 'Wait for the host to re-invite you.')
             : endedState.reason === 'interview-ended'
             ? t('interview.thank_you_for_your_time_the_interviewers_will_be_in_touch')
             : endedState.reason === 'you-ended'
@@ -10508,6 +10534,15 @@ ${interviewCode}`);
         )}
         {reportSent && (
           <span style={{ fontSize: '0.85rem', color: '#10B981', fontWeight: 600 }}>{t('room.report_sent_the_superadmin_will')}</span>
+        )}
+        {endedState.reason === 'removed' && reinvited && (
+          <button
+            onClick={() => window.location.reload()}
+            className="premium-btn premium-btn-primary"
+            style={{ marginTop: '0.5rem', height: '44px', padding: '0 1.5rem', fontSize: '0.9rem', fontWeight: 700, borderRadius: '8px', cursor: 'pointer' }}
+          >
+            Rejoin
+          </button>
         )}
         {currentUser?.email === 'guest@phone.giinmeet.com' ? (
           <>
@@ -11128,13 +11163,13 @@ ${interviewCode}`);
             <ScreenshotShieldPill enabled={interviewScreenshotOn} />
           )}
           {/* Participant count */}
-          <Tooltip label={t('room.people_in_this_meeting_including', { v1: participants.length + 1 })} tapMode="activate">
+          <Tooltip label={t('room.people_in_this_meeting_including', { v1: liveParticipants.length + 1 })} tapMode="activate">
           <span
             style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', color: '#F1F5F9', fontWeight: 600 }}
-            aria-label={t('room.people_in_this_meeting_including', { v1: participants.length + 1 })}
+            aria-label={t('room.people_in_this_meeting_including', { v1: liveParticipants.length + 1 })}
           >
             <Users size={14} color="var(--color-accent)" />
-            {participants.length + 1}
+            {liveParticipants.length + 1}
           </span>
           </Tooltip>
           {/* Meeting duration countdown: everyone sees the time
@@ -11507,9 +11542,9 @@ ${interviewCode}`);
             overflow: 'hidden'
           }}>
             {/* Full-bleed Remote Participant Video/Avatar */}
-            {participants.length === 1 ? (
+            {liveParticipants.length === 1 ? (
               (() => {
-                const p = participants[0];
+                const p = liveParticipants[0];
                 const peerKey = p.userId || p.id;
                 const tile = getRemoteTileState(peerKey);
                 const hasConnection = tile.isPresent;
@@ -11681,7 +11716,7 @@ ${interviewCode}`);
               {renderLocalTileHoverControls()}
               {isVideoOn && stream && localCameraLive ? (
                 <video 
-                  ref={el => attachTileVideo(el, 'local', stream)}
+                  ref={el => attachTileVideo(el, 'local', bgFxPreviewStream || stream)}
                   autoPlay
                   playsInline
                   muted
@@ -11690,7 +11725,7 @@ ${interviewCode}`);
                     height: '100%',
                     objectFit: 'cover',
                         objectPosition: '50% 30%',
-                    transform: bgFxMode === 'none' ? 'scaleX(-1)' : 'none', /* effect composite must not mirror: backdrop GIIN MEET text would flip and jump right (Suku, 2026-12-11) */
+                    transform: bgFxMode === 'none' ? 'scaleX(-1)' : 'none', /* no effect: mirror self view. Effect: preview stream is already mirrored, branding readable (Suku, 2026-12-11) */
                     display: isVideoOn ? 'block' : 'none',
                     filter: videoFilter === 'blur' ? 'blur(6px)' : videoFilter === 'sepia' ? 'sepia(0.8)' : videoFilter === 'grayscale' ? 'grayscale(1)' : videoFilter === 'warm' ? 'sepia(0.3) hue-rotate(-10deg) saturate(1.4)' : videoFilter === 'cyberpunk' ? 'hue-rotate(90deg) saturate(1.5)' : 'none'
                   }}
@@ -11712,7 +11747,7 @@ ${interviewCode}`);
               </div>
             </div>
           </div>
-        ) : participants.length === 0 && !isScreenSharing ? (
+        ) : liveParticipants.length === 0 && !isScreenSharing ? (
           /* Professional Fintech boardroom details dashboard when alone in a meeting (and not sharing your screen -- sharing uses the main screen-share layout below) */
           <div className="scroll-refined-dark" style={{
             flex: 1,
@@ -11747,7 +11782,7 @@ ${interviewCode}`);
                 {isVideoOn && stream && localCameraLive ? (
                   <>
                     <video 
-                      ref={el => attachTileVideo(el, 'local', stream)}
+                      ref={el => attachTileVideo(el, 'local', bgFxPreviewStream || stream)}
                       autoPlay 
                       playsInline 
                       muted 
@@ -11756,7 +11791,7 @@ ${interviewCode}`);
                         height: '100%', 
                         objectFit: 'cover',
                         objectPosition: '50% 30%', 
-                        transform: bgFxMode === 'none' ? 'scaleX(-1)' : 'none', /* effect composite must not mirror: backdrop GIIN MEET text would flip and jump right (Suku, 2026-12-11) */
+                        transform: bgFxMode === 'none' ? 'scaleX(-1)' : 'none', /* no effect: mirror self view. Effect: preview stream is already mirrored, branding readable (Suku, 2026-12-11) */
                         filter: `${videoFilter === 'blur' ? 'blur(6px)' : videoFilter === 'sepia' ? 'sepia(0.8)' : videoFilter === 'grayscale' ? 'grayscale(1)' : videoFilter === 'warm' ? 'sepia(0.3) hue-rotate(-10deg) saturate(1.4)' : videoFilter === 'cyberpunk' ? 'hue-rotate(90deg) saturate(1.5)' : 'none'} ${isStudioLightEnabled ? 'brightness(1.15) contrast(1.05) saturate(1.1)' : ''}`
                       }} 
                     />
@@ -11840,7 +11875,7 @@ ${interviewCode}`);
             // (for everyone in the room), then your own pin, then whoever
             // is speaking, else the first remote participant, else
             // yourself. It drives speaker view AND side-by-side view.
-            const remotePeerKeys = participants
+            const remotePeerKeys = liveParticipants
               .filter(p => (p.userId || p.id) !== myKey)
               .map(p => p.userId || p.id);
             // Phase 3 (A6): the speaker now includes you, not only
@@ -11880,7 +11915,7 @@ ${interviewCode}`);
             // the stage. Only the tiles that fit the stage show, the
             // rest sit on later pages. The participants panel is
             // untouched and still lists everyone.
-            const totalTiles = participants.length + 1;
+            const totalTiles = liveParticipants.length + 1;
             const isPhoneStage = viewportSize.width < 768;
             const panelWidth = activePanel !== 'none' && !isPhoneStage ? 340 : 0;
             const stageWidth = Math.max(280, viewportSize.width - panelWidth - (isPhoneStage ? 16 : 48));
@@ -11984,7 +12019,7 @@ ${interviewCode}`);
                 {isVideoOn && stream && localCameraLive ? (
                   <>
                     <video 
-                      ref={el => attachTileVideo(el, 'local', stream)}
+                      ref={el => attachTileVideo(el, 'local', bgFxPreviewStream || stream)}
                       autoPlay 
                       playsInline 
                       muted 
@@ -11993,7 +12028,7 @@ ${interviewCode}`);
                         height: '100%', 
                         objectFit: 'cover',
                         objectPosition: '50% 30%', 
-                        transform: bgFxMode === 'none' ? 'scaleX(-1)' : 'none', /* effect composite must not mirror: backdrop GIIN MEET text would flip and jump right (Suku, 2026-12-11) */
+                        transform: bgFxMode === 'none' ? 'scaleX(-1)' : 'none', /* no effect: mirror self view. Effect: preview stream is already mirrored, branding readable (Suku, 2026-12-11) */
                         filter: `${videoFilter === 'blur' ? 'blur(6px)' : videoFilter === 'sepia' ? 'sepia(0.8)' : videoFilter === 'grayscale' ? 'grayscale(1)' : videoFilter === 'warm' ? 'sepia(0.3) hue-rotate(-10deg) saturate(1.4)' : videoFilter === 'cyberpunk' ? 'hue-rotate(90deg) saturate(1.5)' : 'none'} ${isStudioLightEnabled ? 'brightness(1.15) contrast(1.05) saturate(1.1)' : ''}`
                       }} 
                     />
@@ -12090,7 +12125,7 @@ ${interviewCode}`);
             );
 
             // Render remote video cards
-            const remoteVideoCards = participants
+            const remoteVideoCards = liveParticipants
               .filter(p => (p.userId || p.id) !== myKey)
               .map(p => {
                 const peerKey = p.userId || p.id;
@@ -12652,8 +12687,8 @@ ${interviewCode}`);
                           </div>
                         </div>
                       )}
-                      <div className={`meeting-tiles${participants.length === 0 && layoutMode === 'grid' ? ' solo-tiles' : ''}${layoutMode === 'grid' ? ' fit-grid' : ''}`} style={{
-                        margin: participants.length === 0 && layoutMode === 'grid' ? 'auto' : '0 auto',
+                      <div className={`meeting-tiles${liveParticipants.length === 0 && layoutMode === 'grid' ? ' solo-tiles' : ''}${layoutMode === 'grid' ? ' fit-grid' : ''}`} style={{
+                        margin: liveParticipants.length === 0 && layoutMode === 'grid' ? 'auto' : '0 auto',
                         flexShrink: 0,
                         width: '100%',
                         height: layoutMode === 'grid' ? `${fitAvailH}px` : undefined,
@@ -13698,7 +13733,7 @@ ${interviewCode}`);
             zIndex: 5
           }}>
             <div className="flex-between" style={{ padding: '1rem 1.25rem', borderBottom: '1px solid #1E293B' }}>
-              <h4 style={{ color: 'white', fontFamily: 'var(--font-heading)' }}>Participants ({participants.length + 1}{roomCapacity ? ` / ${roomCapacity}` : ''})</h4>
+              <h4 style={{ color: 'white', fontFamily: 'var(--font-heading)' }}>Participants ({liveParticipants.length + 1}{roomCapacity ? ` / ${roomCapacity}` : ''})</h4>
               <button 
                 onClick={() => setActivePanel('none')}
                 className="panel-close-btn" aria-label={t('room.close_panel')}
@@ -13901,7 +13936,7 @@ ${interviewCode}`);
               </div>
 
               {/* Other participants */}
-              {participants.map(p => (
+              {liveParticipants.map(p => (
                 <div key={p.id} className="flex-between" style={{ padding: '0.5rem 0', borderBottom: '1px solid rgba(255,255,255,0.02)', flexWrap: 'wrap', rowGap: '0.5rem' }}>
                   <div
                     style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', minWidth: 0, flex: '1 1 140px', cursor: 'pointer' }}

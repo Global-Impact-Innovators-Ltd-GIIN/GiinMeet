@@ -4,6 +4,7 @@ import { checkRateLimit, readJsonBody } from '../../_lib/security';
 import { isUserBlocked } from '../../_lib/phaseD';
 import { preassignName } from '../../_lib/hostPerms';
 import { withinRejoinGrace } from '../../_lib/rejoinGrace';
+import { isRemovedPerson } from '../../_lib/removed';
 
 // Round 9 (9A): reactivate a participant's existing row on rejoin,
 // server-side (the admission lockdown blocks client status writes, so
@@ -82,12 +83,13 @@ export async function POST(req: NextRequest) {
         .maybeSingle();
       row = data as any;
     }
-    if (!row && accessToken) {
+    if (accessToken) {
       const { data: { user }, error: userError } = await admin.auth.getUser(accessToken);
       if (userError || !user) {
         return NextResponse.json({ error: 'UNAUTHORIZED', message: 'Your session is invalid or has expired. Please sign in again.' }, { status: 401 });
       }
       verifiedUserId = user.id;
+      if (!row) {
       const { data } = await admin
         .from('meeting_participants')
         .select('id, name, status, user_id, role, updated_at')
@@ -107,7 +109,7 @@ export async function POST(req: NextRequest) {
           .eq('name', preassignName(user.email))
           .in('role', ['CoHost', 'Moderator'])
           .maybeSingle();
-        if (pre) {
+        if (pre && !(await isRemovedPerson(admin, meetingId, { userId: user.id }))) {
           const display = (name && typeof name === 'string') ? name
             : (user.user_metadata?.name as string) || user.email;
           const { data: claimed } = await admin
@@ -119,6 +121,18 @@ export async function POST(req: NextRequest) {
           if (claimed) return NextResponse.json({ found: true, row: claimed });
         }
       }
+      }
+    }
+    // Removed rule: registry or Removed row blocks every path,
+    // fresh join, rejoin grace and open meeting included. A guest
+    // fresh join matches on the name they join with.
+    const removedWho = {
+      rowId: row?.id || (typeof participantRowId === 'string' ? participantRowId : null),
+      userId: verifiedUserId || row?.user_id || null,
+      guestName: !verifiedUserId ? ((typeof name === 'string' && name) || row?.name || null) : null,
+    };
+    if (row?.status === 'Removed' || await isRemovedPerson(admin, meetingId, removedWho)) {
+      return NextResponse.json({ error: 'REMOVED', message: 'Removed by host.' }, { status: 403 });
     }
     if (!row) return NextResponse.json({ found: false });
     // One identity per person: stale duplicate rows for this account
@@ -152,7 +166,7 @@ export async function POST(req: NextRequest) {
       }
     }
     if (row.status === 'Removed') {
-      return NextResponse.json({ error: 'REMOVED', message: 'You were removed from this meeting by the host.' }, { status: 403 });
+      return NextResponse.json({ error: 'REMOVED', message: 'Removed by host.' }, { status: 403 });
     }
 
     const requested = (status === 'Admitted' || status === 'Waiting' || status === 'Declined')

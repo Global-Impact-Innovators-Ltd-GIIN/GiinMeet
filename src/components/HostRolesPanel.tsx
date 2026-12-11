@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { supabase } from '../supabaseClient';
+import { supabase, giinApi } from '../supabaseClient';
 
 // Host controls: pre-assign co-host / moderator by email, and the
 // permission matrix for each role. Short labels, solid panel.
@@ -49,6 +49,7 @@ export default function HostRolesPanel({ meetingId, isHost, onToast }: {
 }) {
   const [perms, setPerms] = useState<Perms | null>(null);
   const [preassigned, setPreassigned] = useState<any[]>([]);
+  const [removed, setRemoved] = useState<any[]>([]);
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<'CoHost' | 'Moderator'>('CoHost');
   const [busy, setBusy] = useState(false);
@@ -61,6 +62,7 @@ export default function HostRolesPanel({ meetingId, isHost, onToast }: {
       const data = await callHostControls(meetingId, { action: 'get' });
       setPerms(data.perms);
       setPreassigned(data.preassigned || []);
+      setRemoved(data.removed || []);
     } catch { /* panel stays quiet until host */ }
   }, [meetingId]);
 
@@ -94,6 +96,17 @@ export default function HostRolesPanel({ meetingId, isHost, onToast }: {
       load();
     } catch (e: any) {
       onToast(e?.message || 'Could not save.');
+    } finally { setBusy(false); }
+  };
+
+  const reinvite = async (row: any) => {
+    setBusy(true);
+    try {
+      await giinApi.admitParticipant(meetingId, row.id, 'Admitted');
+      onToast('Re-invited. They can join now.');
+      load();
+    } catch (e: any) {
+      onToast(e?.message || 'Could not re-invite.');
     } finally { setBusy(false); }
   };
 
@@ -152,6 +165,25 @@ export default function HostRolesPanel({ meetingId, isHost, onToast }: {
           </div>
         )}
       </div>
+
+      {removed.length > 0 && (
+        <div>
+          <div style={head}>REMOVED</div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+            {removed.map((r: any) => (
+              <div key={r.id} style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', padding: '0.45rem 0.6rem', borderRadius: '8px', backgroundColor: '#16213A', border: '1px solid #1E293B' }}>
+                <span style={{ flex: '1 1 auto', minWidth: 0, color: 'white', fontSize: '0.82rem', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {r.name || 'Participant'}
+                </span>
+                <button type="button" onClick={() => reinvite(r)} disabled={busy}
+                  style={{ padding: '0.3rem 0.55rem', borderRadius: '6px', border: 'none', backgroundColor: 'rgba(16,185,129,0.15)', color: '#10B981', fontSize: '0.72rem', fontWeight: 800, cursor: 'pointer' }}>
+                  Re-invite
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div>
         <div style={head}>WHAT EACH ROLE CAN DO</div>

@@ -4,6 +4,7 @@ import { tierForProfile, TIER_LIMITS, TIER_LABELS } from '../../../../src/utils/
 import { checkRateLimit, readJsonBody } from '../../_lib/security';
 import { isUserBlocked } from '../../_lib/phaseD';
 import { hasPerm } from '../../_lib/hostPerms';
+import { clearRemoved } from '../../_lib/removed';
 
 // Admit or decline a waiting-room participant, server-side. (Fix
 // Round 7, finding #4: admission used to be a direct client-side row
@@ -144,11 +145,13 @@ export async function POST(req: NextRequest) {
     let isHost = false;
     let isCoHost = false;
     let callerRoleName: 'CoHost' | 'Moderator' | null = null;
+    let callerUserId: string | null = null;
     if (accessToken) {
       const { data: { user }, error: userError } = await admin.auth.getUser(accessToken);
       if (userError || !user) {
         return NextResponse.json({ error: 'UNAUTHORIZED', message: 'Your session is invalid or has expired. Please sign in again.' }, { status: 401 });
       }
+      callerUserId = user.id;
       isHost = isCurrentHost(meeting, user.id);
       if (!isHost) {
         const { data: coRow } = await admin
@@ -173,6 +176,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: 'FORBIDDEN', message: 'Only the host or a co-host can admit people.' }, { status: 403 });
       }
       isCoHost = true;
+      callerUserId = grow.user_id || null;
       callerRoleName = grow.role;
       isHost = isCurrentHost(meeting, grow.user_id);
     }
@@ -340,6 +344,25 @@ export async function POST(req: NextRequest) {
           } catch { /* they are already in */ }
           return NextResponse.json({ ok: true, status: 'Admitted', rowUpdated: true, merged: true });
         }
+      }
+    }
+
+    // Re-invite: admitting a removed person clears the removal
+    // registry first, so rejoin and token let them back in. Their
+    // blocked screen polls the row and enters automatically.
+    if (status === 'Admitted') {
+      const { data: reinviteRow } = await admin
+        .from('meeting_participants')
+        .select('id, user_id, name')
+        .eq('id', participantId)
+        .eq('meeting_id', meetingId)
+        .maybeSingle();
+      if (reinviteRow) {
+        await clearRemoved(admin, meetingId, {
+          rowId: (reinviteRow as any).id,
+          userId: (reinviteRow as any).user_id || null,
+          guestName: (reinviteRow as any).user_id ? null : (reinviteRow as any).name,
+        }, callerUserId);
       }
     }
 

@@ -21,6 +21,7 @@ import {
   callerRole, cleanPerms, hasPerm, isPreassignName, loadPerms,
   preassignName, savePerms, PERMISSIONS,
 } from '../../_lib/hostPerms';
+import { loadRemoved } from '../../_lib/removed';
 
 const ROLES = ['CoHost', 'Moderator', 'Participant'];
 
@@ -73,7 +74,26 @@ export async function POST(req: NextRequest) {
           return { rowId: r.id, role: r.role, status: r.status, name, email, pending: isPreassignName(r.name) };
         }));
       }
-      return jsonWithSecurity({ ok: true, perms, myRole: role, myPerms, preassigned });
+      // Removed people, for host re-invite. Registry plus any
+      // Removed rows, deduped by row id.
+      let removed: any[] = [];
+      if (role === 'Host' || perms[role as 'CoHost']?.admit) {
+        const entries = await loadRemoved(admin, meetingId);
+        const { data: removedRows } = await admin
+          .from('meeting_participants')
+          .select('id, user_id, name, status')
+          .eq('meeting_id', meetingId)
+          .eq('status', 'Removed')
+          .order('updated_at', { ascending: false })
+          .limit(50);
+        const byId = new Map<string, any>();
+        for (const e of entries) {
+          if (e.rowId) byId.set(e.rowId, { id: e.rowId, user_id: e.userId, name: e.name || 'Participant' });
+        }
+        for (const r of (removedRows || []) as any[]) byId.set(r.id, r);
+        removed = [...byId.values()];
+      }
+      return jsonWithSecurity({ ok: true, perms, myRole: role, myPerms, preassigned, removed });
     }
 
     if (action === 'set-perms') {

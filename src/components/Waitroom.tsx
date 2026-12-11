@@ -300,6 +300,34 @@ export const Waitroom: React.FC<WaitroomProps> = ({
     })();
   }, [meetingId, onAdmitted, user]);
 
+  // Removed screen: host re-invite flips our row to Admitted.
+  // Poll and enter automatically, no refresh, no second join.
+  useEffect(() => {
+    if (blocked !== 'removed') return;
+    const rowId = (() => { try { return localStorage.getItem(`giin_participant_row_${meetingId}`); } catch (e) { return null; } })();
+    if (!rowId) return;
+    let alive = true;
+    const check = async () => {
+      try {
+        const status = await giinApi.checkParticipantStatus(rowId);
+        if (!alive || status !== 'Admitted') return;
+        const title = localStorage.getItem(`admitted_meeting_title_${meetingId}`) || meetingDetails?.title || 'GIIN MEET Call';
+        const name = localStorage.getItem(`admitted_meeting_name_${meetingId}`) || displayName || user?.name || 'Guest';
+        try {
+          localStorage.setItem(`admitted_meeting_${meetingId}`, 'true');
+          localStorage.setItem(`admitted_meeting_title_${meetingId}`, title);
+          localStorage.setItem(`admitted_meeting_name_${meetingId}`, name);
+        } catch (e) {}
+        setBlocked(null);
+        setWaitingStatus('Admitted');
+        admitOnce(title, user?.id || rowId, name);
+      } catch (e) { /* keep waiting for re-invite */ }
+    };
+    check();
+    const id = setInterval(check, 3000);
+    return () => { alive = false; clearInterval(id); };
+  }, [blocked, meetingId]);
+
   // Load meeting details on mount
   useEffect(() => {
     const fetchDetails = async () => {
@@ -536,7 +564,10 @@ export const Waitroom: React.FC<WaitroomProps> = ({
           admitOnce(meetingDetails?.title || 'GIIN MEET Call', user.id, name, passcode || initialPasscode || undefined);
           return;
         }
-      } catch (e) { /* not a regular: fall through to the lobby */ }
+      } catch (e: any) {
+        if (String(e?.message || '').startsWith('REMOVED')) { setBlocked('removed'); setLoading(false); return; }
+        /* not a regular: fall through to the lobby */
+      }
     }
     try {
       // Fix Round 7 (#6): a locked meeting does NOT auto-admit.
@@ -549,11 +580,21 @@ export const Waitroom: React.FC<WaitroomProps> = ({
         // does not depend on the write.
         try {
           const data = await giinApi.joinMeetingRoom(meetingId, name, user?.id, 'Participant', 'Admitted', org || organisation || undefined);
+          if (data && data.status !== 'Admitted') {
+            // Server said waiting, not admitted. Follow the server.
+            setParticipantId(data.id);
+            try { localStorage.setItem(`giin_participant_row_${meetingId}`, data.id); } catch (e) {}
+            setWaitingStatus('Waiting');
+            setLoading(false);
+            return;
+          }
           if (data) {
             setParticipantId(data.id);
             try { localStorage.setItem(`giin_participant_row_${meetingId}`, data.id); } catch (e) {}
           }
         } catch (e: any) {
+          // Removed rule: open meeting does not override removal.
+          if (String(e?.message || '').startsWith('REMOVED')) { setBlocked('removed'); setLoading(false); return; }
           console.warn('[Waitroom] Could not write participant row for immediate admit:', e?.message);
         }
         // Immediately admit!

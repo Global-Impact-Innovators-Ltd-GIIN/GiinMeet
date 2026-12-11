@@ -952,19 +952,21 @@ export const giinApi = {
     } catch (e) { /* heartbeat is best-effort */ }
   },
 
-  // Round 9 (9A): participants the host removed, so the host can
-  // re-invite them. Empty when the statuses SQL has not run yet (no
-  // row can hold 'Removed' until then).
+  // Removed participants, so the host can re-invite them. Server
+  // registry plus Removed rows, through host controls (the direct
+  // table read missed registry-only removals).
   getRemovedParticipants: async (meetingId: string) => {
     try {
-      const { data, error } = await supabase
-        .from('meeting_participants')
-        .select('*')
-        .eq('meeting_id', meetingId)
-        .eq('status', 'Removed')
-        .order('updated_at', { ascending: false });
-      if (error) return [];
-      return data || [];
+      const { data: { session } } = await supabase.auth.getSession();
+      let rowId: string | undefined;
+      try { rowId = localStorage.getItem(`giin_participant_row_${meetingId}`) || undefined; } catch (e) { /* none */ }
+      const res = await fetch('/api/meetings/host-controls', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ meetingId, accessToken: session?.access_token, participantRowId: rowId, action: 'get' }),
+      });
+      const data = await res.json().catch(() => ({}));
+      return Array.isArray(data?.removed) ? data.removed : [];
     } catch (err: any) {
       return [];
     }
@@ -4039,7 +4041,7 @@ export const giinApi = {
       });
       const rej: any = await res.json().catch(() => ({}));
       if (res.status === 403 && rej?.error === 'REMOVED') {
-        throw new Error('REMOVED:You were removed from this meeting by the host.');
+        throw new Error('REMOVED:Removed by host.');
       }
       if (res.ok && rej?.found && rej?.row) {
         return rej.row;

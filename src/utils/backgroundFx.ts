@@ -609,11 +609,17 @@ export const startBackgroundFx = async (
   const backdropCtx = backdropCanvas.getContext('2d', { alpha: false });
   const brandingCanvas = makeCanvas();
   const brandingCtx = brandingCanvas.getContext('2d');
+  // Local preview canvas: mirrored, like the no-effect self view,
+  // so turning an effect on never flips the person (Suku,
+  // 2026-12-11). The published canvas stays true orientation for
+  // everyone else. Branding is drawn readable on both.
+  const previewCanvas = makeCanvas();
+  const previewCtx = previewCanvas.getContext('2d', { alpha: false, desynchronized: true } as CanvasRenderingContext2DSettings);
   const erodeCanvas = makeCanvas();
   const erodeCtx = erodeCanvas.getContext('2d');
   const prevMaskCanvas = makeCanvas();
   const prevMaskCtx = prevMaskCanvas.getContext('2d');
-  if (!ctx || !bgCtx || !personCtx || !maskCtx || !inputCtx || !backdropCtx || !brandingCtx || !erodeCtx || !prevMaskCtx) {
+  if (!ctx || !bgCtx || !personCtx || !maskCtx || !inputCtx || !backdropCtx || !brandingCtx || !previewCtx || !erodeCtx || !prevMaskCtx) {
     throw new Error('Background effects are not available in this browser, your video stays normal.');
   }
 
@@ -651,6 +657,7 @@ export const startBackgroundFx = async (
     tier = FX_TIERS[tierIndex];
     const out = sizeFor(tier.output); width = out.w; height = out.h;
     canvas.width = width; canvas.height = height;
+    previewCanvas.width = width; previewCanvas.height = height;
     const bg = sizeFor(tier.bg); bgWidth = bg.w; bgHeight = bg.h;
     bgCanvas.width = bgWidth; bgCanvas.height = bgHeight;
     const person = sizeFor(tier.person); personWidth = person.w; personHeight = person.h;
@@ -694,6 +701,8 @@ export const startBackgroundFx = async (
   // frames we composite, no duplicate sampling at a fixed rate.
   let manualFrames = false;
   let outTrack: MediaStreamTrack | null = null;
+  let previewManualFrames = false;
+  let previewTrack: MediaStreamTrack | null = null;
 
   const segmenter = createSegmenter();
   // Gallery perfection (Suku, 2026-12-11): the landscape model
@@ -820,10 +829,21 @@ export const startBackgroundFx = async (
         personCtx.putImageData(personData, 0, 0);
       }
       ctx.drawImage(personCanvas, 0, 0, width, height);
+      // Preview first, from the unbranded composite: mirrored
+      // person and backdrop, then branding readable on top.
+      previewCtx.save();
+      previewCtx.translate(width, 0);
+      previewCtx.scale(-1, 1);
+      previewCtx.drawImage(canvas, 0, 0);
+      previewCtx.restore();
       // Branding only on the Giin backdrops, checked per frame so
       // switching backdrop live adds or removes it at once.
       if (mode === 'giin' && BRANDED_BACKDROPS.includes(backdropVariant)) {
         ctx.drawImage(brandingCanvas, 0, 0);
+        previewCtx.drawImage(brandingCanvas, 0, 0);
+      }
+      if (previewManualFrames && previewTrack && typeof (previewTrack as any).requestFrame === 'function') {
+        (previewTrack as any).requestFrame();
       }
       if (manualFrames && outTrack && typeof (outTrack as any).requestFrame === 'function') {
         (outTrack as any).requestFrame();
@@ -926,7 +946,19 @@ export const startBackgroundFx = async (
     window.clearTimeout(firstFrameTimer);
     throw new Error('Background effects could not start, your video stays normal.');
   }
+  try {
+    const pStream = (previewCanvas as any).captureStream(0) as MediaStream;
+    const pTrack = pStream.getVideoTracks()[0];
+    if (pTrack && typeof (pTrack as any).requestFrame === 'function') {
+      previewTrack = pTrack;
+      previewManualFrames = true;
+    }
+  } catch (e) { /* fall through */ }
+  if (!previewTrack) {
+    try { previewTrack = previewCanvas.captureStream(30).getVideoTracks()[0] || null; } catch (e) { previewTrack = null; }
+  }
   const finalTrack = outTrack;
+  const finalPreviewTrack = previewTrack;
 
   const stop = () => {
     if (stopped) return;
@@ -942,6 +974,7 @@ export const startBackgroundFx = async (
     try { video.pause(); } catch (e) { /* ignore */ }
     try { video.srcObject = null; } catch (e) { /* ignore */ }
     try { finalTrack.stop(); } catch (e) { /* ignore */ }
+    try { finalPreviewTrack?.stop(); } catch (e) { /* ignore */ }
   };
 
   // Only hand the track to the caller once the first frame has been
@@ -955,6 +988,7 @@ export const startBackgroundFx = async (
 
   return {
     track: finalTrack,
+    previewTrack: finalPreviewTrack,
     stop,
     setBlurStrength: (px: number) => { blurStrengthPx = Math.min(30, Math.max(4, px)); },
     setTouchUp: (strength: number) => { touchUpStrength = Math.min(1, Math.max(0, strength)); },

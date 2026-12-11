@@ -7,6 +7,7 @@ import { checkRateLimit } from '../../_lib/security';
 import { deliverMeetingEvent, deliverSlackNotices, isUserBlocked } from '../../_lib/phaseD';
 import { readJsonBody } from '../../_lib/security';
 import { withinRejoinGrace } from '../../_lib/rejoinGrace';
+import { isRemovedPerson } from '../../_lib/removed';
 
 // Server-only Supabase admin client. It uses SUPABASE_SERVICE_ROLE_KEY,
 // which bypasses RLS, so it must NEVER be imported by client code and the
@@ -309,7 +310,15 @@ export async function POST(req: NextRequest) {
           .select('id, name, status, role, updated_at')
           .eq('meeting_id', derivedMeetingId)
           .eq('user_id', user.id)
+          .order('updated_at', { ascending: false })
+          .limit(1)
           .maybeSingle();
+        // Removed rule: no token until host re-invites, open
+        // meeting included.
+        if (prow?.status === 'Removed'
+          || await isRemovedPerson(admin, derivedMeetingId, { rowId: prow?.id || null, userId: user.id })) {
+          return NextResponse.json({ error: 'REMOVED', message: 'Removed by host.' }, { status: 403 });
+        }
         if (prowError || !prow || prow.status !== 'Admitted') {
           // Fix Round 7 (#6): a locked meeting answers plainly instead
           // of sending the guest back to a waiting room that can never
@@ -342,6 +351,10 @@ export async function POST(req: NextRequest) {
         .eq('id', participantRowId)
         .eq('meeting_id', derivedMeetingId)
         .maybeSingle();
+      if (grow && (grow.status === 'Removed'
+        || await isRemovedPerson(admin, derivedMeetingId, { rowId: grow.id, userId: grow.user_id || null, guestName: grow.user_id ? null : grow.name }))) {
+        return NextResponse.json({ error: 'REMOVED', message: 'Removed by host.' }, { status: 403 });
+      }
       if (growError || !grow || grow.status !== 'Admitted') {
         // Fix Round 7 (#6): a locked meeting answers plainly instead
         // of sending the guest back to a waiting room that can never

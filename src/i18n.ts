@@ -2382,7 +2382,7 @@ const en: Dict = {
   'wait.verify_code': 'Verify Code',
   'wait.wait_for_host_to_admit': 'Wait for Host to admit you... Please don\'t close this window.',
   'wait.waitroom_access_granted': 'Waitroom Access Granted',
-  'wait.you_were_removed_from_this': 'You were removed from this meeting',
+  'wait.you_were_removed_from_this': 'Removed by host.',
   'wait.your_company_school_or_church': 'Your company, school or church',
   'wait.your_name_e_g_john': 'Your Name (e.g. John Doe)',
   'ws.actions': 'Actions',

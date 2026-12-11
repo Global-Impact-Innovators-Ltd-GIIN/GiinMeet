@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { RoomServiceClient, TrackType } from 'livekit-server-sdk';
 import { checkRateLimit, isUuid, readJsonBody } from '../../_lib/security';
 import { hasPerm } from '../../_lib/hostPerms';
+import { addRemoved } from '../../_lib/removed';
 
 // Room controls, host-verified server-side. (Fix Round 7, findings
 // #1 + #3: every participant used to broadcast mute/kick/settings to
@@ -119,11 +120,13 @@ export async function POST(req: NextRequest) {
     let isHost = false;
     let isModerator = false;
     let callerRoleName: 'CoHost' | 'Moderator' | null = null;
+    let callerUserId: string | null = null;
     if (accessToken) {
       const { data: { user }, error: userError } = await admin.auth.getUser(accessToken);
       if (userError || !user) {
         return NextResponse.json({ error: 'UNAUTHORIZED', message: 'Your session is invalid or has expired. Please sign in again.' }, { status: 401 });
       }
+      callerUserId = user.id;
       isHost = isCurrentHost(meeting, user.id);
       if (!isHost) {
         const { data: coRow } = await admin
@@ -148,6 +151,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: 'FORBIDDEN', message: 'Only the host, a co-host or a moderator can control the room.' }, { status: 403 });
       }
       isModerator = true;
+      callerUserId = grow.user_id || null;
       callerRoleName = grow.role;
       isHost = isCurrentHost(meeting, grow.user_id);
     }
@@ -208,33 +212,64 @@ export async function POST(req: NextRequest) {
           return NextResponse.json({ error: 'FORBIDDEN', message: 'Only the host can remove a co-host or a moderator.' }, { status: 403 });
         }
       }
-      // Round 9 (9A): a removed participant keeps their row with status
-      // 'Removed' — it is the marker that blocks rejoin (the token route
-      // refuses non-Admitted rows, and the waitroom shows "You were
-      // removed"). The status value needs giinmeet_round9_statuses.sql;
-      // until it runs, the CHECK constraint rejects the update and the
-      // route falls back to the old delete (the room still works, but a
-      // removed guest could rejoin with the link until the SQL runs).
+      // Removed rule (Suku, 2026-12-11): removed means no join,
+      // no rejoin grace, no waiting admission, no token, open
+      // meeting included, until the host re-invites. The registry
+      // (existing messages table, no new SQL) is written FIRST, so
+      // the block holds even if the 'Removed' status value is not
+      // set up in the database yet. The row is never deleted: a
+      // deleted row let a removed guest join fresh with the link.
+      const { data: targetRows } = await admin
+        .from('meeting_participants')
+        .select('id, user_id, name')
+        .eq('meeting_id', meetingId)
+        .or('id.eq.' + key + ',user_id.eq.' + key);
+      const targets = (targetRows || []) as any[];
+      if (targets.length === 0) {
+        return NextResponse.json({ error: 'NOT_FOUND', message: 'That participant is not in this meeting.' }, { status: 404 });
+      }
+      for (const t of targets) {
+        const regError = await addRemoved(admin, meetingId,
+          { rowId: t.id, userId: t.user_id || null, name: t.name || null }, callerUserId);
+        if (regError) {
+          console.error('[Control API] Failed to record removal:', regError);
+          return NextResponse.json({ error: 'DB_ERROR', message: 'Could not remove the participant from the meeting.' }, { status: 500 });
+        }
+      }
+      const nowIso = new Date().toISOString();
       const { data: removed, error: removeError } = await admin
         .from('meeting_participants')
-        .update({ status: 'Removed', updated_at: new Date().toISOString() })
+        .update({ status: 'Removed', updated_at: nowIso })
         .eq('meeting_id', meetingId)
         .or('id.eq.' + key + ',user_id.eq.' + key)
         .select('id');
       if (removeError) {
-        const { data: deleted, error: deleteError } = await admin
+        // 'Removed' status not set up yet: Declined keeps the row
+        // for the host re-invite list, the registry does the block.
+        const { data: declined, error: declineError } = await admin
           .from('meeting_participants')
-          .delete()
+          .update({ status: 'Declined', updated_at: nowIso })
           .eq('meeting_id', meetingId)
           .or('id.eq.' + key + ',user_id.eq.' + key)
           .select('id');
-        if (deleteError) {
-          console.error('[Control API] Failed to remove participant row:', deleteError);
+        if (declineError) {
+          console.error('[Control API] Failed to remove participant row:', declineError);
           return NextResponse.json({ error: 'DB_ERROR', message: 'Could not remove the participant from the meeting.' }, { status: 500 });
         }
-        rowDeleted = (deleted || []).length > 0;
+        rowDeleted = (declined || []).length > 0;
       } else {
         rowDeleted = (removed || []).length > 0;
+      }
+      // Duplicate rows for the same guest name must not stay live.
+      for (const t of targets) {
+        if (!t.user_id && t.name) {
+          await admin.from('meeting_participants')
+            .update({ status: 'Declined', updated_at: nowIso })
+            .eq('meeting_id', meetingId)
+            .eq('name', t.name)
+            .is('user_id', null)
+            .in('status', ['Admitted', 'Waiting']);
+        }
       }
     }
 
