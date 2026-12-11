@@ -852,6 +852,63 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   const joinAttemptsRef = useRef<Map<string, number>>(new Map());
   const raidSpikeUntilRef = useRef(0);
   const raidToastAtRef = useRef(0);
+  // Mixed orientation tiles (Suku, 2026-12-11): each participant
+  // tile follows that participant's real video shape. A phone in
+  // portrait gets a portrait tile, a laptop gets a landscape tile,
+  // in the same grid. The aspect comes from the video element
+  // itself (loadedmetadata and resize, so rotating a phone mid
+  // meeting adapts the tile smoothly). Tile aspect is capped
+  // between 3:4 and 16:9 so the crop stays gentle and faces stay
+  // whole; the video fills with cover, face biased, never
+  // stretched and never letterboxed.
+  const [tileAspects, setTileAspects] = useState<Record<string, number>>({});
+  const tileAspectsRef = useRef<Record<string, number>>({});
+  const noteTileAspect = (key: string, width: number, height: number) => {
+    if (!key || !width || !height) return;
+    const aspect = Math.max(0.4, Math.min(2.6, width / height));
+    const prev = tileAspectsRef.current[key];
+    if (prev && Math.abs(prev - aspect) / prev < 0.03) return;
+    tileAspectsRef.current = { ...tileAspectsRef.current, [key]: aspect };
+    setTileAspects(tileAspectsRef.current);
+  };
+  const tileAspectFor = (key: string): number => {
+    const aspect = tileAspects[key];
+    return aspect ? Math.max(0.75, Math.min(16 / 9, aspect)) : 16 / 9;
+  };
+  const attachTileVideo = (el: HTMLVideoElement | null, key: string, stream: MediaStream | null | undefined) => {
+    if (!el) return;
+    if (stream && el.srcObject !== stream) el.srcObject = stream;
+    el.dataset.tileKey = key;
+    if (!el.dataset.aspectWatch) {
+      el.dataset.aspectWatch = '1';
+      const report = () => noteTileAspect(el.dataset.tileKey || key, el.videoWidth, el.videoHeight);
+      el.addEventListener('loadedmetadata', report);
+      el.addEventListener('resize', report);
+    }
+    if (el.videoWidth) noteTileAspect(key, el.videoWidth, el.videoHeight);
+  };
+  // Card sizing for a tile of this shape. Flex grow follows the
+  // aspect so mixed rows balance to similar heights; portrait
+  // tiles take a narrower basis and a narrower cap.
+  const tileCardStyle = (key: string, isSpotlight: boolean): React.CSSProperties => {
+    const aspect = tileAspectFor(key);
+    const portrait = aspect < 0.95;
+    if (isSpotlight) {
+      return {
+        aspectRatio: String(aspect),
+        maxWidth: `min(100%, calc((100dvh - 400px) * ${aspect.toFixed(3)}))`,
+        ['--tile-aspect' as any]: aspect.toFixed(3),
+      };
+    }
+    const filmstrip = layoutMode === 'speaker' || layoutMode === 'side';
+    const basis = filmstrip ? (portrait ? 112 : 170) : portrait ? 196 : aspect < 1.2 ? 248 : 304;
+    return {
+      aspectRatio: String(aspect),
+      flex: `${aspect.toFixed(2)} 1 ${basis}px`,
+      maxWidth: filmstrip ? `${basis + 24}px` : portrait ? '348px' : '560px',
+      ['--tile-aspect' as any]: aspect.toFixed(3),
+    };
+  };
   type Delegation = { qa: boolean; chat: boolean; polls: boolean; reactions: boolean; stage: boolean };
   const [delegations, setDelegations] = useState<Record<string, Delegation>>({});
   const broadcastStageState = (next: Partial<{ stageKeys: string[]; scene: StageScene; panic: boolean; banner: string; featuredComment: { author: string; text: string } | null; shareApproved: boolean; orientation: StageOrientation; watermark: boolean }>) => {
@@ -9857,7 +9914,8 @@ ${interviewCode}`);
             alt={name}
             onClick={() => openFileViewer({ name, url, kind: 'image' })}
             onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }}
-            style={{ width: '100%', maxHeight: '160px', objectFit: 'cover', borderRadius: '6px', cursor: 'pointer', display: 'block' }}
+            style={{ width: '100%', maxHeight: '160px', objectFit: 'cover',
+                        objectPosition: '50% 30%', borderRadius: '6px', cursor: 'pointer', display: 'block' }}
           />
           <span
             onClick={() => openFileViewer({ name, url, kind: 'image' })}
@@ -11236,14 +11294,21 @@ ${interviewCode}`);
                 };
 
                 return (
-                  <div style={{ width: '100%', height: '100%', position: 'relative' }}>
+                  <div style={tile.showVideo ? {
+                    // A portrait phone caller stays portrait here too:
+                    // the frame follows their real video shape, centred,
+                    // height capped, no stretch and no heavy crop.
+                    position: 'relative',
+                    width: `min(100%, calc((100dvh - 230px) * ${tileAspectFor(peerKey).toFixed(3)}))`,
+                    maxHeight: '100%',
+                    aspectRatio: String(tileAspectFor(peerKey)),
+                    margin: 'auto',
+                    borderRadius: 'var(--radius-lg)',
+                    overflow: 'hidden',
+                  } : { width: '100%', height: '100%', position: 'relative' }}>
                     {hasConnection && peerStreamObj && (
                       <audio
-                        ref={el => {
-                          if (el && peerStreamObj && el.srcObject !== peerStreamObj) {
-                            el.srcObject = peerStreamObj;
-                          }
-                        }}
+                        ref={el => attachTileVideo(el, peerKey, peerStreamObj)}
                         autoPlay
                         // Fix Round 6: the grid tile already mutes its
                         // audio element when Spatial Audio is on (the
@@ -11270,6 +11335,7 @@ ${interviewCode}`);
                           width: '100%',
                           height: '100%',
                           objectFit: 'cover',
+                        objectPosition: '50% 30%',
                           position: 'absolute',
                           top: 0,
                           left: 0,
@@ -11407,8 +11473,8 @@ ${interviewCode}`);
               position: 'absolute',
               top: '24px',
               right: '24px',
-              width: '130px',
-              height: '195px',
+              width: tileAspectFor('local') < 0.95 ? '122px' : '168px',
+              aspectRatio: String(tileAspectFor('local')),
               borderRadius: '16px',
               overflow: 'hidden',
               backgroundColor: '#111827',
@@ -11420,11 +11486,7 @@ ${interviewCode}`);
               {renderLocalTileHoverControls()}
               {isVideoOn && stream && localCameraLive ? (
                 <video 
-                  ref={el => {
-                    if (el && stream && el.srcObject !== stream) {
-                      el.srcObject = stream;
-                    }
-                  }}
+                  ref={el => attachTileVideo(el, 'local', stream)}
                   autoPlay
                   playsInline
                   muted
@@ -11432,6 +11494,7 @@ ${interviewCode}`);
                     width: '100%',
                     height: '100%',
                     objectFit: 'cover',
+                        objectPosition: '50% 30%',
                     transform: 'scaleX(-1)',
                     display: isVideoOn ? 'block' : 'none',
                     filter: videoFilter === 'blur' ? 'blur(6px)' : videoFilter === 'sepia' ? 'sepia(0.8)' : videoFilter === 'grayscale' ? 'grayscale(1)' : videoFilter === 'warm' ? 'sepia(0.3) hue-rotate(-10deg) saturate(1.4)' : videoFilter === 'cyberpunk' ? 'hue-rotate(90deg) saturate(1.5)' : 'none'
@@ -11500,7 +11563,7 @@ ${interviewCode}`);
                 borderRadius: 'var(--radius-lg)',
                 overflow: 'hidden',
                 backgroundColor: '#111827',
-                aspectRatio: '16/9',
+                aspectRatio: String(tileAspectFor('local')),
                 border: isSpeaking && !isMuted ? '3px solid var(--color-accent)' : '2px solid #1E293B',
                 boxShadow: 'var(--shadow-premium)',
                 transition: 'all 0.25s ease',
@@ -11509,24 +11572,21 @@ ${interviewCode}`);
                    run off the bottom of the meeting area. */
                 alignSelf: 'center',
                 width: '100%',
-                maxWidth: 'calc((100dvh - 280px) * 16 / 9)'
+                maxWidth: `calc((100dvh - 280px) * ${tileAspectFor('local').toFixed(3)})`
               }} className="local-hover-tile">
                 {renderLocalTileHoverControls()}
                 {isVideoOn && stream && localCameraLive ? (
                   <>
                     <video 
-                      ref={el => {
-                        if (el && stream && el.srcObject !== stream) {
-                          el.srcObject = stream;
-                        }
-                      }}
+                      ref={el => attachTileVideo(el, 'local', stream)}
                       autoPlay 
                       playsInline 
                       muted 
                       style={{ 
                         width: '100%', 
                         height: '100%', 
-                        objectFit: 'cover', 
+                        objectFit: 'cover',
+                        objectPosition: '50% 30%', 
                         transform: 'scaleX(-1)',
                         filter: `${videoFilter === 'blur' ? 'blur(6px)' : videoFilter === 'sepia' ? 'sepia(0.8)' : videoFilter === 'grayscale' ? 'grayscale(1)' : videoFilter === 'warm' ? 'sepia(0.3) hue-rotate(-10deg) saturate(1.4)' : videoFilter === 'cyberpunk' ? 'hue-rotate(90deg) saturate(1.5)' : 'none'} ${isStudioLightEnabled ? 'brightness(1.15) contrast(1.05) saturate(1.1)' : ''}`
                       }} 
@@ -11720,12 +11780,12 @@ ${interviewCode}`);
 
             // Render local video card
             const localVideoCard = (
-              <div className={`meeting-card ${isSpeaking && !isMuted ? 'speaking' : ''}${computedSpotlightKey === 'local' ? ' spotlight' : ''}`} style={{
+              <div className={`meeting-card ${isSpeaking && !isMuted ? 'speaking' : ''}${computedSpotlightKey === 'local' ? ' spotlight' : ''}${tileAspectFor('local') < 0.95 ? ' portrait-tile' : ''}`} style={{
                 position: 'relative',
                 borderRadius: 'var(--radius-md)',
                 overflow: 'hidden',
                 backgroundColor: '#111827',
-                aspectRatio: '16/9',
+                ...tileCardStyle('local', computedSpotlightKey === 'local' && layoutMode !== 'grid'),
                 border: isSpeaking && !isMuted ? '3px solid var(--color-accent)' : '2px solid #1E293B',
                 transition: 'all 0.25s ease'
               }}>
@@ -11768,18 +11828,15 @@ ${interviewCode}`);
                 {isVideoOn && stream && localCameraLive ? (
                   <>
                     <video 
-                      ref={el => {
-                        if (el && stream && el.srcObject !== stream) {
-                          el.srcObject = stream;
-                        }
-                      }}
+                      ref={el => attachTileVideo(el, 'local', stream)}
                       autoPlay 
                       playsInline 
                       muted 
                       style={{ 
                         width: '100%', 
                         height: '100%', 
-                        objectFit: 'cover', 
+                        objectFit: 'cover',
+                        objectPosition: '50% 30%', 
                         transform: 'scaleX(-1)',
                         filter: `${videoFilter === 'blur' ? 'blur(6px)' : videoFilter === 'sepia' ? 'sepia(0.8)' : videoFilter === 'grayscale' ? 'grayscale(1)' : videoFilter === 'warm' ? 'sepia(0.3) hue-rotate(-10deg) saturate(1.4)' : videoFilter === 'cyberpunk' ? 'hue-rotate(90deg) saturate(1.5)' : 'none'} ${isStudioLightEnabled ? 'brightness(1.15) contrast(1.05) saturate(1.1)' : ''}`
                       }} 
@@ -11931,12 +11988,12 @@ ${interviewCode}`);
                 };
 
                 return (
-                  <div key={p.id} className={`meeting-card participant-tile ${pState.isSpeaking && !pState.isMuted ? 'speaking' : ''}${computedSpotlightKey === peerKey ? ' spotlight' : ''}`} style={{
+                  <div key={p.id} className={`meeting-card participant-tile ${pState.isSpeaking && !pState.isMuted ? 'speaking' : ''}${computedSpotlightKey === peerKey ? ' spotlight' : ''}${tileAspectFor(peerKey) < 0.95 ? ' portrait-tile' : ''}`} style={{
                     position: 'relative',
                     borderRadius: 'var(--radius-md)',
                     overflow: 'hidden',
                     backgroundColor: '#111827',
-                    aspectRatio: '16/9',
+                    ...tileCardStyle(peerKey, computedSpotlightKey === peerKey && layoutMode !== 'grid'),
                     border: pState.isSpeaking && !pState.isMuted ? '3px solid var(--color-accent)' : '2px solid #1E293B',
                     transition: 'all 0.25s ease'
                   }}>
@@ -12052,11 +12109,7 @@ ${interviewCode}`);
                     )}
                     {hasConnection && activeStreamObj && (
                       <audio
-                        ref={el => {
-                          if (el && activeStreamObj && el.srcObject !== activeStreamObj) {
-                            el.srcObject = activeStreamObj;
-                          }
-                        }}
+                        ref={el => attachTileVideo(el, peerKey, activeStreamObj)}
                         autoPlay
                         muted={isSpatialAudioEnabled || isInterpretationMutedFor(peerKey)}
                       />
@@ -12078,6 +12131,7 @@ ${interviewCode}`);
                           width: '100%', 
                           height: '100%', 
                           objectFit: 'cover',
+                        objectPosition: '50% 30%',
                           filter: `${pState.videoFilter === 'blur' ? 'blur(6px)' : pState.videoFilter === 'sepia' ? 'sepia(0.8)' : pState.videoFilter === 'grayscale' ? 'grayscale(1)' : pState.videoFilter === 'warm' ? 'sepia(0.3) hue-rotate(-10deg) saturate(1.4)' : pState.videoFilter === 'cyberpunk' ? 'hue-rotate(90deg) saturate(1.5)' : 'none'} ${pState.isStudioLightEnabled ? 'brightness(1.15) contrast(1.05) saturate(1.1)' : ''}`
                         }}
                       />
@@ -15336,7 +15390,8 @@ ${interviewCode}`);
                   </button>
                   {bgFxImage && (
                     <>
-                      <img src={bgFxImage} alt="" style={{ width: '56px', height: '32px', objectFit: 'cover', borderRadius: '6px', border: '1px solid var(--border-color)' }} />
+                      <img src={bgFxImage} alt="" style={{ width: '56px', height: '32px', objectFit: 'cover',
+                        objectPosition: '50% 30%', borderRadius: '6px', border: '1px solid var(--border-color)' }} />
                       <button type="button" onClick={() => void removeCustomBackgroundImage()} className="premium-btn" aria-label={t('room.remove_custom_background')} style={{ fontSize: '0.75rem', minHeight: '36px', padding: '0.35rem 0.7rem', height: 'auto' }}>
                         {t('room.remove_custom_background')}
                       </button>

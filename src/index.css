@@ -1093,6 +1093,17 @@ h1, h2, h3, h4, h5, h6 {
     flex: 0 0 150px !important;
     max-width: 150px !important;
   }
+  /* Mixed orientation: a portrait phone participant keeps a portrait
+     tile on a portrait phone too, centred and not stretched to the
+     full width. */
+  .meeting-grid .meeting-card.portrait-tile:not(.spotlight) {
+    max-width: 82% !important;
+    align-self: center;
+  }
+  .meeting-grid.speaker-mode .meeting-card.portrait-tile:not(.spotlight) {
+    flex: 0 0 112px !important;
+    max-width: 112px !important;
+  }
 }
 
 /* Delete scaffolded React spin keyframe as we are building custom ones */
@@ -1965,6 +1976,17 @@ h1, h2, h3, h4, h5, h6 {
   display: none !important;
 }
 
+/* Screen share sidebar, desktop column: each tile keeps its own
+   aspect (portrait phone tiles stay portrait beside the share). */
+.screenshare-sidebar .meeting-card {
+  flex: 0 0 auto;
+  width: 100%;
+}
+.screenshare-sidebar .meeting-card.portrait-tile {
+  width: 78%;
+  align-self: center;
+}
+
 /* Screen share layout responsive overrides */
 @media (max-width: 768px) {
   .screenshare-layout {
@@ -1979,13 +2001,18 @@ h1, h2, h3, h4, h5, h6 {
     padding: 0.25rem !important;
     overflow-x: auto !important;
     overflow-y: hidden !important;
-    height: 90px !important;
+    height: auto !important;
+    max-height: 190px !important;
+    align-items: flex-start !important;
     flex-shrink: 0 !important;
   }
   .screenshare-sidebar .meeting-card {
     width: 120px !important;
-    height: 68px !important;
-    flex-shrink: 0 !important;
+    height: auto !important;
+    flex: 0 0 auto !important;
+  }
+  .screenshare-sidebar .meeting-card.portrait-tile {
+    width: 92px !important;
   }
 }
 
@@ -2276,12 +2303,19 @@ h1, h2, h3, h4, h5, h6 {
     justify-content: flex-start !important;
     overflow-y: auto !important;
   }
-  .meeting-grid:not(.speaker-mode) .meeting-card {
-    flex: 1 1 0 !important;
-    min-height: 120px !important;
+  /* Mixed orientation (2026-12-11): tiles keep each participant's
+     real shape on the phone stage. A portrait participant is never
+     cropped into a wide short tile. Width is capped by the stage
+     height and the tile aspect (--tile-aspect, set per card) so two
+     mixed tiles share the stage, and more tiles scroll. */
+  .meeting-grid:not(.speaker-mode) .meeting-card:not(.spotlight) {
+    flex: 0 0 auto !important;
+    width: min(100%, calc((100dvh - 300px) * var(--tile-aspect, 1.778) / 1.6)) !important;
     max-width: 100% !important;
-    width: 100% !important;
-    aspect-ratio: auto !important;
+    align-self: center;
+  }
+  .meeting-grid .meeting-card.spotlight {
+    align-self: center;
   }
 
   /* 3. Control bar: slimmer 36px buttons and chevrons, tighter gaps
