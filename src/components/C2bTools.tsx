@@ -624,75 +624,122 @@ export function SignInterpreterPanel({ meetingId, isAdmin, myKey, participants, 
 export interface RemoteControlStatus {
   requests: { id: string; controller_key: string; controller_name: string }[];
   grant: { controller_key: string; controller_name: string; sharer_key: string } | null;
+  declinedAt?: string | null;
 }
 
-export function RemoteControlPanel({ meetingId, myKey, sharerKey, sharerName, status, onRefresh }: {
+export function RemoteControlPanel({ meetingId, myKey, sharerKey, sharerName, status, onRefresh, canModerateControl = false }: {
   meetingId: string;
   myKey: string;
   sharerKey: string | null;
   sharerName: string;
   status: RemoteControlStatus | null;
   onRefresh: () => void;
+  // Host, co-host or delegated moderator. Only they and the sharer
+  // ever see that someone asked to control (Suku, 2026-12-11).
+  canModerateControl?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [asked, setAsked] = useState(false);
+  const [declined, setDeclined] = useState(false);
+  const askedAtRef = useRef(0);
+  // Entries dismissed locally the moment Allow, Deny or X is tapped,
+  // so the pop-up always goes away at once (Suku, 2026-12-11).
+  const [dismissed, setDismissed] = useState<Set<string>>(new Set());
+
+  // The requester is told when their ask is declined, and can ask
+  // again. Only a decline newer than this ask counts.
+  useEffect(() => {
+    if (asked && status?.declinedAt && Date.parse(status.declinedAt) > askedAtRef.current) {
+      setAsked(false);
+      setDeclined(true);
+    }
+  }, [asked, status?.declinedAt]);
 
   if (!sharerKey) return null;
   const amSharer = sharerKey === myKey;
+  const canSeeRequests = amSharer || canModerateControl;
   const myGrant = status?.grant && status.grant.controller_key === myKey ? status.grant : null;
-  const pendingForMe = amSharer ? (status?.requests || []) : [];
+  // One entry per person, even if duplicate rows ever arrive.
+  const pendingForMe = canSeeRequests
+    ? Array.from(new Map((status?.requests || []).map((r) => [r.controller_key, r])).values())
+        .filter((r) => !dismissed.has(r.controller_key))
+    : [];
+  const showGrantLine = canSeeRequests && !!status?.grant && !myGrant;
 
   const act = async (fn: () => Promise<any>) => {
     setBusy(true);
     setError('');
     try { await fn(); onRefresh(); } catch (e: any) { setError(e?.message || 'That did not go through.'); } finally { setBusy(false); }
   };
+  const answer = (controllerKey: string, action: 'grant' | 'deny') => {
+    setDismissed((prev) => new Set(prev).add(controllerKey));
+    void act(async () => {
+      try {
+        await giinApi.remoteControl(meetingId, action, { controllerKey });
+      } catch (e) {
+        setDismissed((prev) => { const next = new Set(prev); next.delete(controllerKey); return next; });
+        throw e;
+      }
+    });
+  };
 
-  // Suku, 2026-12-11: just the button, nothing else to read. Minimal
-  // states only: Ask to control, Waiting, Controlling with Stop, and
-  // Allow or Deny for the sharer. No explanatory text.
-  if (amSharer && pendingForMe.length === 0 && !status?.grant && !error) return null;
+  // Suku, 2026-12-11: just the button, nothing else to read. One
+  // short line per request, Allow, Deny, and X to dismiss with Deny.
+  if (canSeeRequests && pendingForMe.length === 0 && !showGrantLine && !error && (amSharer || myGrant)) {
+    if (amSharer) return null;
+  }
+  if (amSharer && pendingForMe.length === 0 && !showGrantLine && !error) return null;
 
+  const smallBtn = { fontSize: '0.72rem', padding: '0.28rem 0.55rem' } as const;
   return (
-    <div className="solid-popover" style={{ display: 'inline-flex', flexDirection: 'column', gap: '0.4rem', padding: '0.45rem 0.55rem', borderRadius: '10px', maxWidth: '100%' }}>
-      {amSharer ? (
-        <>
-          {pendingForMe.map((r) => (
-            <div key={r.id} style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
-              <span style={{ fontSize: '0.8rem', color: 'white' }}>{r.controller_name} asks to control</span>
-              <button onClick={() => act(() => giinApi.remoteControl(meetingId, 'grant', { controllerKey: r.controller_key }))} disabled={busy} className="premium-btn premium-btn-primary" style={{ fontSize: '0.75rem', padding: '0.35rem 0.6rem' }}>{t('c2b.allow')}</button>
-              <button onClick={() => act(() => giinApi.remoteControl(meetingId, 'deny', { controllerKey: r.controller_key }))} disabled={busy} className="premium-btn premium-btn-secondary" style={{ fontSize: '0.75rem', padding: '0.35rem 0.6rem' }}>{t('c2b.deny')}</button>
-            </div>
-          ))}
-          {status?.grant && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
-              <span style={{ fontSize: '0.8rem', color: 'white' }}>{status.grant.controller_name} is controlling</span>
-              <button onClick={() => act(() => giinApi.remoteControl(meetingId, 'revoke', { controllerKey: status.grant!.controller_key }))} disabled={busy} className="premium-btn premium-btn-secondary" style={{ fontSize: '0.75rem', padding: '0.35rem 0.6rem' }}>
-                {t('c2b.take_control_back')}
-              </button>
-            </div>
-          )}
-        </>
-      ) : myGrant ? (
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }} title="Arrow keys turn document pages in GiinMeet">
-          <span style={{ fontSize: '0.8rem', color: 'white' }}>Controlling</span>
-          <button onClick={() => act(() => giinApi.remoteControl(meetingId, 'revoke'))} disabled={busy} className="premium-btn premium-btn-secondary" style={{ fontSize: '0.75rem', padding: '0.35rem 0.6rem' }}>
+    <div className="solid-popover" style={{ display: 'inline-flex', flexDirection: 'column', gap: '0.35rem', padding: '0.4rem 0.5rem', borderRadius: '10px', maxWidth: '100%' }}>
+      {pendingForMe.map((r) => (
+        <div key={r.id} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+          <span style={{ fontSize: '0.75rem', color: 'white' }}>{r.controller_name} asks to control</span>
+          <button onClick={() => answer(r.controller_key, 'grant')} disabled={busy} className="premium-btn premium-btn-primary" style={smallBtn}>{t('c2b.allow')}</button>
+          <button onClick={() => answer(r.controller_key, 'deny')} disabled={busy} className="premium-btn premium-btn-secondary" style={smallBtn}>{t('c2b.deny')}</button>
+          <button
+            onClick={() => answer(r.controller_key, 'deny')}
+            disabled={busy}
+            aria-label="Dismiss and deny"
+            title="Dismiss"
+            style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', display: 'flex', padding: '2px', marginLeft: 'auto' }}
+          >
+            <X size={13} />
+          </button>
+        </div>
+      ))}
+      {showGrantLine && status?.grant && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+          <span style={{ fontSize: '0.75rem', color: 'white' }}>{status.grant.controller_name} is controlling</span>
+          <button onClick={() => act(() => giinApi.remoteControl(meetingId, 'revoke', { controllerKey: status.grant!.controller_key }))} disabled={busy} className="premium-btn premium-btn-secondary" style={smallBtn}>
+            {t('c2b.take_control_back')}
+          </button>
+        </div>
+      )}
+      {!amSharer && (myGrant ? (
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }} title="Arrow keys turn document pages in GiinMeet">
+          <span style={{ fontSize: '0.75rem', color: 'white' }}>Controlling</span>
+          <button onClick={() => act(() => giinApi.remoteControl(meetingId, 'revoke'))} disabled={busy} className="premium-btn premium-btn-secondary" style={smallBtn}>
             Stop
           </button>
         </div>
-      ) : (
-        <button
-          onClick={() => act(async () => { await giinApi.remoteControl(meetingId, 'request', { sharerKey }); setAsked(true); })}
-          disabled={busy || asked}
-          className="premium-btn premium-btn-primary"
-          style={{ fontSize: '0.8rem', padding: '0.45rem 0.7rem', justifyContent: 'center' }}
-          title="Arrow keys turn document pages in GiinMeet"
-        >
-          <Hand size={14} /> {asked ? 'Waiting for approval' : 'Ask to control'}
-        </button>
-      )}
-      {error && <p style={{ margin: 0, fontSize: '0.75rem', color: '#F87171' }}>{error}</p>}
+      ) : pendingForMe.length === 0 && (
+        <>
+          {declined && !asked && <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Request declined</span>}
+          <button
+            onClick={() => act(async () => { askedAtRef.current = Date.now(); setDeclined(false); await giinApi.remoteControl(meetingId, 'request', { sharerKey }); setAsked(true); })}
+            disabled={busy || asked}
+            className="premium-btn premium-btn-primary"
+            style={{ fontSize: '0.78rem', padding: '0.4rem 0.65rem', justifyContent: 'center' }}
+            title="Arrow keys turn document pages in GiinMeet"
+          >
+            <Hand size={14} /> {asked ? 'Waiting for approval' : 'Ask to control'}
+          </button>
+        </>
+      ))}
+      {error && <p style={{ margin: 0, fontSize: '0.72rem', color: '#F87171' }}>{error}</p>}
     </div>
   );
 }

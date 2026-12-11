@@ -39,6 +39,21 @@ import { isAdmittedKey, resolveC2bCaller } from '../../_lib/c2b';
 
 const TABLE_MISSING = 'Remote control needs the Phase C2b database setup first (run giinmeet_phaseC2b.sql).';
 
+// Who may see and answer control requests besides the sharer: the
+// meeting host, and co-hosts or moderators the host delegated
+// (Suku, 2026-12-11). Nobody else ever sees that someone asked.
+async function canModerateControl(admin: any, meetingId: string, caller: any): Promise<boolean> {
+  if (caller.isHost) return true;
+  const q = admin.from('meeting_participants').select('role').eq('meeting_id', meetingId);
+  const { data } = caller.participantRowId
+    ? await q.eq('id', caller.participantRowId).maybeSingle()
+    : caller.userId
+      ? await q.eq('user_id', caller.userId).maybeSingle()
+      : { data: null };
+  const role = String((data as any)?.role || '').toLowerCase().replace(/[-_\s]/g, '');
+  return role === 'cohost' || role === 'moderator' || role === 'host' || role === 'admin';
+}
+
 export async function GET(req: NextRequest) {
   try {
     const limited = checkRateLimit(req, 'remote-control', 60, 60 * 1000);
@@ -59,9 +74,9 @@ export async function GET(req: NextRequest) {
     }
     const { data, error } = await admin
       .from('meeting_remote_control')
-      .select('id, sharer_key, controller_key, controller_name, status, created_at')
+      .select('id, sharer_key, controller_key, controller_name, status, created_at, updated_at')
       .eq('meeting_id', meetingId)
-      .in('status', ['requested', 'granted'])
+      .in('status', ['requested', 'granted', 'denied'])
       .order('created_at', { ascending: true });
     if (error) {
       return jsonWithSecurity({ ok: false, reason: 'NOT_CONFIGURED', message: TABLE_MISSING });
@@ -69,13 +84,34 @@ export async function GET(req: NextRequest) {
     const rows = (data || []) as any[];
     // The sharer sees requests made to them; everyone else sees only
     // their own rows, so nobody can enumerate who asked whom.
+    const moderatorEarly = await canModerateControl(admin, meetingId, caller);
     const mine = rows.filter(
-      (r) => r.sharer_key === caller.key || r.controller_key === caller.key,
+      (r) => moderatorEarly || r.sharer_key === caller.key || r.controller_key === caller.key,
     );
+    // One entry per person, always (Suku, 2026-12-11: the same name
+    // appeared twice and neither entry could be granted). Duplicate
+    // or stale requested rows collapse to the newest one, and the
+    // request list only ever holds requests made TO the caller.
+    const moderator = moderatorEarly;
+    const newestByController = new Map<string, any>();
+    for (const r of mine) {
+      if (r.status !== 'requested') continue;
+      // Only the sharer, the host, or a delegated moderator sees a
+      // request. The requester only ever sees their own state.
+      if (r.sharer_key !== caller.key && !moderator) continue;
+      const prev = newestByController.get(r.controller_key);
+      if (!prev || String(r.created_at) > String(prev.created_at)) {
+        newestByController.set(r.controller_key, r);
+      }
+    }
+    const myDenied = rows
+      .filter((r) => r.status === 'denied' && r.controller_key === caller.key)
+      .sort((a, b) => String(b.updated_at || b.created_at).localeCompare(String(a.updated_at || a.created_at)))[0];
     return jsonWithSecurity({
       ok: true,
-      requests: mine.filter((r) => r.status === 'requested'),
-      grant: mine.find((r) => r.status === 'granted') || null,
+      requests: Array.from(newestByController.values()),
+      grant: mine.find((r) => r.status === 'granted' && (moderator || r.sharer_key === caller.key || r.controller_key === caller.key)) || null,
+      declinedAt: myDenied ? (myDenied.updated_at || myDenied.created_at) : null,
     });
   } catch (err) {
     return internalError('Remote Control API', err);
@@ -110,6 +146,16 @@ export async function POST(req: NextRequest) {
       if (!(await isAdmittedKey(admin, meetingId!, sharerKey))) {
         return errorWithSecurity('NOT_FOUND', 'That person is not in this meeting.', 404);
       }
+      // One ask, one request: clear any earlier pending ask from
+      // this person to this sharer first, so duplicates and stale
+      // entries can never pile up.
+      await admin
+        .from('meeting_remote_control')
+        .update({ status: 'denied', updated_at: new Date().toISOString() })
+        .eq('meeting_id', meetingId)
+        .eq('sharer_key', sharerKey)
+        .eq('controller_key', caller.key)
+        .eq('status', 'requested');
       const { data, error } = await admin
         .from('meeting_remote_control')
         .insert([
@@ -135,30 +181,45 @@ export async function POST(req: NextRequest) {
       }
       // Only the sharer grants or denies, and only for a request made
       // to them. The caller's key must match the sharer_key on the row.
-      const { data: row } = await admin
+      // Fetch every matching row, never maybeSingle: duplicate
+      // requested rows made maybeSingle fail and every Allow click
+      // answered "no control request from that person" even though
+      // the request was right there (Suku, 2026-12-11).
+      const moderator = await canModerateControl(admin, meetingId, caller);
+      let matchQuery = admin
         .from('meeting_remote_control')
-        .select('id, sharer_key, controller_key, status')
+        .select('id, sharer_key, controller_key, status, created_at')
         .eq('meeting_id', meetingId)
         .eq('controller_key', otherKey)
-        .eq('sharer_key', caller.key)
-        .eq('status', 'requested')
-        .maybeSingle();
-      if (!row) {
+        .eq('status', 'requested');
+      if (!moderator) matchQuery = matchQuery.eq('sharer_key', caller.key);
+      const { data: matching } = await matchQuery.order('created_at', { ascending: false });
+      const rows = (matching || []) as any[];
+      if (rows.length === 0) {
         return errorWithSecurity('NOT_FOUND', 'There is no control request from that person.', 404);
       }
+      const row = rows[0];
       if (action === 'grant') {
         // One controller at a time: revoke any earlier grant first.
         await admin
           .from('meeting_remote_control')
           .update({ status: 'revoked', updated_at: new Date().toISOString() })
           .eq('meeting_id', meetingId)
-          .eq('sharer_key', caller.key)
+          .eq('sharer_key', (row as any).sharer_key)
           .eq('status', 'granted');
       }
       const { error } = await admin
         .from('meeting_remote_control')
         .update({ status: action === 'grant' ? 'granted' : 'denied', updated_at: new Date().toISOString() })
         .eq('id', (row as any).id);
+      // Clear any duplicate pending rows for the same person so the
+      // entry disappears completely after Allow or Deny.
+      if (rows.length > 1) {
+        await admin
+          .from('meeting_remote_control')
+          .update({ status: 'denied', updated_at: new Date().toISOString() })
+          .in('id', rows.slice(1).map((r) => r.id));
+      }
       if (error) {
         return jsonWithSecurity({ ok: false, reason: 'NOT_CONFIGURED', message: TABLE_MISSING });
       }

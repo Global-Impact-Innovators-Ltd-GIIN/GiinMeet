@@ -5879,7 +5879,7 @@ ${interviewCode}`);
     const load = () => {
       giinApi.getRemoteControl(meetingId).then((res: any) => {
         if (!alive || res?.ok === false) return;
-        setRemoteControlStatus({ requests: res.requests || [], grant: res.grant || null });
+        setRemoteControlStatus({ requests: res.requests || [], grant: res.grant || null, declinedAt: res.declinedAt || null });
         remoteGrantRef.current = res.grant
           ? { sharerKey: res.grant.sharer_key, controllerKey: res.grant.controller_key }
           : null;
@@ -12435,10 +12435,11 @@ ${interviewCode}`);
                           sharerKey={currentSharerKey}
                           sharerName={currentSharerName}
                           status={remoteControlStatus}
+                          canModerateControl={canModerate}
                           onRefresh={() => {
                             giinApi.getRemoteControl(meetingId).then((res: any) => {
                               if (res?.ok === false) return;
-                              setRemoteControlStatus({ requests: res.requests || [], grant: res.grant || null });
+                              setRemoteControlStatus({ requests: res.requests || [], grant: res.grant || null, declinedAt: res.declinedAt || null });
                               remoteGrantRef.current = res.grant ? { sharerKey: res.grant.sharer_key, controllerKey: res.grant.controller_key } : null;
                             }).catch(() => { /* the 3 s poll refreshes it */ });
                           }}
@@ -12466,52 +12467,36 @@ ${interviewCode}`);
                       />
                     )}
                     
-                    <div style={{
-                      position: 'absolute',
-                      bottom: '16px',
-                      left: '16px',
-                      backgroundColor: 'rgba(7, 9, 14, 0.85)',
-                      padding: '0.45rem 0.9rem',
-                      borderRadius: '6px',
-                      border: '1px solid #1E293B',
-                      fontSize: '0.8rem',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '0.6rem',
-                      zIndex: 25,
-                      backdropFilter: 'blur(4px)',
-                      opacity: shareChromeVisible ? 1 : 0,
-                      pointerEvents: shareChromeVisible ? 'auto' : 'none',
-                      transition: 'opacity 0.35s ease'
-                    }}>
-                      {isScreenSharing && (
-                        <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#EF4444', animation: 'pulse-red 1.5s infinite', flexShrink: 0 }} />
-                      )}
-                      <Monitor size={14} color="var(--color-accent)" />
-                      <span>
-                        {isScreenSharing
-                          ? 'You are sharing your screen'
-                          : t('room.is_sharing_screen', { v1: screenSharePeerKey ? (peerStates[screenSharePeerKey]?.name || 'Participant') : 'Participant' })}
-                      </span>
-                        {isScreenSharing && (
-                          <button
-                            onClick={handleToggleScreenShare}
-                            style={{
-                              marginLeft: '0.4rem',
-                              backgroundColor: 'var(--color-accent)',
-                              color: 'black',
-                              border: 'none',
-                              borderRadius: '4px',
-                              padding: '0.2rem 0.6rem',
-                              fontSize: '0.75rem',
-                              fontWeight: 700,
-                              cursor: 'pointer'
-                            }}
-                          >
-                            {t('room.stopShare')}
-                          </button>
-                        )}
-                    </div>
+                    {/* Bottom left: only the yellow Stop sharing
+                        button, nothing else (Suku, 2026-12-11).
+                        Viewers get a completely clear corner. The
+                        button auto-hides with the share chrome and
+                        returns on hover or tap. */}
+                    {isScreenSharing && (
+                      <button
+                        onClick={handleToggleScreenShare}
+                        style={{
+                          position: 'absolute',
+                          bottom: '16px',
+                          left: '16px',
+                          backgroundColor: 'var(--color-accent)',
+                          color: 'black',
+                          border: 'none',
+                          borderRadius: '6px',
+                          padding: '0.45rem 0.9rem',
+                          fontSize: '0.8rem',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          zIndex: 25,
+                          boxShadow: '0 2px 10px rgba(0,0,0,0.45)',
+                          opacity: shareChromeVisible ? 1 : 0,
+                          pointerEvents: shareChromeVisible ? 'auto' : 'none',
+                          transition: 'opacity 0.35s ease'
+                        }}
+                      >
+                        {t('room.stopShare')}
+                      </button>
+                    )}
                   </div>
 
                   {/* Participant Sidebar */}
