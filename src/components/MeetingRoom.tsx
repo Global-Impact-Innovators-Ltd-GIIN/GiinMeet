@@ -3020,6 +3020,15 @@ ${interviewCode}`);
   // peer-to-peer fallback, reconnects happen quietly in the
   // background, and the only visible sign is the small toolbar dot.
   const [connectionNotice, setConnectionNotice] = useState<string | null>(null);
+  // Not admitted yet: waiting screen only, no cards, chat or media,
+  // until the host admits and a token is granted (Suku, 2026-12-11).
+  const [admissionBlocked, setAdmissionBlocked] = useState(false);
+  const [admissionRetry, setAdmissionRetry] = useState(0);
+  useEffect(() => {
+    if (!admissionBlocked) return;
+    const id = window.setInterval(() => setAdmissionRetry(v => v + 1), 4000);
+    return () => window.clearInterval(id);
+  }, [admissionBlocked]);
   const triggerToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => {
@@ -3479,8 +3488,8 @@ ${interviewCode}`);
           return;
         }
         if (data.error === 'UNAUTHORIZED' || data.error === 'ADMISSION_REQUIRED') {
+          setAdmissionBlocked(true);
           setConnectionNotice('You are not admitted to this meeting yet. Please wait for the host to admit you, then try again.');
-
           return;
         }
         if (data.error === 'MEETING_ENDED') {
@@ -3506,6 +3515,8 @@ ${interviewCode}`);
           throw new Error(data.message || data.error || 'Could not get a video token.');
         }
 
+        setAdmissionBlocked(false);
+        setConnectionNotice(null);
         const { token, expiresAt: tokenExpiry, livekitUrl: serverLivekitUrl, role: serverRole, maxCapacity: serverMaxCapacity } = data;
         if (typeof serverMaxCapacity === 'number') setRoomCapacity(serverMaxCapacity);
         setLivekitToken(token);
@@ -4018,7 +4029,7 @@ ${interviewCode}`);
   // reconnected it on every reload.
   // `breakoutRoom` IS a dependency: switching rooms is a clean
   // disconnect from one LiveKit room and a reconnect to the other.
-  }, [isMediaInitialized, engineType, meetingId, myKey, currentUser?.id, isAdmin, livekitReconnectNonce, breakoutRoom]);
+  }, [isMediaInitialized, engineType, meetingId, myKey, currentUser?.id, isAdmin, livekitReconnectNonce, breakoutRoom, admissionRetry]);
 
   // Fix Round 6: when the engine becomes LiveKit, the P2P mesh is
   // redundant, tear it down (see teardownP2PMesh). The mesh rebuilds
@@ -10785,6 +10796,16 @@ ${interviewCode}`);
             </button>
           </div>
         </div>
+      </div>
+    );
+  }
+
+  if (admissionBlocked) {
+    return (
+      <div style={{ height: '100dvh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '12px', backgroundColor: '#0B1E3A', color: 'white', padding: '24px', textAlign: 'center' }}>
+        <img src="/logo.png" alt="" style={{ width: '72px', height: '72px', objectFit: 'contain' }} />
+        <div style={{ fontSize: '1.25rem', fontWeight: 800 }}>Waiting for the host</div>
+        <div style={{ fontSize: '0.95rem', color: '#B6C2D6', maxWidth: '420px' }}>You are not admitted yet. Please wait for the host to admit you.</div>
       </div>
     );
   }

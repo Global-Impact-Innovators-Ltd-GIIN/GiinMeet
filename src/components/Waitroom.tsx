@@ -255,20 +255,31 @@ export const Waitroom: React.FC<WaitroomProps> = ({
         // a Waiting/Declined row falls back to the normal form (the
         // token route refuses anyone who is not Admitted anyway).
         const rowId = localStorage.getItem(`giin_participant_row_${meetingId}`);
-        if (rowId) {
-          const rowStatus = await giinApi.checkParticipantStatus(rowId);
-          if (rowStatus === 'Removed') { setBlocked('removed'); setLoading(false); return; }
-          if (rowStatus === 'Left') {
-            try {
-              const rejoined: any = await giinApi.joinMeetingRoom(meetingId, user?.name || displayName || 'Guest', user?.id, 'Participant', 'Admitted');
-              if (rejoined?.id) { try { localStorage.setItem(`giin_participant_row_${meetingId}`, rejoined.id); } catch (e) {} }
-            } catch (e: any) {
-              if (String(e?.message || '').startsWith('REMOVED')) { setBlocked('removed'); setLoading(false); return; }
-              // Any other failure: fall through to the normal waitroom.
+        // The local flag alone never admits anyone (Suku, 2026-12-11):
+        // only a server row that is Admitted right now, or a rejoin the
+        // server grants as Admitted, skips the waiting room. A new
+        // waiting join stays on the waiting screen until the host admits.
+        if (!rowId) {
+          try { localStorage.removeItem(`admitted_meeting_${meetingId}`); } catch (e) {}
+          return;
+        }
+        const rowStatus = await giinApi.checkParticipantStatus(rowId);
+        if (rowStatus === 'Removed') { setBlocked('removed'); setLoading(false); return; }
+        if (rowStatus === 'Left') {
+          try {
+            const rejoined: any = await giinApi.joinMeetingRoom(meetingId, user?.name || displayName || 'Guest', user?.id, 'Participant', 'Admitted');
+            if (rejoined?.id) { try { localStorage.setItem(`giin_participant_row_${meetingId}`, rejoined.id); } catch (e) {} }
+            if (rejoined?.status !== 'Admitted') {
+              try { localStorage.removeItem(`admitted_meeting_${meetingId}`); } catch (e) {}
+              return;
             }
-          } else if (rowStatus === 'Waiting' || rowStatus === 'Declined') {
+          } catch (e: any) {
+            if (String(e?.message || '').startsWith('REMOVED')) { setBlocked('removed'); setLoading(false); return; }
             return;
           }
+        } else if (rowStatus !== 'Admitted') {
+          try { localStorage.removeItem(`admitted_meeting_${meetingId}`); } catch (e) {}
+          return;
         }
       } catch (e) {
         // Fix Round 7 (#13): a failed status check must NOT admit
