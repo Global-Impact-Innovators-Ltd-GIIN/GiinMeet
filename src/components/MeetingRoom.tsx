@@ -786,8 +786,9 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   const [showEmojiReactions, setShowEmojiReactions] = useState(false);
 
   // Q&A Board States
-  const [qaQuestions, setQaQuestions] = useState<{ id: string; text: string; author: string; upvotes: number; upvotedBy: string[]; createdAt: number; answered: boolean }[]>([]);
+  const [qaQuestions, setQaQuestions] = useState<{ id: string; text: string; author: string; upvotes: number; upvotedBy: string[]; createdAt: number; answered: boolean; pinned?: boolean; anonymous?: boolean }[]>([]);
   const [newQuestionText, setNewQuestionText] = useState('');
+  const [qaAnonymous, setQaAnonymous] = useState(false);
 
   // Meeting duration countdown (Suku, 2026-12-11): the host sets how
   // many minutes the meeting should last, everyone sees the countdown
@@ -929,7 +930,7 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   // everyone instead (see the toggle at the top of reannounceQuestion).
   const [highlightedQaId, setHighlightedQaId] = useState<string | null>(null);
   const highlightQaTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const reannounceQuestion = (q: { id: string; text: string; author: string; upvotes: number; upvotedBy: string[]; createdAt: number; answered: boolean }) => {
+  const reannounceQuestion = (q: { id: string; text: string; author: string; upvotes: number; upvotedBy: string[]; createdAt: number; answered: boolean; pinned?: boolean; anonymous?: boolean }) => {
     // Phase 1: tap a question to show it on the meeting screen for
     // everyone, tap it again to hide it for everyone.
     if (highlightedQaId === q.id && qaBanner?.id === q.id) {
@@ -1938,7 +1939,7 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
     return () => { active = false; };
   }, [meetingId]);
 
-  const qaQuestionsRef = useRef<{ id: string; text: string; author: string; upvotes: number; upvotedBy: string[]; createdAt: number; answered: boolean }[]>([]);
+  const qaQuestionsRef = useRef<{ id: string; text: string; author: string; upvotes: number; upvotedBy: string[]; createdAt: number; answered: boolean; pinned?: boolean; anonymous?: boolean }[]>([]);
   useEffect(() => { qaQuestionsRef.current = qaQuestions; }, [qaQuestions]);
   // Phase B (10): AI summary state (generation + stored result).
   const [summaryStatus, setSummaryStatus] = useState<'idle' | 'loading' | 'done' | 'unavailable'>('idle');
@@ -4663,11 +4664,12 @@ ${interviewCode}`);
   const submitQuestion = (text: string) => {
     if (!text.trim()) return;
     const questionId = generateRandomId();
-    const authorName = currentUser?.name || 'Guest';
+    const authorName = qaAnonymous ? 'Anonymous' : (currentUser?.name || 'Guest');
     const newQ = {
       id: questionId,
       text: text,
       author: authorName,
+      anonymous: qaAnonymous,
       upvotes: 0,
       upvotedBy: [],
       createdAt: Date.now(),
@@ -4731,6 +4733,39 @@ ${interviewCode}`);
     }
   };
 
+  // Host pin: a pinned question stays at the top of the open queue
+  // for everyone until it is unpinned or answered.
+  const pinQuestion = (questionId: string, pinned: boolean) => {
+    if (!canModerate) return;
+    setQaQuestions(prev => prev.map(q => q.id === questionId ? { ...q, pinned } : q));
+    if (sigChannelRef.current) {
+      sigChannelRef.current.send({
+        type: 'broadcast',
+        event: 'pin-question',
+        payload: { questionId, pinned }
+      });
+    }
+  };
+
+  // Download every question asked, open and answered, as a text file.
+  const downloadQuestions = () => {
+    const lines = [
+      `Questions from ${meetingTitle}`,
+      `Downloaded ${new Date().toLocaleString()}`,
+      '',
+      ...[...qaQuestions]
+        .sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0))
+        .map(q => `[${q.answered ? 'Answered' : 'Open'}] ${q.text} (asked by ${q.author}, ${q.upvotes} upvotes)`),
+    ];
+    const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `giinmeet-questions-${meetingId.slice(0, 8)}.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   // Emoji Reactions Functions
   const sendReaction = (emoji: string) => {
     broadcastEvent('reaction', {
@@ -4755,9 +4790,43 @@ ${interviewCode}`);
     // cap), so ten taps show ten reactions. Each one stays on screen for
     // 8 seconds, long enough to be seen, then is removed by its own id.
     setActiveReactions(prev => [...prev, { id, senderKey, emoji, offset }]);
+    noteReactionForConfetti();
     setTimeout(() => {
       setActiveReactions(prev => prev.filter(r => r.id !== id));
     }, 8000);
+  };
+
+  // Celebration burst: when many reactions land together (8 or more
+  // inside 3 seconds, from anyone), confetti falls for everyone.
+  const [confettiBurstAt, setConfettiBurstAt] = useState(0);
+  const reactionTimesRef = useRef<number[]>([]);
+  const confettiCooldownRef = useRef(0);
+  const noteReactionForConfetti = () => {
+    const now = Date.now();
+    reactionTimesRef.current = [...reactionTimesRef.current.filter(ts => now - ts < 3000), now];
+    if (reactionTimesRef.current.length >= 8 && now - confettiCooldownRef.current > 8000) {
+      confettiCooldownRef.current = now;
+      reactionTimesRef.current = [];
+      setConfettiBurstAt(now);
+      setTimeout(() => setConfettiBurstAt(0), 3500);
+    }
+  };
+
+  // Quick feedback for the presenter: yes, no, slower, faster. Counts
+  // show live for everyone and fade after a minute of quiet.
+  const [quickFeedback, setQuickFeedback] = useState<{ yes: number; no: number; slower: number; faster: number; lastAt: number }>({ yes: 0, no: 0, slower: 0, faster: 0, lastAt: 0 });
+  const registerQuickFeedback = (kind: 'yes' | 'no' | 'slower' | 'faster') => {
+    setQuickFeedback(prev => {
+      const fresh = Date.now() - prev.lastAt > 60000;
+      const base = fresh ? { yes: 0, no: 0, slower: 0, faster: 0 } : prev;
+      return { ...base, [kind]: base[kind] + 1, lastAt: Date.now() };
+    });
+  };
+  const sendQuickFeedback = (kind: 'yes' | 'no' | 'slower' | 'faster') => {
+    registerQuickFeedback(kind);
+    if (sigChannelRef.current) {
+      sigChannelRef.current.send({ type: 'broadcast', event: 'quick-feedback', payload: { kind } });
+    }
   };
 
   // Breakout Rooms Functions
@@ -6429,6 +6498,16 @@ ${interviewCode}`);
       .on('broadcast', { event: 'answer-question' }, (payload: any) => {
         const data = payload.payload;
         setQaQuestions(prev => prev.map(q => q.id === data.questionId ? { ...q, answered: !!data.answered } : q));
+      })
+      .on('broadcast', { event: 'pin-question' }, (payload: any) => {
+        const data = payload.payload;
+        setQaQuestions(prev => prev.map(q => q.id === data.questionId ? { ...q, pinned: !!data.pinned } : q));
+      })
+      .on('broadcast', { event: 'quick-feedback' }, (payload: any) => {
+        const kind = payload.payload?.kind;
+        if (kind === 'yes' || kind === 'no' || kind === 'slower' || kind === 'faster') {
+          registerQuickFeedback(kind);
+        }
       })
       .on('broadcast', { event: 'agenda-update' }, (payload: any) => {
         const items = Array.isArray(payload.payload?.items) ? payload.payload.items : [];
@@ -14088,6 +14167,15 @@ ${interviewCode}`);
                     className="premium-input"
                     style={{ fontSize: '0.8rem', height: '36px' }}
                   />
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.78rem', color: 'var(--text-muted)', cursor: 'pointer', minHeight: '32px' }}>
+                    <input
+                      type="checkbox"
+                      checked={qaAnonymous}
+                      onChange={(e) => setQaAnonymous(e.target.checked)}
+                      style={{ width: '16px', height: '16px', accentColor: 'var(--color-accent)' }}
+                    />
+                    Ask anonymously, my name stays hidden
+                  </label>
                   <button 
                     type="submit"
                     className="premium-btn premium-btn-primary"
@@ -14098,7 +14186,17 @@ ${interviewCode}`);
                 </form>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginTop: '1rem' }}>
-                  <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)' }}>QUESTIONS ({qaQuestions.filter(q => !q.answered).length})</span>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)' }}>QUESTIONS ({qaQuestions.filter(q => !q.answered).length})</span>
+                    {qaQuestions.length > 0 && (
+                      <button
+                        onClick={downloadQuestions}
+                        style={{ background: 'none', border: 'none', color: 'var(--color-accent)', cursor: 'pointer', fontSize: '0.72rem', fontWeight: 700, padding: '0.25rem 0' }}
+                      >
+                        Download questions
+                      </button>
+                    )}
+                  </div>
                   {qaQuestions.filter(q => !q.answered).length === 0 ? (
                     <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', textAlign: 'center', display: 'block', padding: '1rem 0' }}>
                       {t('room.no_open_questions_be_the')}
@@ -14106,7 +14204,7 @@ ${interviewCode}`);
                   ) : (
                     [...qaQuestions]
                       .filter(q => !q.answered)
-                      .sort((a, b) => (b.upvotes - a.upvotes) || ((b.createdAt ?? 0) - (a.createdAt ?? 0)))
+                      .sort((a, b) => (Number(!!b.pinned) - Number(!!a.pinned)) || (b.upvotes - a.upvotes) || ((b.createdAt ?? 0) - (a.createdAt ?? 0)))
                       .map(q => {
                         const userId = currentUser?.id || myKey;
                         const hasUpvoted = q.upvotedBy.includes(userId);
@@ -14128,14 +14226,22 @@ ${interviewCode}`);
                           >
                             <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
                               <span style={{ fontSize: '0.8rem', color: 'white', fontWeight: 500 }}>{q.text}</span>
-                              <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>Asked by {q.author}</span>
+                              <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>Asked by {q.author}{q.pinned ? ' · Pinned by host' : ''}</span>
                               {canModerate && (
+                                <span style={{ display: 'flex', gap: '0.9rem' }}>
+                                <button
+                                  onClick={(e) => { e.stopPropagation(); pinQuestion(q.id, !q.pinned); }}
+                                  style={{ background: 'none', border: 'none', color: 'var(--color-accent)', cursor: 'pointer', fontSize: '0.7rem', fontWeight: 600, padding: 0, textAlign: 'left' }}
+                                >
+                                  {q.pinned ? 'Unpin' : 'Pin to top'}
+                                </button>
                                 <button
                                   onClick={(e) => { e.stopPropagation(); markQuestionAnswered(q.id, true); }}
                                   style={{ background: 'none', border: 'none', color: 'var(--color-accent)', cursor: 'pointer', fontSize: '0.7rem', fontWeight: 600, padding: 0, textAlign: 'left' }}
                                 >
                                   {t('room.mark_answered')}
                                 </button>
+                                </span>
                               )}
                             </div>
                             <button
@@ -16355,14 +16461,17 @@ ${interviewCode}`);
                   left: reactionsPickerAnchored ? reactionsPickerLeft : '50%',
                   transform: reactionsPickerAnchored ? 'none' : 'translateX(-50%)',
                   display: 'flex',
-                  gap: '12px',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: '8px',
                   backgroundColor: '#0F172A',
                   padding: '10px 16px',
-                  borderRadius: '30px',
+                  borderRadius: '24px',
                   border: '1px solid #1E293B',
                   boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.5)',
                   zIndex: 9999
                 }}>
+                  <div style={{ display: 'flex', gap: '12px' }}>
                   {['👏', '👍', '❤️', '😂', '😮', '🎉'].map(emoji => (
                     <button
                       key={emoji}
@@ -16386,6 +16495,28 @@ ${interviewCode}`);
                       {emoji}
                     </button>
                   ))}
+                  </div>
+                  <div style={{ display: 'flex', gap: '6px', borderTop: '1px solid #1E293B', paddingTop: '8px' }}>
+                    {([['yes', 'Yes'], ['no', 'No'], ['slower', 'Slower'], ['faster', 'Faster']] as const).map(([kind, label]) => (
+                      <button
+                        key={kind}
+                        onClick={() => sendQuickFeedback(kind)}
+                        style={{
+                          padding: '0.35rem 0.7rem',
+                          borderRadius: '999px',
+                          border: '1px solid rgba(250, 189, 2, 0.45)',
+                          backgroundColor: 'rgba(250, 189, 2, 0.1)',
+                          color: '#FDE68A',
+                          fontSize: '0.75rem',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          minHeight: '36px',
+                        }}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>
@@ -17596,6 +17727,62 @@ ${interviewCode}`);
             </div>
             <button onClick={() => setAgendaEndPopup(null)} aria-label={t('room.dismiss')} style={{ background: 'none', border: 'none', color: '#94A3B8', cursor: 'pointer', fontSize: '1.1rem', lineHeight: 1 }}>&times;</button>
           </div>
+        </div>
+      )}
+
+      {/* Celebration confetti burst */}
+      {confettiBurstAt > 0 && (
+        <div key={confettiBurstAt} style={{ position: 'fixed', inset: 0, pointerEvents: 'none', zIndex: 16000, overflow: 'hidden' }} aria-hidden="true">
+          {Array.from({ length: 60 }).map((_, i) => {
+            const colors = ['#FABD02', '#6A5BA4', '#F07D2B', '#10B981', '#38BDF8', '#F472B6'];
+            const left = (i * 37) % 100;
+            const delay = (i % 12) * 0.12;
+            const size = 6 + (i % 4) * 3;
+            return (
+              <span
+                key={i}
+                style={{
+                  position: 'absolute',
+                  top: '-20px',
+                  left: `${left}%`,
+                  width: `${size}px`,
+                  height: `${size * 0.5}px`,
+                  backgroundColor: colors[i % colors.length],
+                  borderRadius: '2px',
+                  animation: `giin-confetti-fall 3.2s ease-in ${delay}s forwards`,
+                  transform: `rotate(${(i * 53) % 360}deg)`,
+                }}
+              />
+            );
+          })}
+          <style>{`@keyframes giin-confetti-fall { 0% { transform: translateY(0) rotate(0deg); opacity: 1; } 100% { transform: translateY(105vh) rotate(720deg); opacity: 0.6; } }`}</style>
+        </div>
+      )}
+
+      {/* Quick feedback counts for the presenter */}
+      {Date.now() - quickFeedback.lastAt < 60000 && (quickFeedback.yes + quickFeedback.no + quickFeedback.slower + quickFeedback.faster) > 0 && (
+        <div style={{
+          position: 'fixed',
+          top: '64px',
+          left: '50%',
+          transform: 'translateX(-50%)',
+          zIndex: 15000,
+          display: 'flex',
+          gap: '0.9rem',
+          padding: '0.45rem 1rem',
+          borderRadius: '999px',
+          backgroundColor: 'rgba(15, 23, 42, 0.95)',
+          border: '1px solid rgba(250, 189, 2, 0.45)',
+          color: '#F1F5F9',
+          fontSize: '0.78rem',
+          fontWeight: 700,
+          pointerEvents: 'none',
+          whiteSpace: 'nowrap',
+        }}>
+          <span>Yes {quickFeedback.yes}</span>
+          <span>No {quickFeedback.no}</span>
+          <span>Slower {quickFeedback.slower}</span>
+          <span>Faster {quickFeedback.faster}</span>
         </div>
       )}
 
