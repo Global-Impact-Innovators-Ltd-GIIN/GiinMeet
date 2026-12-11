@@ -12,6 +12,7 @@ export const TableDownloadMenu: React.FC<{
 }> = ({ label, getData, onEmpty, variant = 'gold' }) => {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [menuPos, setMenuPos] = useState<React.CSSProperties>({});
   const wrapRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -32,9 +33,9 @@ export const TableDownloadMenu: React.FC<{
   };
 
   const options: { format: TableExportFormat; name: string; hint: string; Icon: typeof FileText }[] = [
-    { format: 'pdf', name: 'PDF', hint: 'Branded, ready to share', Icon: FileText },
-    { format: 'docx', name: 'Word', hint: 'Microsoft Word document', Icon: FileType },
-    { format: 'xlsx', name: 'Excel', hint: 'Microsoft Excel spreadsheet', Icon: FileSpreadsheet },
+    { format: 'pdf', name: 'PDF', hint: 'Ready to share', Icon: FileText },
+    { format: 'docx', name: 'Word', hint: 'Word document', Icon: FileType },
+    { format: 'xlsx', name: 'Excel', hint: 'Excel spreadsheet', Icon: FileSpreadsheet },
   ];
 
   return (
@@ -44,7 +45,18 @@ export const TableDownloadMenu: React.FC<{
         aria-haspopup="menu"
         aria-expanded={open}
         disabled={busy}
-        onClick={() => setOpen(v => !v)}
+        onClick={(e) => {
+          if (!open) {
+            const r = e.currentTarget.getBoundingClientRect();
+            const menuH = 170;
+            const below = window.innerHeight - r.bottom;
+            const left = Math.max(8, Math.min(r.left, window.innerWidth - 246));
+            setMenuPos(below >= menuH + 90 || below >= r.top
+              ? { top: r.bottom + 6, left }
+              : { bottom: window.innerHeight - r.top + 6, left });
+          }
+          setOpen(v => !v);
+        }}
         style={variant === 'gold' ? {
           minHeight: '42px', padding: '0.5rem 0.9rem', borderRadius: '10px',
           border: '1px solid rgba(250,189,2,0.55)', backgroundColor: 'rgba(250,189,2,0.12)',
@@ -64,7 +76,7 @@ export const TableDownloadMenu: React.FC<{
           role="menu"
           className="solid-popover"
           style={{
-            position: 'absolute', bottom: 'calc(100% + 6px)', left: 0, zIndex: 200,
+            position: 'fixed', ...menuPos, zIndex: 20000,
             minWidth: '230px', borderRadius: '12px', padding: '6px',
             display: 'flex', flexDirection: 'column', gap: '2px',
           }}

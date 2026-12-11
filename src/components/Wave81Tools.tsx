@@ -23,7 +23,7 @@ interface Props {
   onOpenChange: (open: boolean) => void;
 }
 
-const tile: React.CSSProperties = { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, padding: '14px 6px', borderRadius: 14, border: '1px solid #334155', background: '#16213A', color: '#F1F5F9', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 700, minHeight: 76 };
+const tile: React.CSSProperties = { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, padding: '10px 4px', borderRadius: 14, border: '1px solid #334155', background: '#16213A', color: '#F1F5F9', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 700, minHeight: 62 };
 const tileOn: React.CSSProperties = { ...tile, border: '2px solid #FABD02', background: '#24304D', color: '#FABD02' };
 const head: React.CSSProperties = { color: '#FABD02', fontWeight: 800, fontSize: '0.85rem', textTransform: 'uppercase', letterSpacing: '0.06em', margin: '16px 0 8px' };
 
@@ -128,7 +128,7 @@ export const Wave81Tools: React.FC<Props> = (props) => {
       )}
 
       {open && (
-        <div role="dialog" aria-label="Studio tools" style={{ position: 'fixed', right: 12, bottom: 84, zIndex: 1250, width: 'min(360px, calc(100vw - 24px))', maxHeight: '72vh', overflowY: 'auto', background: '#0F172A', border: '1px solid #334155', borderRadius: 18, padding: 16, color: '#F1F5F9', boxShadow: '0 18px 50px rgba(0,0,0,0.6)' }}>
+        <div role="dialog" aria-label="Studio tools" style={{ position: 'fixed', right: 12, bottom: 84, zIndex: 1250, width: 'min(320px, calc(100vw - 16px))', maxHeight: 'calc(100dvh - 170px)', overflowY: 'auto', background: '#0F172A', border: '1px solid #334155', borderRadius: 18, padding: 16, color: '#F1F5F9', boxShadow: '0 18px 50px rgba(0,0,0,0.6)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <strong style={{ fontSize: '1.05rem' }}>Studio</strong>
             <button type="button" onClick={() => setOpen(false)} aria-label="Close studio tools" style={{ background: 'none', border: 'none', color: '#F1F5F9', cursor: 'pointer' }}><X size={20} /></button>

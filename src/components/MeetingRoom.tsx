@@ -2267,6 +2267,13 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   const [chatSearchOpen, setChatSearchOpen] = useState(false);
   const [openMsgMenuId, setOpenMsgMenuId] = useState<string | null>(null);
   const [showLangMenu, setShowLangMenu] = useState(false);
+  const [popoverPos, setPopoverPos] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
+  const anchorPopover = (e: React.MouseEvent, width: number, height: number) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const left = Math.max(8, Math.min(r.right - width, window.innerWidth - width - 8));
+    const top = r.bottom + height + 8 <= window.innerHeight ? r.bottom + 6 : Math.max(8, r.top - height - 6);
+    setPopoverPos({ top, left });
+  };
   const [replyTo, setReplyTo] = useState<{ sender: string; text: string } | null>(null);
   const [participants, setParticipants] = useState<Participant[]>([]);
 
@@ -12640,7 +12647,7 @@ ${interviewCode}`);
               <span style={{ position: 'relative', marginLeft: 'auto', flexShrink: 0 }}>
                 <button
                   type="button"
-                  onClick={() => { setShowLangMenu(open => !open); setShowChatSettings(false); setOpenMsgMenuId(null); }}
+                  onClick={(e) => { anchorPopover(e, 180, 168); setShowLangMenu(open => !open); setShowChatSettings(false); setOpenMsgMenuId(null); }}
                   aria-haspopup="menu"
                   aria-expanded={showLangMenu}
                   aria-label={t('room.translate_chat_messages_into')}
@@ -12654,7 +12661,7 @@ ${interviewCode}`);
                 {showLangMenu && (
                   <>
                     <span onClick={() => setShowLangMenu(false)} style={{ position: 'fixed', inset: 0, zIndex: 190 }} />
-                    <span role="menu" className="solid-popover" style={{ position: 'absolute', top: '36px', right: 0, zIndex: 200, minWidth: '190px', maxWidth: 'calc(100vw - 24px)', borderRadius: '12px', padding: '6px', display: 'flex', flexDirection: 'column', gap: '1px' }}>
+                    <span role="menu" className="solid-popover" style={{ position: 'fixed', top: popoverPos.top, left: popoverPos.left, zIndex: 20000, width: '180px', maxWidth: 'calc(100vw - 16px)', borderRadius: '12px', padding: '5px', display: 'flex', flexDirection: 'column', gap: '1px' }}>
                       {([['original', t('room.original_language')], ['en', 'English'], ['fr', 'Francais'], ['rw', 'Ikinyarwanda']] as const).map(([code, label]) => (
                         <button
                           key={code}
@@ -12667,7 +12674,7 @@ ${interviewCode}`);
                             setChatTranslationUnavailable(null);
                             setShowLangMenu(false);
                           }}
-                          style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', textAlign: 'left', padding: '9px 10px', minHeight: '42px', borderRadius: '8px', border: 'none', backgroundColor: chatLang === code ? 'rgba(250,189,2,0.16)' : 'transparent', color: chatLang === code ? '#FDE68A' : '#F1F5F9', fontSize: '0.88rem', fontWeight: 700, cursor: 'pointer' }}
+                          style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', textAlign: 'left', padding: '7px 10px', minHeight: '36px', borderRadius: '8px', border: 'none', backgroundColor: chatLang === code ? 'rgba(250,189,2,0.16)' : 'transparent', color: chatLang === code ? '#FDE68A' : '#F1F5F9', fontSize: '0.85rem', fontWeight: 700, cursor: 'pointer' }}
                         >
                           <span>{label}</span>
                           <span style={{ fontSize: '0.7rem', fontWeight: 800, color: '#B6C2D6' }}>{code === 'original' ? '' : code.toUpperCase()}</span>
@@ -12690,7 +12697,7 @@ ${interviewCode}`);
               {canModerate && (
                 <button
                   type="button"
-                  onClick={() => { setShowChatSettings(open => !open); setShowLangMenu(false); setOpenMsgMenuId(null); }}
+                  onClick={(e) => { anchorPopover(e, 240, 170); setShowChatSettings(open => !open); setShowLangMenu(false); setOpenMsgMenuId(null); }}
                   aria-label={t('room.host_chat_controls')}
                   aria-expanded={showChatSettings}
                   title={t('room.host_chat_controls')}
@@ -12720,7 +12727,7 @@ ${interviewCode}`);
             {canModerate && showChatSettings && (
               <>
               <div onClick={() => setShowChatSettings(false)} style={{ position: 'fixed', inset: 0, zIndex: 190 }} />
-              <div className="solid-popover" role="menu" aria-label={t('room.host_chat_controls')} style={{ position: 'absolute', top: '52px', right: '12px', zIndex: 200, width: 'min(270px, calc(100vw - 24px))', borderRadius: '12px', padding: '0.85rem 1rem', display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+              <div className="solid-popover" role="menu" aria-label={t('room.host_chat_controls')} style={{ position: 'fixed', top: popoverPos.top, left: popoverPos.left, zIndex: 20000, width: '240px', maxWidth: 'calc(100vw - 16px)', borderRadius: '12px', padding: '0.7rem 0.85rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
                 <span style={{ fontSize: '0.78rem', fontWeight: 800, color: '#F1F5F9' }}>{t('room.host_chat_controls')}</span>
                 <label style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', fontSize: '0.85rem', color: 'white', cursor: 'pointer', minHeight: '36px' }}>
                   <input type="checkbox" checked={isChatLocked} onChange={(e) => handleToggleChatLock(e.target.checked)} aria-label={t('room.chat_off_for_participants')} />
@@ -12846,7 +12853,7 @@ ${interviewCode}`);
                     aria-label="Message actions"
                     aria-haspopup="menu"
                     aria-expanded={openMsgMenuId === (m.id || `chat-${idx}`)}
-                    onClick={() => setOpenMsgMenuId(openMsgMenuId === (m.id || `chat-${idx}`) ? null : (m.id || `chat-${idx}`))}
+                    onClick={(e) => { anchorPopover(e, 170, 160); setOpenMsgMenuId(openMsgMenuId === (m.id || `chat-${idx}`) ? null : (m.id || `chat-${idx}`)); }}
                     style={{
                       position: 'absolute', top: '14px', [m.self ? 'left' : 'right']: '-6px',
                       width: '28px', height: '28px', borderRadius: '50%',
@@ -12860,8 +12867,8 @@ ${interviewCode}`);
                     <>
                     <div onClick={() => setOpenMsgMenuId(null)} style={{ position: 'fixed', inset: 0, zIndex: 45 }} />
                     <div role="menu" className="solid-popover" style={{
-                      position: 'absolute', top: '44px', [m.self ? 'right' : 'left']: 0, zIndex: 50,
-                      minWidth: '170px', borderRadius: '10px', padding: '5px',
+                      position: 'fixed', top: popoverPos.top, left: popoverPos.left, zIndex: 20000,
+                      width: '170px', maxWidth: 'calc(100vw - 16px)', borderRadius: '10px', padding: '5px',
                       display: 'flex', flexDirection: 'column', gap: '1px',
                     } as React.CSSProperties}>
                       {[
@@ -12876,7 +12883,7 @@ ${interviewCode}`);
                           role="menuitem"
                           onClick={() => { item.act(); setOpenMsgMenuId(null); }}
                           style={{
-                            textAlign: 'left', padding: '8px 10px', minHeight: '38px', borderRadius: '7px',
+                            textAlign: 'left', padding: '7px 10px', minHeight: '34px', borderRadius: '7px',
                             border: 'none', backgroundColor: 'transparent', cursor: 'pointer',
                             color: item.danger ? '#F87171' : '#F1F5F9', fontSize: '0.85rem', fontWeight: 600,
                           }}
@@ -12985,7 +12992,7 @@ ${interviewCode}`);
                 {showChatPlus && (
                   <span style={{
                     position: 'absolute', bottom: '48px', left: 0, zIndex: 15000,
-                    display: 'flex', flexDirection: 'column', width: 'min(240px, calc(100vw - 32px))',
+                    display: 'flex', flexDirection: 'column', width: 'min(210px, calc(100vw - 32px))', maxHeight: 'calc(100dvh - 180px)', overflowY: 'auto',
                     padding: '6px', borderRadius: '16px',
                     backgroundColor: '#0F172A', border: '1px solid #334155',
                     boxShadow: '0 16px 40px rgba(0,0,0,0.55)',
@@ -12995,7 +13002,7 @@ ${interviewCode}`);
                       aria-label="Emoji picker"
                       aria-expanded={showChatEmoji}
                       onClick={() => setShowChatEmoji(open => !open)}
-                      style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', width: '100%', minHeight: '48px', padding: '0.65rem 0.8rem', borderRadius: '10px', background: 'transparent', border: 'none', color: '#F1F5F9', fontSize: '0.92rem', fontWeight: 700, cursor: 'pointer', textAlign: 'left' }}
+                      style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', width: '100%', minHeight: '40px', padding: '0.5rem 0.7rem', borderRadius: '10px', background: 'transparent', border: 'none', color: '#F1F5F9', fontSize: '0.85rem', fontWeight: 700, cursor: 'pointer', textAlign: 'left' }}
                     >
                       <Smile size={19} aria-hidden="true" /> Emoji
                     </button>
@@ -13016,7 +13023,7 @@ ${interviewCode}`);
                     )}
                     <label
                       title={t('room.share_a_file_up_to')}
-                      style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', width: '100%', minHeight: '48px', padding: '0.65rem 0.8rem', borderRadius: '10px', color: '#F1F5F9', fontSize: '0.92rem', fontWeight: 700, cursor: 'pointer', boxSizing: 'border-box' }}
+                      style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', width: '100%', minHeight: '40px', padding: '0.5rem 0.7rem', borderRadius: '10px', color: '#F1F5F9', fontSize: '0.85rem', fontWeight: 700, cursor: 'pointer', boxSizing: 'border-box' }}
                     >
                       <Paperclip size={19} aria-hidden="true" /> Share a file
                       <input type="file" onChange={(e) => { handleAttachFile(e); setShowChatPlus(false); }} style={{ display: 'none' }} />
@@ -13643,7 +13650,7 @@ ${interviewCode}`);
                 />
               )}
               {showRoomAssignments && (
-                <div className="solid-mode-panel" style={{ position: 'fixed', inset: 0, zIndex: 400, overflowY: 'auto' }}>
+                <div className="solid-mode-panel" style={{ position: 'fixed', top: '60px', bottom: '78px', left: 0, right: 0, zIndex: 500, overflowY: 'auto' }}>
                   <AssignmentsPanel onClose={() => setShowRoomAssignments(false)} />
                 </div>
               )}
@@ -17380,7 +17387,7 @@ ${interviewCode}`);
                   alignItems: 'center',
                   gap: '8px',
                   backgroundColor: '#0F172A',
-                  padding: '10px 16px',
+                  padding: '8px 12px', maxWidth: 'calc(100vw - 16px)',
                   borderRadius: '24px',
                   border: '1px solid #1E293B',
                   boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.5)',

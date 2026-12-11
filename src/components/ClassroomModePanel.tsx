@@ -80,15 +80,15 @@ export const ClassroomModePanel: React.FC<ClassroomModePanelProps> = ({
   };
 
   return (
-    <div className="solid-mode-panel" style={{ position: 'fixed', inset: 0, zIndex: 300, overflowY: 'auto' }}>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', padding: '1.5rem 2rem', maxWidth: '960px', margin: '0 auto' }}>
+    <div className="solid-mode-panel" style={{ position: 'fixed', top: '60px', bottom: '78px', left: 0, right: 0, zIndex: 500, overflowY: 'auto' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', padding: '0.85rem 1rem', maxWidth: '860px', margin: '0 auto' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
           <button
             type="button"
             onClick={onClose}
             style={{
               display: 'inline-flex', alignItems: 'center', gap: '6px',
-              minHeight: '44px', padding: '0.55rem 1rem', borderRadius: '10px',
+              minHeight: '38px', padding: '0.4rem 0.8rem', borderRadius: '10px',
               border: '1px solid rgba(250,189,2,0.6)', backgroundColor: 'rgba(250,189,2,0.14)',
               color: '#FDE68A', fontWeight: 800, fontSize: '0.9rem', cursor: 'pointer',
             }}
@@ -96,13 +96,13 @@ export const ClassroomModePanel: React.FC<ClassroomModePanelProps> = ({
             <ChevronLeft size={17} /> Back to meeting
           </button>
           <GraduationCap size={20} color="var(--color-accent)" />
-          <h2 style={{ fontSize: '1.35rem', fontFamily: 'var(--font-heading)', margin: 0 }}>{t('classroom.title')}</h2>
+          <h2 style={{ fontSize: '1.1rem', fontFamily: 'var(--font-heading)', margin: 0 }}>{t('classroom.title')}</h2>
         </div>
-        <p style={{ fontSize: '0.9rem', color: 'var(--text-muted)', margin: 0, lineHeight: 1.5 }}>
-          {t('classroom.hint')} {meetingTitle} {className ? `, ${className}` : ''}
+        <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', margin: 0 }}>
+          {meetingTitle} {className ? `, ${className}` : ''}
         </p>
 
-        <div className="glass-panel" style={{ padding: '1.25rem 1.5rem' }}>
+        <div className="glass-panel" style={{ padding: '0.85rem 1rem' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: '0.5rem' }}>
             <strong style={{ fontSize: '1rem' }}>{t('classroom.attendance')}</strong>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
@@ -122,7 +122,7 @@ export const ClassroomModePanel: React.FC<ClassroomModePanelProps> = ({
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', marginTop: '0.5rem' }}>
               {sortedAttendance.map((r) => (
-                <div key={r.key} style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.5rem 0', borderBottom: '1px solid var(--border-color)', fontSize: '0.9rem' }}>
+                <div key={r.key} style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.32rem 0', borderBottom: '1px solid var(--border-color)', fontSize: '0.9rem' }}>
                   <span style={{ flex: 1, fontWeight: 600 }}>{r.name}</span>
                   <span style={{ color: 'var(--text-muted)', fontSize: '0.8rem' }}>{fmtTime(r.joinedAt)}</span>
                   {r.leftAt ? (
@@ -136,7 +136,7 @@ export const ClassroomModePanel: React.FC<ClassroomModePanelProps> = ({
           )}
         </div>
 
-        <div className="glass-panel" style={{ padding: '1.25rem 1.5rem' }}>
+        <div className="glass-panel" style={{ padding: '0.85rem 1rem' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
             <strong style={{ fontSize: '1rem' }}>{t('classroom.hand_queue')} ({handRaises.length})</strong>
             {handRaises.length > 0 && (
@@ -149,7 +149,7 @@ export const ClassroomModePanel: React.FC<ClassroomModePanelProps> = ({
             <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', margin: '0.5rem 0 0' }}>{t('classroom.no_hands')}</p>
           ) : (
             handRaises.map((hr, index) => (
-              <div key={hr.userId} style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.6rem 0', borderBottom: '1px solid var(--border-color)', fontSize: '0.9rem' }}>
+              <div key={hr.userId} style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.35rem 0', borderBottom: '1px solid var(--border-color)', fontSize: '0.9rem' }}>
                 <span style={{ fontWeight: 800, color: 'var(--color-accent)' }}>#{index + 1}</span>
                 <span style={{ flex: 1, minWidth: 0 }}>
                   <span style={{ display: 'block', fontWeight: 600 }}>{hr.name}</span>
@@ -163,7 +163,7 @@ export const ClassroomModePanel: React.FC<ClassroomModePanelProps> = ({
           )}
         </div>
 
-        <div className="glass-panel" style={{ padding: '1.25rem 1.5rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+        <div className="glass-panel" style={{ padding: '0.85rem 1rem', display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
           <strong style={{ fontSize: '1rem' }}>{t('classroom.teacher_controls')}</strong>
           <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
             <button type="button" className="premium-btn premium-btn-primary" onClick={onMuteAll}>
