@@ -43,8 +43,25 @@ export type BackgroundFxMode = 'none' | 'blur' | 'giin' | 'image';
 // uploaded image (already validated for type and size) and passes the
 // decoded element here; it is drawn cover-fit behind the person, the
 // same way the GIIN backdrop is drawn.
+export type GiinBackdropVariant = 'navy' | 'gold' | 'purple' | 'emerald' | 'sunset' | 'office';
+
+export const GIIN_BACKDROP_VARIANTS: { id: GiinBackdropVariant; label: string; swatch: string }[] = [
+  { id: 'navy', label: 'GIIN Navy', swatch: 'linear-gradient(135deg, #0B1E3A, #1D4ED8)' },
+  { id: 'gold', label: 'GIIN Gold', swatch: 'linear-gradient(135deg, #3A2A05, #B8860B)' },
+  { id: 'purple', label: 'GIIN Purple', swatch: 'linear-gradient(135deg, #2A1E4A, #6A5BA4)' },
+  { id: 'emerald', label: 'Emerald', swatch: 'linear-gradient(135deg, #052E22, #059669)' },
+  { id: 'sunset', label: 'Sunset', swatch: 'linear-gradient(135deg, #3B1032, #F07D2B)' },
+  { id: 'office', label: 'Office', swatch: 'linear-gradient(135deg, #334155, #94A3B8)' },
+];
+
 export interface BackgroundFxOptions {
   image?: HTMLImageElement | null;
+  /** Blur radius in pixels for blur mode, 4 to 30. Default 14. */
+  blurStrength?: number;
+  /** Touch-up lighting strength, 0 to 1. Default 0. */
+  touchUp?: number;
+  /** Which GIIN gallery backdrop to draw in giin mode. */
+  backdrop?: GiinBackdropVariant;
 }
 
 const SEGMENTATION_SCRIPT_URL =
@@ -89,11 +106,21 @@ const loadSegmentationScript = (): Promise<void> => {
 
 // The GIIN branded backdrop, drawn on the canvas behind the person:
 // deep navy-to-blue gradient, the GIIN wordmark and the gold accent.
-const drawGiinBackdrop = (ctx: CanvasRenderingContext2D, width: number, height: number) => {
+const BACKDROP_PALETTES: Record<GiinBackdropVariant, [string, string, string]> = {
+  navy: ['#0B1E3A', '#12294D', '#1D4ED8'],
+  gold: ['#241A02', '#4A3606', '#B8860B'],
+  purple: ['#1E1438', '#3B2A6B', '#6A5BA4'],
+  emerald: ['#04231B', '#065F46', '#059669'],
+  sunset: ['#2A0A24', '#7C2D4E', '#F07D2B'],
+  office: ['#1E293B', '#475569', '#94A3B8'],
+};
+
+const drawGiinBackdrop = (ctx: CanvasRenderingContext2D, width: number, height: number, variant: GiinBackdropVariant = 'navy') => {
+  const [c0, c1, c2] = BACKDROP_PALETTES[variant] || BACKDROP_PALETTES.navy;
   const grad = ctx.createLinearGradient(0, 0, width, height);
-  grad.addColorStop(0, '#0B1E3A');
-  grad.addColorStop(0.55, '#12294D');
-  grad.addColorStop(1, '#1D4ED8');
+  grad.addColorStop(0, c0);
+  grad.addColorStop(0.55, c1);
+  grad.addColorStop(1, c2);
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, width, height);
   // Soft gold arc, bottom-right — the brand accent, kept subtle.
@@ -133,6 +160,12 @@ export interface BackgroundFxSession {
   /** The processed track to publish/show instead of the raw camera. */
   track: MediaStreamTrack;
   stop: () => void;
+  /** Live-adjust the blur radius without restarting the effect. */
+  setBlurStrength: (px: number) => void;
+  /** Live-adjust touch-up lighting, 0 to 1. */
+  setTouchUp: (strength: number) => void;
+  /** Live-switch the GIIN gallery backdrop. */
+  setBackdrop: (variant: GiinBackdropVariant) => void;
 }
 
 // Feed `sourceTrack` through segmentation and return a processed track.
@@ -227,6 +260,9 @@ export const startBackgroundFx = async (
   if (!maskCtx) throw new Error('Background effects are not available in this browser, your video stays normal.');
 
   let stopped = false;
+  let blurStrengthPx = Math.min(30, Math.max(4, options?.blurStrength ?? 14));
+  let touchUpStrength = Math.min(1, Math.max(0, options?.touchUp ?? 0));
+  let backdropVariant: GiinBackdropVariant = options?.backdrop ?? 'navy';
   let frameErrorReported = false;
   let firstFrameDone = false;
   let lastResultAt = 0;
@@ -265,7 +301,7 @@ export const startBackgroundFx = async (
       if (mode === 'blur') {
         bgCtx.save();
         bgCtx.clearRect(0, 0, width, height);
-        bgCtx.filter = 'blur(14px)';
+        bgCtx.filter = `blur(${blurStrengthPx}px)`;
         bgCtx.drawImage(results.image, 0, 0, width, height);
         bgCtx.restore();
         ctx.drawImage(bgCanvas, 0, 0, width, height);
@@ -273,7 +309,7 @@ export const startBackgroundFx = async (
         // Phase 3 (A4): the user's own photo, cover-fit behind them.
         drawImageCover(ctx, options.image, width, height);
       } else {
-        drawGiinBackdrop(ctx, width, height);
+        drawGiinBackdrop(ctx, width, height, backdropVariant);
       }
       // Person cutout: the mask decides the alpha of every pixel, so
       // this works whether the mask background is transparent or an
@@ -282,7 +318,14 @@ export const startBackgroundFx = async (
       // frame is opaque by then, so the full sharp image lands on top
       // and the effect vanishes.
       personCtx.clearRect(0, 0, personWidth, personHeight);
+      if (touchUpStrength > 0) {
+        const t = touchUpStrength;
+        personCtx.filter = `brightness(${(1 + 0.16 * t).toFixed(3)}) contrast(${(1 + 0.06 * t).toFixed(3)}) saturate(${(1 + 0.12 * t).toFixed(3)})`;
+      } else {
+        personCtx.filter = 'none';
+      }
       personCtx.drawImage(results.image, 0, 0, personWidth, personHeight);
+      personCtx.filter = 'none';
       const personData = personCtx.getImageData(0, 0, personWidth, personHeight);
       maskCtx.clearRect(0, 0, personWidth, personHeight);
       maskCtx.drawImage(results.segmentationMask, 0, 0, personWidth, personHeight);
@@ -389,5 +432,8 @@ export const startBackgroundFx = async (
   return {
     track: outTrack,
     stop,
+    setBlurStrength: (px: number) => { blurStrengthPx = Math.min(30, Math.max(4, px)); },
+    setTouchUp: (strength: number) => { touchUpStrength = Math.min(1, Math.max(0, strength)); },
+    setBackdrop: (variant: GiinBackdropVariant) => { backdropVariant = variant; },
   };
 };

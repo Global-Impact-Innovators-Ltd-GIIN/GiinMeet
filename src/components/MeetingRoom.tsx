@@ -18,7 +18,7 @@ import { DeviceSettingsModal } from './DeviceSettingsModal';
 import { getParticipantInitials } from '../utils/getParticipantInitials';
 import { sortHandRaiseQueue, nextLayoutMode, layoutModeHint } from '../utils/phaseB';
 import { downloadSavedChat } from '../utils/savedChat';
-import { startBackgroundFx, type BackgroundFxMode } from '../utils/backgroundFx';
+import { startBackgroundFx, GIIN_BACKDROP_VARIANTS, type BackgroundFxMode, type GiinBackdropVariant } from '../utils/backgroundFx';
 import { getLocalBrandName } from '../utils/brand';
 import { recordRecentMeeting } from '../utils/recent';
 import { countLocalHighlightsForMeeting, formatHighlightClock, markLocalHighlightServerSaved, newHighlightId, saveLocalHighlight, type MeetingHighlight } from '../utils/highlights';
@@ -1158,7 +1158,7 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   // processed track must never stop this raw source track: stopping it
   // starves the segmenter, the watchdog then tears the effect down and
   // the camera is left off (the 2026-12-11 background bug).
-  const bgFxSessionRef = useRef<{ track: MediaStreamTrack; stop: () => void } | null>(null);
+  const bgFxSessionRef = useRef<{ track: MediaStreamTrack; stop: () => void; setBlurStrength?: (px: number) => void; setTouchUp?: (strength: number) => void; setBackdrop?: (variant: GiinBackdropVariant) => void } | null>(null);
   const bgFxRawTrackRef = useRef<MediaStreamTrack | null>(null);
   const livekitRoomRef = useRef<any>(null);
   // The room slug/id of the LiveKit room we minted for, so the token
@@ -1609,6 +1609,9 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   const [showLowBandwidthSuggestion, setShowLowBandwidthSuggestion] = useState(false);
   // Phase B (16): blur / virtual background state.
   const [bgFxMode, setBgFxMode] = useState<BackgroundFxMode>('none');
+  const [bgBlurStrength, setBgBlurStrength] = useState(14);
+  const [bgTouchUp, setBgTouchUp] = useState(0);
+  const [bgBackdrop, setBgBackdrop] = useState<GiinBackdropVariant>('navy');
   const [bgFxStatus, setBgFxStatus] = useState<string | null>(null);
   // Brief gold outline on the Background section when it is opened
   // straight from the hover icon on the local tile, so the eye lands
@@ -8766,7 +8769,7 @@ ${interviewCode}`);
     if (bgFxMode === 'image') await disableBackgroundFx();
   };
 
-  const enableBackgroundFx = async (mode: Exclude<BackgroundFxMode, 'none'>, imageDataUrl?: string) => {
+  const enableBackgroundFx = async (mode: Exclude<BackgroundFxMode, 'none'>, imageDataUrl?: string, backdropOverride?: GiinBackdropVariant) => {
     if (lowBandwidthRef.current) {
       triggerToast(t('room.background_effects_are_off_in'));
       return;
@@ -8814,7 +8817,7 @@ ${interviewCode}`);
         // The model failed mid-call: fall back to the normal camera.
         void disableBackgroundFx();
         triggerToast(t('room.the_background_effect_stopped_your'));
-      }, mode === 'image' ? { image: imageElement } : undefined);
+      }, { image: imageElement, blurStrength: bgBlurStrength, touchUp: bgTouchUp, backdrop: backdropOverride || bgBackdrop });
       if (token !== bgFxEnableTokenRef.current) {
         try { session.stop(); } catch (e) { /* ignore */ }
         return;
@@ -14520,6 +14523,76 @@ ${interviewCode}`);
                     </button>
                   ))}
                 </div>
+                {/* Background gallery: ready GIIN backdrops, one tap. */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '0.5rem', minWidth: 0 }}>
+                  {GIIN_BACKDROP_VARIANTS.map(v => (
+                    <button
+                      key={v.id}
+                      type="button"
+                      aria-pressed={bgFxMode === 'giin' && bgBackdrop === v.id}
+                      onClick={() => {
+                        setBgBackdrop(v.id);
+                        if (bgFxMode === 'giin' && bgFxSessionRef.current?.setBackdrop) {
+                          bgFxSessionRef.current.setBackdrop(v.id);
+                        } else {
+                          void enableBackgroundFx('giin', undefined, v.id);
+                        }
+                      }}
+                      style={{
+                        minHeight: '44px',
+                        borderRadius: '8px',
+                        border: bgFxMode === 'giin' && bgBackdrop === v.id ? '2px solid var(--color-accent)' : '1px solid var(--border-color)',
+                        background: v.swatch,
+                        color: 'white',
+                        fontSize: '0.72rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        padding: '0.35rem 0.25rem',
+                        textShadow: '0 1px 3px rgba(0,0,0,0.7)',
+                      }}
+                    >
+                      {v.label}
+                    </button>
+                  ))}
+                </div>
+                {/* Blur strength slider, live while blur is on. */}
+                <label style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+                  Blur strength {bgBlurStrength}px
+                  <input
+                    type="range"
+                    min={4}
+                    max={30}
+                    step={1}
+                    value={bgBlurStrength}
+                    aria-label="Blur strength"
+                    onChange={(e) => {
+                      const px = Number(e.target.value);
+                      setBgBlurStrength(px);
+                      bgFxSessionRef.current?.setBlurStrength?.(px);
+                    }}
+                    style={{ width: '100%', accentColor: 'var(--color-accent)', minHeight: '32px' }}
+                  />
+                </label>
+                {/* Touch-up lighting slider, published to everyone
+                    while a background effect is on. */}
+                <label style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+                  Touch-up lighting {Math.round(bgTouchUp * 100)}%
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={Math.round(bgTouchUp * 100)}
+                    aria-label="Touch-up lighting"
+                    onChange={(e) => {
+                      const strength = Number(e.target.value) / 100;
+                      setBgTouchUp(strength);
+                      bgFxSessionRef.current?.setTouchUp?.(strength);
+                    }}
+                    style={{ width: '100%', accentColor: 'var(--color-accent)', minHeight: '32px' }}
+                  />
+                  <span style={{ fontWeight: 400, fontSize: '0.7rem' }}>Brightens and softens your face for everyone. Works while blur or a background is on.</span>
+                </label>
                 {/* Phase 3 (A4): upload your own photo, see it, remove it. */}
                 <input
                   ref={bgFxFileInputRef}
