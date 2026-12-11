@@ -1038,7 +1038,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       </div>
 
       {/* Phase 1, Your personal room: one permanent link. */}
-      <div className="glass-panel" style={{ padding: '1.25rem 1.5rem', marginBottom: '1.5rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+      <div className="glass-panel personal-room-card" style={{ padding: '1.25rem 1.5rem', marginBottom: '1.5rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
           <Link2 size={18} color="var(--color-accent)" />
           <h3 style={{ fontSize: '1rem', fontFamily: 'var(--font-heading)' }}>{t('dash.personalRoom')}</h3>
@@ -1108,7 +1108,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
         gap: '2rem'
       }} className="grid-2">
         {/* Left Side: Meeting History */}
-        <div id="meeting-history" className="glass-panel" style={{ padding: '2rem', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+        <div id="meeting-history" className="glass-panel dash-pad" style={{ padding: '2rem', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
           <div className="flex-between">
             <h2 style={{ fontSize: '1.5rem', fontFamily: 'var(--font-heading)' }}>{t('dash.recentMeetings')}</h2>
             <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>{historyTopLevelCount === historyWithLocal.length ? t('dash.total_meetings', { v1: historyWithLocal.length }) : t('dash.entries_total_meetings', { v1: historyTopLevelCount, v2: historyWithLocal.length })}</span>

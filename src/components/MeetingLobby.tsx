@@ -112,14 +112,14 @@ export const MeetingLobby: React.FC<MeetingLobbyProps> = ({
     <div style={{
       maxWidth: '1000px',
       margin: '0 auto',
-      padding: '2rem 1.5rem',
+      padding: 'clamp(1rem, 4vw, 2rem) clamp(0.75rem, 4vw, 1.5rem)',
       animation: 'slide-in var(--transition-normal)',
       display: 'flex',
       flexDirection: 'column',
-      gap: '2rem'
+      gap: 'clamp(1rem, 4vw, 2rem)'
     }}>
       {/* Header back button & title */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
         <button 
           onClick={onCancel}
           className="premium-btn premium-btn-secondary"
@@ -137,8 +137,8 @@ export const MeetingLobby: React.FC<MeetingLobbyProps> = ({
 
       <div style={{
         display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
-        gap: '2.5rem',
+        gridTemplateColumns: 'repeat(auto-fit, minmax(min(320px, 100%), 1fr))',
+        gap: 'clamp(1rem, 4vw, 2.5rem)',
         alignItems: 'start'
       }} className="grid-2">
         

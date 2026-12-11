@@ -18602,7 +18602,10 @@ ${interviewCode}`);
         }}>
           <div className="glass-panel" style={{
             width: '460px',
-            padding: '2.25rem',
+            maxWidth: 'calc(100vw - 32px)',
+            maxHeight: 'calc(100dvh - 32px)',
+            overflowY: 'auto',
+            padding: 'clamp(1.25rem, 5vw, 2.25rem)',
             backgroundColor: '#090D16',
             border: '1px solid rgba(255, 255, 255, 0.08)',
             borderRadius: '16px',

@@ -2939,3 +2939,26 @@ body.giin-data-saver .meeting-card.participant-tile video { filter: grayscale(0.
   }
   .personal-room-row .pr-btn svg { display: none; }
 }
+
+/* Mobile alignment audit (Suku, 2026-12-11): checked 360x740 and
+   740x360. Nested dashboard padding left the personal room buttons
+   about 52px each on a 360 phone, labels overflowed. Slim the
+   padding on phones, let button labels wrap centred, equal height,
+   modal padding fits, nothing expands its card. */
+@media (max-width: 720px) {
+  .dashboard-container { padding: 0.75rem !important; }
+  .personal-room-card { padding: 1rem !important; }
+  .dash-pad { padding: 1rem !important; }
+  .personal-room-row .pr-btn {
+    white-space: normal;
+    line-height: 1.15;
+    font-size: 0.68rem;
+    min-height: 44px;
+    text-align: center;
+  }
+  .solid-popover { padding: 1.25rem !important; }
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  .solid-popover { max-height: calc(100dvh - 24px); }
+  .meeting-side-panel { width: min(340px, 52vw) !important; }
+}
