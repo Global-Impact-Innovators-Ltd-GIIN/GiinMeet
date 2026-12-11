@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-import { checkRateLimit, isUuid, readJsonBody } from '../../_lib/security';
+import { checkRateLimit, cleanText, isUuid, readJsonBody } from '../../_lib/security';
+import { resolveC2bCaller } from '../../_lib/c2b';
 
 // Phase 4 (B5), host chat controls: delete one meeting chat message
 // for everyone in the room. There is no DELETE policy on the
@@ -141,6 +142,72 @@ export async function DELETE(req: NextRequest) {
     }
 
     return NextResponse.json({ ok: true, messageId });
+  } catch (err: any) {
+    console.error('[Chat API] Internal Exception:', err);
+    return NextResponse.json({ error: 'INTERNAL_SERVER_ERROR', message: 'An unexpected server error occurred.' }, { status: 500 });
+  }
+}
+
+// Guest chat fix (2026-12-11): send in-meeting chat through the
+// server. A guest who joined by link has no auth session, and the
+// messages INSERT policy depended on a system_settings row plus a
+// SQL function that were never applied in production, so guests
+// were told messaging requires an account. Here the server verifies
+// the caller is admitted to this meeting (session token, or the
+// guest participant row id) and inserts with the service role.
+// Sender name comes from the verified row, never the body. Host
+// chat lock, slow mode and moderation stay client and host side.
+export async function POST(req: NextRequest) {
+  try {
+    const limited = checkRateLimit(req, 'meetings-chat-send', 90, 60 * 1000);
+    if (limited) return limited;
+    const body = await readJsonBody(req);
+    const { meetingId, action } = body;
+    if (!meetingId || typeof meetingId !== 'string' || !isUuid(meetingId)) {
+      return NextResponse.json({ error: 'BAD_REQUEST', message: 'meetingId is required.' }, { status: 400 });
+    }
+    const admin = getAdminClient();
+    if (!admin) {
+      return NextResponse.json({ error: 'SERVER_MISCONFIGURED', message: 'The video service is not configured on this server.' }, { status: 500 });
+    }
+    const caller = await resolveC2bCaller(admin, meetingId, body);
+    if (!caller) {
+      return NextResponse.json({ error: 'UNAUTHORIZED', message: 'Join the meeting to send messages.' }, { status: 401 });
+    }
+    if (action === 'request-upload') {
+      const fileName = cleanText(body.fileName, 180) || 'file';
+      const ext = (fileName.split('.').pop() || '').toLowerCase();
+      if (['exe','bat','sh','js','mjs','msi','ps1','vbs','apk','dmg','cmd','com','scr','jar','app','deb','rpm'].includes(ext)) {
+        return NextResponse.json({ error: 'BAD_REQUEST', message: 'That file type cannot be shared in chat.' }, { status: 400 });
+      }
+      if (typeof body.fileSize === 'number' && body.fileSize > 25 * 1024 * 1024) {
+        return NextResponse.json({ error: 'BAD_REQUEST', message: 'That file is larger than 25 MB.' }, { status: 400 });
+      }
+      const safeName = fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
+      const storagePath = meetingId + '/' + Date.now() + '-' + safeName;
+      const { data, error } = await admin.storage.from('chat-files').createSignedUploadUrl(storagePath);
+      if (error || !data?.signedUrl) {
+        return NextResponse.json({ error: 'DB_ERROR', message: 'Could not prepare the upload.' }, { status: 500 });
+      }
+      return NextResponse.json({ ok: true, uploadUrl: data.signedUrl, storagePath, name: fileName });
+    }
+    const text = typeof body.text === 'string' ? body.text.trim() : '';
+    if (!text) {
+      return NextResponse.json({ error: 'BAD_REQUEST', message: 'Write a message first.' }, { status: 400 });
+    }
+    if (text.length > 4000) {
+      return NextResponse.json({ error: 'BAD_REQUEST', message: 'That message is too long.' }, { status: 400 });
+    }
+    const { data, error } = await admin
+      .from('messages')
+      .insert([{ thread_id: meetingId, sender_name: caller.name, text, user_id: caller.userId || null }])
+      .select()
+      .single();
+    if (error || !data) {
+      console.error('[Chat API] Insert failed:', error);
+      return NextResponse.json({ error: 'DB_ERROR', message: 'Could not send the message.' }, { status: 500 });
+    }
+    return NextResponse.json({ ok: true, message: data });
   } catch (err: any) {
     console.error('[Chat API] Internal Exception:', err);
     return NextResponse.json({ error: 'INTERNAL_SERVER_ERROR', message: 'An unexpected server error occurred.' }, { status: 500 });

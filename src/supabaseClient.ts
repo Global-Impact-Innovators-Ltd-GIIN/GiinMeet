@@ -3717,6 +3717,42 @@ export const giinApi = {
     return data;
   },
 
+  // Guest chat fix (2026-12-11): in-meeting chat goes through the
+  // server route, which verifies the admitted participant (guest
+  // row id or session) and inserts with the service role. No
+  // account, no system_settings flag, no RLS wall for guests.
+  sendMeetingChat: async (meetingId: string, text: string) => {
+    const { data: { session } } = await supabase.auth.getSession();
+    let participantRowId: string | null = null;
+    try { participantRowId = localStorage.getItem(`giin_participant_row_${meetingId}`); } catch (e) { /* storage unavailable */ }
+    const res = await fetch('/api/meetings/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ meetingId, text, accessToken: session?.access_token || undefined, participantRowId: participantRowId || undefined }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.error) throw new Error(data.message || 'Could not send the message.');
+    return data.message;
+  },
+
+  // Guest file share: signed upload URL from the same verified
+  // route, so guests share files without storage credentials.
+  uploadMeetingChatFile: async (meetingId: string, file: File) => {
+    const { data: { session } } = await supabase.auth.getSession();
+    let participantRowId: string | null = null;
+    try { participantRowId = localStorage.getItem(`giin_participant_row_${meetingId}`); } catch (e) { /* storage unavailable */ }
+    const res = await fetch('/api/meetings/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ meetingId, action: 'request-upload', fileName: file.name, fileSize: file.size, accessToken: session?.access_token || undefined, participantRowId: participantRowId || undefined }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.error) throw new Error(data.message || 'Could not upload the file.');
+    const put = await fetch(data.uploadUrl, { method: 'PUT', headers: { 'Content-Type': file.type || 'application/octet-stream', 'x-upsert': 'false' }, body: file });
+    if (!put.ok) throw new Error('Could not upload the file.');
+    return { name: data.name as string, path: data.storagePath as string };
+  },
+
   // Phase 4 (B5), delete one meeting chat message for everyone in
   // the room. There is no DELETE policy on the messages table (only
   // authenticated read and insert), so a browser-side delete would

@@ -300,7 +300,7 @@ export const clearStoredBreakout = (meetingId: string) => {
   try { sessionStorage.removeItem(breakoutStorageKey(meetingId)); } catch (e) { /* ignore */ }
 };
 
-import { giinApi, supabase, ensureMeetingRoom, generateMeetingPasscode, buildJoinLink, rememberMeetingSlug, buildWhatsAppInviteUrl, isMeetingHostForUser, getSystemSettings, getMeetingRoomSlug } from '../supabaseClient';
+import { giinApi, supabase, ensureMeetingRoom, generateMeetingPasscode, buildJoinLink, rememberMeetingSlug, buildWhatsAppInviteUrl, isMeetingHostForUser, getMeetingRoomSlug } from '../supabaseClient';
 import { LiveStreamPanel } from './LiveStreamPanel';
 import { TipPanel } from './TipPanel';
 import { GreenRoomPanel } from './GreenRoomPanel';
@@ -793,18 +793,9 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
     const timer = setTimeout(() => setSlowModeWait(w => Math.max(0, w - 1)), 1000);
     return () => clearTimeout(timer);
   }, [slowModeWait]);
-  // Superadmin portal flag (system_settings.guests_can_chat): when ON,
-  // guests without an account may send chat. Phase 1 (item 5): the
-  // default is ON, guests can chat out of the box; the superadmin
-  // can still turn it off in the portal, and the stored setting
-  // wins over this default once it loads.
-  const [guestsCanChat, setGuestsCanChat] = useState(true);
-  useEffect(() => {
-    let cancelled = false;
-    getSystemSettings().then((s) => { if (!cancelled) setGuestsCanChat(s.guestsCanChat); }).catch(() => {});
-    return () => { cancelled = true; };
-  }, []);
-  const canSendChat = !!currentUser || guestsCanChat;
+  // Guest chat fix (2026-12-11): everyone admitted to the meeting
+  // can chat, guest or signed in. Host lock and slow mode still gate.
+  const canSendChat = true;
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [shortcutsExpanded, setShortcutsExpanded] = useState(false);
 
@@ -9990,11 +9981,8 @@ ${interviewCode}`);
   // file as a chat message. The message text carries only the storage
   // path (`📎 name, file:<meetingId>/<file>`), never a raw URL, and
   // renderChatText shows it VIEW-ONLY (inline thumbnail for images,
-  // in-app viewer for everything, no download link). Guests cannot send
-  // files, same
-  // as text chat, sending needs a signed-in session, and the file is
-  // only uploaded after that check, so a guest never uploads a file
-  // that can never be posted.
+  // in-app viewer for everything, no download link). Guests share
+  // files too, through a signed upload URL from the chat route.
   const handleAttachFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -10003,21 +9991,10 @@ ${interviewCode}`);
       triggerToast(t('room.that_file_is_larger_than'));
       return;
     }
-    const { data: { session } } = await supabase.auth.getSession();
-    if (!session) {
-      triggerToast(t('room.sign_in_to_share_files'));
-      return;
-    }
     triggerToast(`Uploading ${file.name}…`);
     try {
-      const { name, path } = await giinApi.uploadChatFile(meetingId, file);
-      const senderName = currentUser?.name || currentUser?.email?.split('@')[0] || 'Guest';
-      await giinApi.sendMessage({
-        thread_id: meetingId,
-        sender_name: senderName,
-        text: t('room.file_message', { v1: name, v2: path }),
-        user_id: currentUser?.id
-      });
+      const { name, path } = await giinApi.uploadMeetingChatFile(meetingId, file);
+      await giinApi.sendMeetingChat(meetingId, t('room.file_message', { v1: name, v2: path }));
       const list = await giinApi.getMessages(meetingId);
       if (list) {
         setMessages(prev => mergeChatWithPending(list.map((msg: { id?: string; user_id: string; sender_name: string; text: string; created_at: string }) => ({
@@ -10194,12 +10171,7 @@ ${interviewCode}`);
     setChatInput('');
 
     try {
-      await giinApi.sendMessage({
-        thread_id: meetingId,
-        sender_name: senderName,
-        text: text,
-        user_id: currentUser?.id
-      });
+      await giinApi.sendMeetingChat(meetingId, text);
       // Phase 4 (B5): slow mode starts counting from a sent message.
       if (isChatSlowMode && !canModerate) {
         lastChatSentAtRef.current = Date.now();
@@ -10222,10 +10194,7 @@ ${interviewCode}`);
       }
     } catch (err) {
       // Never silently drop a failed send: take the optimistic message
-      // back, put the text back in the box, and say why. (Guests hit this
-      // when the superadmin flag is off, sending needs a signed-in
-      // session unless guests_can_chat is on, see giinApi.sendMessage ,
-      // so the failure is honest, not a phantom send.)
+      // back, put the text back in the box, and say why.
       console.error('Failed to send chat message:', err);
       setMessages(prev => prev.filter(m => m.id !== optimistic.id));
       setChatInput(text);
@@ -13080,7 +13049,7 @@ ${interviewCode}`);
               </span>
               <input 
                 type="text" 
-                placeholder={slowModeWait > 0 && isChatSlowMode && !canModerate ? t('room.slow_mode_wait', { v1: slowModeWait }) : isChatLocked && !canModerate ? "Chat is disabled by the host." : !canSendChat ? "Sign in to send messages, guests can read chat" : whisperRecipient !== 'everyone' ? t('room.whisper_privately_to', { v1: (participants.find(p => (p.userId || p.id) === whisperRecipient)?.name) || 'that person' }) : "Send message to everyone..."} 
+                placeholder={slowModeWait > 0 && isChatSlowMode && !canModerate ? t('room.slow_mode_wait', { v1: slowModeWait }) : isChatLocked && !canModerate ? "Chat is disabled by the host." : whisperRecipient !== 'everyone' ? t('room.whisper_privately_to', { v1: (participants.find(p => (p.userId || p.id) === whisperRecipient)?.name) || 'that person' }) : "Send message to everyone..."} 
                 value={chatInput}
                 onChange={(e) => setChatInput(e.target.value)}
                 disabled={(!canSendChat || (isChatLocked && !canModerate))}
