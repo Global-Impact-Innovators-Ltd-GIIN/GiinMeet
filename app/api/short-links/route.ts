@@ -39,7 +39,8 @@ export async function GET(req: NextRequest) {
   try {
     const limited = checkRateLimit(req, 'short-links-resolve', 60, 60 * 1000);
     if (limited) return limited;
-    const code = (req.nextUrl.searchParams.get('code') || '').trim().toLowerCase();
+    const rawCode = (req.nextUrl.searchParams.get('code') || '').trim();
+    const code = rawCode.toLowerCase();
     if (MEETING_CODE_RE.test(code)) {
       const admin0 = getAdminClient();
       if (!admin0) return errorWithSecurity('SERVER_MISCONFIGURED', 'The video service is not configured on this server.', 500);
@@ -54,11 +55,19 @@ export async function GET(req: NextRequest) {
     if (!admin) {
       return errorWithSecurity('SERVER_MISCONFIGURED', 'The video service is not configured on this server.', 500);
     }
-    const { data, error } = await admin
+    // Short codes are case-sensitive; older rows may be lowercase.
+    let { data, error } = await admin
       .from('short_links')
       .select('meeting_id')
-      .eq('code', code)
+      .eq('code', rawCode)
       .maybeSingle();
+    if (!data && !error && rawCode !== code) {
+      ({ data, error } = await admin
+        .from('short_links')
+        .select('meeting_id')
+        .eq('code', code)
+        .maybeSingle());
+    }
     if (error) {
       return jsonWithSecurity({
         ok: false,

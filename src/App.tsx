@@ -50,6 +50,7 @@ import { loadAndApplySharedBrand } from './utils/brand';
 import { encryptMessage, decryptMessage } from './services/e2ee';
 import { tierForProfile, type PlanTier } from './utils/tiers';
 import { shouldNotifyForThread } from './utils/chatSettings';
+import { parseJoinInput } from './utils/joinLink';
 
 
 interface Meeting {
@@ -1752,31 +1753,41 @@ function App() {
       try {
         let saved = null;
         if (existingMeetingId) {
-          // Joining an existing meeting: the input may be a full invite
-          // link (.../#/join?id=<uuid>&passcode=<code>), a bare meeting
-          // UUID, or, the old bug, a 6-character passcode or anything
-          // else. A passcode alone cannot identify a meeting, and an
-          // unparseable input must fail loudly instead of silently
-          // creating a brand-new meeting the user never asked for.
-          const rawInput = existingMeetingId.trim();
+          // Joining an existing meeting: every GiinMeet link form
+          // parses (personal handle link, abc-defg-hij code link, old
+          // long link, /s/ link, bare handle, bare code, with or
+          // without https, trailing slash or query). Handles and
+          // codes resolve server-side, same as a direct visit. An
+          // unparseable input fails with one short line instead of
+          // silently creating a brand-new meeting.
+          const parsed = parseJoinInput(existingMeetingId);
           let joinId: string | null = null;
-          let joinPasscode: string | null = null;
-          const idMatch = rawInput.match(/[?&]id=([0-9a-f-]{36})/i);
-          if (idMatch) {
-            joinId = idMatch[1];
-            const pcMatch = rawInput.match(/[?&]passcode=([A-Za-z0-9]+)/i);
-            if (pcMatch) joinPasscode = pcMatch[1];
-          } else if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawInput)) {
-            joinId = rawInput;
-          } else {
-            const codeMatch = rawInput.toLowerCase().match(/[a-z]{3}-[a-z]{4}-[a-z]{3}/);
-            if (codeMatch) {
-              try {
-                const res = await fetch(`/api/short-links?code=${encodeURIComponent(codeMatch[0])}`);
-                const data = await res.json().catch(() => ({}));
-                if (data?.ok && data.meetingId) joinId = data.meetingId;
-              } catch { /* falls through to the plain alert below */ }
+          let joinPasscode: string | null = parsed?.passcode ?? null;
+          const resolveCode = async (code: string) => {
+            try {
+              const res = await fetch(`/api/short-links?code=${encodeURIComponent(code)}`);
+              const data = await res.json().catch(() => ({}));
+              if (data?.ok && data.meetingId) return data.meetingId as string;
+            } catch { /* falls through to the short alert below */ }
+            return null;
+          };
+          if (parsed?.kind === 'meetingId') {
+            joinId = parsed.value;
+          } else if (parsed?.kind === 'meetingCode' || parsed?.kind === 'shortCode') {
+            joinId = await resolveCode(parsed.value);
+          } else if (parsed?.kind === 'handle') {
+            try {
+              const resolved = await giinApi.resolvePersonalRoom(parsed.value);
+              joinId = resolved.meetingId;
+              rememberMeetingSlug(resolved.meetingId, parsed.value);
+            } catch {
+              // Not a personal handle: an old bare short code.
+              joinId = await resolveCode(parsed.rawSegment);
             }
+          } else if (parsed?.kind === 'callCode') {
+            setCallLinkCode(parsed.value);
+            setCurrentView('call-link');
+            return;
           }
           if (!joinId) {
             window.alert(t('app.that_meeting_code_or_link'));
