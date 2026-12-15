@@ -45,6 +45,7 @@ import { TestsPanel } from './components/TestsPanel';
 import { InterviewPracticeRoom } from './components/InterviewPracticeRoom';
 import { giinApi, supabase, getTransparentLogo, getSystemSettings, isMeetingHost, isMeetingHostForUser, rememberMeetingSlug, buildJoinLink } from './supabaseClient';
 import { applyAccentColor, applyBorderRadius, applyFont, applyUiStyle } from './utils/theme';
+import { clickableBlock } from './utils/keyboardActivate';
 import { completeCallLocal, completeLatestDialing, loadCallHistory, markCallAnswered, markLatestDialingAnswered, recordCallStart } from './utils/callHistory';
 import { loadAndApplySharedBrand } from './utils/brand';
 import { encryptMessage, decryptMessage } from './services/e2ee';
@@ -3827,7 +3828,8 @@ function App() {
           {/* Plan badge */}
           {isSidebarCollapsed ? (
             <div 
-              onClick={() => setCurrentView('billing')}
+              {...clickableBlock(() => setCurrentView('billing'))}
+              aria-label={t('app.upgrade_account')}
               className="sidebar-upgrade-card"
               style={{
                 width: '40px',
@@ -3849,7 +3851,7 @@ function App() {
             </div>
           ) : (
             <div 
-              onClick={() => setCurrentView('billing')}
+              {...clickableBlock(() => setCurrentView('billing'))}
               className="sidebar-upgrade-card"
               style={{
                 padding: '1rem',
@@ -4045,10 +4047,11 @@ function App() {
               {/* Mobile Branding Header */}
               <div 
                 className="mobile-brand-container" 
-                onClick={() => {
+                aria-label={t('app.go_to_dashboard')}
+                {...clickableBlock(() => {
                   setTargetContactId(null);
                   setCurrentView('dashboard');
-                }}
+                })}
                 style={{
                   alignItems: 'center',
                   gap: '0.5rem',
