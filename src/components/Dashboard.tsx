@@ -18,6 +18,7 @@ import { NotesExport } from './NotesExport';
 import { TableDownloadMenu } from './TableDownloadMenu';
 import { attendanceExportData } from '../utils/tableExport';
 import { t, useUiLanguage } from '../i18n';
+import { formatMeetingTime } from '../utils/meetingTime';
 import { DEFAULT_DURATION_FOR_TIER, DURATION_OPTIONS_FOR_TIER, TIER_LABELS, clampDurationToTier, filterDurationOptionsByMax, parseDurationMinutes, type PlanTier } from '../utils/tiers';
 
 interface Meeting {
@@ -1177,7 +1178,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
                       {(() => {
                         try {
-                          return new Date(meeting.time).toLocaleString();
+                          return formatMeetingTime(meeting.time);
                         } catch (e) {
                           return meeting.time;
                         }
@@ -2448,7 +2449,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 <div style={{ fontSize: '0.9rem', color: 'var(--text-main)' }}>
                   {(() => {
                     try {
-                      return new Date(scheduledMeetingDetails.time).toLocaleString();
+                      return formatMeetingTime(scheduledMeetingDetails.time);
                     } catch (e) {
                       return scheduledMeetingDetails.time;
                     }
@@ -2545,7 +2546,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 const link = buildJoinLink(scheduledMeetingDetails.id, scheduledMeetingDetails.passcode, (scheduledMeetingDetails as any).personal_room_slug);
                 const timeStr = (() => {
                   try {
-                    return new Date(scheduledMeetingDetails.time).toLocaleString();
+                    return formatMeetingTime(scheduledMeetingDetails.time, { withUtc: true });
                   } catch (e) {
                     return scheduledMeetingDetails.time;
                   }

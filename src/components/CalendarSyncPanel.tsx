@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Calendar, Check, RefreshCw } from 'lucide-react';
 import { buildGoogleCalendarUrl, buildOutlookCalendarUrl, downloadICS, giinApi } from '../supabaseClient';
 import { t } from '../i18n';
+import { formatMeetingTime } from '../utils/meetingTime';
 
 // Phase C1 (23) — calendar sync panel, extended in Phase 7 (E11).
 //
@@ -288,7 +289,7 @@ export const CalendarSyncPanel: React.FC<Props> = ({ meetings }) => {
                       <div key={`${e.provider}-${e.eventId}`} style={{ fontSize: '0.8rem', display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'baseline' }}>
                         <span style={{ fontWeight: 600 }}>{local?.title || e.title}</span>
                         <span style={{ color: 'var(--text-muted)' }}>
-                          moved to {new Date(e.start).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                          moved to {formatMeetingTime(e.start, { format: { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' } })}
                         </span>
                       </div>
                     );
@@ -326,7 +327,7 @@ export const CalendarSyncPanel: React.FC<Props> = ({ meetings }) => {
                     <span style={{ flex: '1 1 160px', minWidth: 0 }}>
                       <span style={{ display: 'block', fontSize: '0.85rem', fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.title}</span>
                       <span style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                        {new Date(m.time).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                        {formatMeetingTime(m.time, { format: { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' } })}
                       </span>
                     </span>
                     <button
