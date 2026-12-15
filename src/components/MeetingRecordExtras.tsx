@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { StickyNote, Film, Trash2, Plus, Download } from 'lucide-react';
 import { giinApi } from '../supabaseClient';
 import { downloadSavedChat } from '../utils/savedChat';
+import { talkTimeReport, talkTimeTable, formatSpeakingTime, type TalkTimeReport } from '../utils/talkTime';
+import { TableDownloadMenu } from './TableDownloadMenu';
 import { t } from '../i18n';
 
 // Phase C1 (28), notes and files inside one meeting's Record panel.
@@ -14,9 +16,24 @@ import { t } from '../i18n';
 // on the host's device.
 interface Props {
   meetingId: string;
+  meetingTitle?: string;
 }
 
-export const MeetingRecordExtras: React.FC<Props> = ({ meetingId }) => {
+export const MeetingRecordExtras: React.FC<Props> = ({ meetingId, meetingTitle = 'Meeting' }) => {
+  // Item 38: talk-time balance, read from the saved transcript on request.
+  const [talk, setTalk] = useState<{ state: 'idle' | 'loading' | 'none' | 'error' | 'done'; report?: TalkTimeReport }>({ state: 'idle' });
+  const loadTalkTime = async () => {
+    setTalk({ state: 'loading' });
+    try {
+      const rec: any = await giinApi.getMeetingRecord(meetingId);
+      const lines = rec?.transcript?.lines;
+      if (Array.isArray(lines) && lines.length > 0) setTalk({ state: 'done', report: talkTimeReport(lines) });
+      else if (rec && rec.reason && rec.reason !== 'NOT_FOUND') setTalk({ state: 'error' });
+      else setTalk({ state: 'none' });
+    } catch (e) {
+      setTalk({ state: 'error' });
+    }
+  };
   const [notes, setNotes] = useState<any[]>([]);
   const [files, setFiles] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -333,6 +350,51 @@ export const MeetingRecordExtras: React.FC<Props> = ({ meetingId }) => {
           <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', margin: 0 }}>
             {t('notes.email_notes_hint')}
           </p>
+        </div>
+      </div>
+
+      <div>
+        <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)' }}>{t('record.talk_time')}</span>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginTop: '0.5rem' }} data-testid="talk-time">
+          {talk.state === 'idle' && (
+            <button type="button" className="premium-btn premium-btn-secondary" style={{ alignSelf: 'flex-start', padding: '0.4rem 0.8rem', fontSize: '0.8rem' }} onClick={() => void loadTalkTime()}>
+              {t('record.talk_time_show')}
+            </button>
+          )}
+          {talk.state === 'loading' && <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0 }}>{t('record.talk_time_loading')}</p>}
+          {talk.state === 'none' && <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0 }}>{t('record.talk_time_none')}</p>}
+          {talk.state === 'error' && <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0 }}>{t('record.talk_time_error')}</p>}
+          {talk.state === 'done' && talk.report && (
+            <>
+              {!talk.report.enoughData ? (
+                <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0 }}>{t('record.talk_time_too_little')}</p>
+              ) : (
+                <>
+                  {talk.report.rows.map((r) => (
+                    <div key={r.name} style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem', fontSize: '0.8rem' }}>
+                        <span style={{ fontWeight: 600, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.name}</span>
+                        <span style={{ color: 'var(--text-muted)', flexShrink: 0 }}>{r.sharePct}% · {formatSpeakingTime(r.seconds)}</span>
+                      </div>
+                      <div style={{ height: '6px', borderRadius: '3px', backgroundColor: 'rgba(255,255,255,0.08)' }} role="img" aria-label={r.name + ' ' + r.sharePct + '%'}>
+                        <div style={{ width: r.sharePct + '%', height: '100%', borderRadius: '3px', backgroundColor: 'var(--color-accent, #FABD02)' }} />
+                      </div>
+                    </div>
+                  ))}
+                  {talk.report.dominated && <p style={{ fontSize: '0.8rem', margin: 0 }}>{t('record.talk_time_dominated')}</p>}
+                  {talk.report.quiet.length > 0 && <p style={{ fontSize: '0.8rem', margin: 0 }}>{t('record.talk_time_quiet', { v1: talk.report.quiet.join(', ') })}</p>}
+                  <div>
+                    <TableDownloadMenu
+                      label={t('record.talk_time_download')}
+                      variant="secondary"
+                      getData={() => talkTimeTable(talk.report as TalkTimeReport, { meetingTitle, meetingId, dateLabel: new Date().toLocaleDateString([], { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }) })}
+                    />
+                  </div>
+                </>
+              )}
+              <p style={{ fontSize: '0.72rem', color: 'var(--text-muted)', margin: 0 }}>{t('record.talk_time_note')}</p>
+            </>
+          )}
         </div>
       </div>
 

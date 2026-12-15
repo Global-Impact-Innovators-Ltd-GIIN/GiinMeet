@@ -1543,7 +1543,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                           </div>
                         )}
                         {/* Phase C1 (28), notes and recordings/files for this meeting. */}
-                        <MeetingRecordExtras meetingId={meeting.id} />
+                        <MeetingRecordExtras meetingId={meeting.id} meetingTitle={meeting.title} />
                         {/* Phase C1 (34), attendance and engagement insights. */}
                         <MeetingInsights meetingId={meeting.id} />
                         {/* Phase C2a (5), attendance certificates for this meeting. */}
