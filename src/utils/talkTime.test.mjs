@@ -1,7 +1,7 @@
 // Run with: node --test src/utils/talkTime.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { countWords, talkTimeReport, formatSpeakingTime, talkTimeTable, WORDS_PER_SECOND } from './talkTime.ts';
+import { countWords, talkTimeReport, formatSpeakingTime, talkTimeTable, WORDS_PER_SECOND, classifyTranscriptRecord } from './talkTime.ts';
 
 const say = (name, n) => ({ name, text: Array.from({ length: n }, (_, i) => 'word' + i).join(' ') });
 
@@ -74,4 +74,29 @@ test('download table has one row per speaker', () => {
   assert.deepEqual(t.headers, ['Speaker', 'Lines', 'Words', 'Estimated speaking time', 'Share']);
   assert.deepEqual(t.rows[0], ['Ann', 1, 80, '32 s', '80%']);
   assert.equal(t.filenameBase, 'giinmeet-talktime-abcdef12');
+});
+
+test('a failed or unreadable reply is an error, never "no transcript"', () => {
+  for (const rec of [undefined, null, 'x', {}, { error: 'FORBIDDEN' }, { error: 'UNAUTHORIZED' }, { error: 'NOT_FOUND' }, { error: 'SERVER_ERROR' }, { ok: false, reason: 'NO_SESSION' }, { ok: false, reason: 'BAD_RESPONSE' }, { ok: false, error: 'X', transcript: { lines: [{ name: 'A', text: 'hi' }] } }]) {
+    assert.deepEqual(classifyTranscriptRecord(rec), { kind: 'error' }, JSON.stringify(rec));
+  }
+});
+
+test('only a successful reply with no saved lines says there is no transcript', () => {
+  assert.deepEqual(classifyTranscriptRecord({ ok: true, transcript: null }), { kind: 'none' });
+  assert.deepEqual(classifyTranscriptRecord({ ok: true }), { kind: 'none' });
+  assert.deepEqual(classifyTranscriptRecord({ ok: true, transcript: { lines: [] } }), { kind: 'none' });
+  const lines = [{ name: 'A', text: 'hello there' }];
+  assert.deepEqual(classifyTranscriptRecord({ ok: true, transcript: { lines } }), { kind: 'lines', lines });
+});
+
+test('one voice is flagged on the exact share, not the rounded one', () => {
+  const w = (n) => Array.from({ length: n }, () => 'word').join(' ');
+  // 302 of 500 words is 60.4 percent: shown as 60, but it is over 60.
+  const over = talkTimeReport([{ name: 'A', text: w(302) }, { name: 'B', text: w(198) }]);
+  assert.equal(over.rows[0].sharePct, 60);
+  assert.equal(over.dominated, true);
+  // Exactly 60 percent is not over 60.
+  const exactly = talkTimeReport([{ name: 'A', text: w(300) }, { name: 'B', text: w(200) }]);
+  assert.equal(exactly.dominated, false);
 });

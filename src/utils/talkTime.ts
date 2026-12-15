@@ -91,9 +91,12 @@ export function talkTimeReport(lines: TranscriptLineLike[] | null | undefined): 
   }));
   const enoughData = totalWords >= MIN_WORDS_FOR_REPORT;
   const n = rows.length;
-  const dominated = enoughData && n >= 2 && rows[0].sharePct > DOMINANT_SHARE;
+  // The rules use the exact share, not the rounded one shown on screen, so
+  // 60.4 percent counts as over 60 even though it is displayed as 60.
+  const exact = (words: number): number => (totalWords > 0 ? (words / totalWords) * 100 : 0);
+  const dominated = enoughData && n >= 2 && exact(rows[0].words) > DOMINANT_SHARE;
   const evenShare = n > 0 ? 100 / n : 0;
-  const quiet = enoughData && n >= 3 ? rows.filter((r) => r.sharePct < evenShare / 2).map((r) => r.name) : [];
+  const quiet = enoughData && n >= 3 ? rows.filter((r) => exact(r.words) < evenShare / 2).map((r) => r.name) : [];
   return {
     rows,
     speakerCount: n,
@@ -103,6 +106,22 @@ export function talkTimeReport(lines: TranscriptLineLike[] | null | undefined): 
     dominated,
     quiet,
   };
+}
+
+// What the meeting record reply means. Only a successful reply (ok true) with
+// no saved lines says "no transcript". Any failure, such as FORBIDDEN,
+// UNAUTHORIZED, NOT_FOUND, a server error or no reply at all, is an error the
+// person can retry, so it is never shown as a false "No transcript was saved".
+export type TranscriptRecordResult =
+  | { kind: 'lines'; lines: TranscriptLineLike[] }
+  | { kind: 'none' }
+  | { kind: 'error' };
+
+export function classifyTranscriptRecord(rec: any): TranscriptRecordResult {
+  if (!rec || typeof rec !== 'object' || rec.error || rec.ok !== true) return { kind: 'error' };
+  const lines = rec.transcript && rec.transcript.lines;
+  if (Array.isArray(lines) && lines.length > 0) return { kind: 'lines', lines };
+  return { kind: 'none' };
 }
 
 // "45 s", "3 min", "3 min 20 s".

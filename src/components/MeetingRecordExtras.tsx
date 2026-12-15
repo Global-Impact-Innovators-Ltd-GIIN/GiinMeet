@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { StickyNote, Film, Trash2, Plus, Download } from 'lucide-react';
 import { giinApi } from '../supabaseClient';
 import { downloadSavedChat } from '../utils/savedChat';
-import { talkTimeReport, talkTimeTable, formatSpeakingTime, type TalkTimeReport } from '../utils/talkTime';
+import { talkTimeReport, talkTimeTable, formatSpeakingTime, classifyTranscriptRecord, type TalkTimeReport } from '../utils/talkTime';
 import { TableDownloadMenu } from './TableDownloadMenu';
 import { t } from '../i18n';
 
@@ -26,10 +26,9 @@ export const MeetingRecordExtras: React.FC<Props> = ({ meetingId, meetingTitle =
     setTalk({ state: 'loading' });
     try {
       const rec: any = await giinApi.getMeetingRecord(meetingId);
-      const lines = rec?.transcript?.lines;
-      if (Array.isArray(lines) && lines.length > 0) setTalk({ state: 'done', report: talkTimeReport(lines) });
-      else if (rec && rec.reason && rec.reason !== 'NOT_FOUND') setTalk({ state: 'error' });
-      else setTalk({ state: 'none' });
+      const result = classifyTranscriptRecord(rec);
+      if (result.kind === 'lines') setTalk({ state: 'done', report: talkTimeReport(result.lines) });
+      else setTalk({ state: result.kind });
     } catch (e) {
       setTalk({ state: 'error' });
     }
@@ -362,8 +361,18 @@ export const MeetingRecordExtras: React.FC<Props> = ({ meetingId, meetingTitle =
             </button>
           )}
           {talk.state === 'loading' && <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0 }}>{t('record.talk_time_loading')}</p>}
-          {talk.state === 'none' && <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0 }}>{t('record.talk_time_none')}</p>}
-          {talk.state === 'error' && <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0 }}>{t('record.talk_time_error')}</p>}
+          {talk.state === 'none' && (
+            <>
+              <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0 }}>{t('record.talk_time_none')}</p>
+              <button type="button" className="premium-btn premium-btn-secondary" style={{ alignSelf: 'flex-start', padding: '0.4rem 0.8rem', fontSize: '0.8rem' }} onClick={loadTalkTime}>{t('record.talk_time_retry')}</button>
+            </>
+          )}
+          {talk.state === 'error' && (
+            <>
+              <p role="alert" style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0 }}>{t('record.talk_time_error')}</p>
+              <button type="button" className="premium-btn premium-btn-secondary" style={{ alignSelf: 'flex-start', padding: '0.4rem 0.8rem', fontSize: '0.8rem' }} onClick={loadTalkTime}>{t('record.talk_time_retry')}</button>
+            </>
+          )}
           {talk.state === 'done' && talk.report && (
             <>
               {!talk.report.enoughData ? (
