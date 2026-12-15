@@ -48,13 +48,17 @@ export interface ImpactReport {
   checked: { meetings: number; withAttendance: number; withItems: number; capped: boolean };
 }
 
-// "60", "90 min", "2 hours", "1.5h" give minutes. "Active now" or empty give null.
+// Every value the schedule form stores gives minutes: "30m", "40m limit" (the
+// Free plan default), "60m", "90 minutes", "2 hours", "4 hours", "8 hours",
+// plus "60", "90 min" and "1.5h". Anything that does not start with a number
+// ("Active now", "up to 24h", empty) gives null, so it is left out of the
+// hours and counted separately, never guessed.
 export function scheduledMinutes(duration: string | null | undefined): number | null {
   if (!duration) return null;
   const s = String(duration).trim();
   const h = s.match(/^(\d+(?:\.\d+)?)\s*h/i);
   if (h) return Math.round(parseFloat(h[1]) * 60);
-  const m = s.match(/^(\d+)\s*(m|min|mins|minutes)?$/i);
+  const m = s.match(/^(\d+)\s*(m|min|mins|minutes)?(?:\s+limit)?$/i);
   if (m) {
     const n = parseInt(m[1], 10);
     return n > 0 ? n : null;
