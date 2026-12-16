@@ -15,8 +15,8 @@
 //      identity was confirmed and how.
 // Name confirmation is part of both paths: the candidate confirms the
 // name on the invite is theirs.
-import React, { useState } from 'react';
-import { ShieldCheck, ChevronDown, ChevronUp, Loader2, CheckCircle2, IdCard, Mail, ArrowLeft } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ShieldCheck, ChevronDown, Loader2, CheckCircle2, IdCard, Mail, ArrowLeft, X } from 'lucide-react';
 import { giinApi } from '../supabaseClient';
 import { t } from '../i18n';
 import { ScreenshotWarningCard, ScreenshotHonestNote } from './ScreenshotProtection';
@@ -63,6 +63,15 @@ export const InterviewConsent: React.FC<InterviewConsentProps> = ({
   const [idShown, setIdShown] = useState(false);
   const [idBusy, setIdBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const codeInputRef = useRef<HTMLInputElement | null>(null);
+  const lastAutoCode = useRef('');
+  // Escape closes the instructions popup.
+  useEffect(() => {
+    if (!showDetails) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setShowDetails(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showDetails]);
 
   const sendCode = async () => {
     setCodeError('');
@@ -81,15 +90,19 @@ export const InterviewConsent: React.FC<InterviewConsentProps> = ({
     }
   };
 
-  const verifyCode = async () => {
+  const verifyCode = async (codeOverride?: string) => {
+    const entered = codeOverride ?? code;
+    if (entered.length !== 6 || codeBusy) return;
     setCodeError('');
     setCodeBusy(true);
     try {
-      await giinApi.interviewPost('otp-verify', { interviewId: interview.id, token, code });
+      await giinApi.interviewPost('otp-verify', { interviewId: interview.id, token, code: entered });
       setIdentityDone(true);
       setIdentityMethod('email-code');
     } catch (e: any) {
-      setCodeError(e?.message || t('interview.that_code_is_wrong'));
+      setCodeError((e?.message || t('interview.that_code_is_wrong')) + ' Check the code and type it again, or send a new code.');
+      setCode('');
+      setTimeout(() => codeInputRef.current?.focus(), 50);
     } finally {
       setCodeBusy(false);
     }
@@ -111,7 +124,7 @@ export const InterviewConsent: React.FC<InterviewConsentProps> = ({
   const canContinue = nameConfirmed && (identityDone || idShown);
 
   return (
-    <div className="flex-center" style={{ height: '100dvh', overflowY: 'auto', alignItems: 'flex-start', padding: '0.75rem', boxSizing: 'border-box', width: '100%' }}>
+    <div className="flex-center" style={{ height: '100dvh', overflowY: 'auto', alignItems: 'flex-start', padding: '0.75rem 0.75rem calc(0.75rem + env(safe-area-inset-bottom, 0px))', boxSizing: 'border-box', width: '100%' }}>
       <div className="glass-panel" style={{ maxWidth: '480px', width: '100%', padding: 'clamp(1rem, 5vw, 2.5rem)', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', paddingBottom: '0.85rem', borderBottom: '1px solid var(--border-color)' }}>
           <img src="/logo.png" alt="GiinMeet" style={{ width: '42px', height: '42px', objectFit: 'contain', borderRadius: '10px', backgroundColor: '#0F172A', padding: '4px', boxSizing: 'border-box' }} />
@@ -163,20 +176,12 @@ export const InterviewConsent: React.FC<InterviewConsentProps> = ({
           <ScreenshotHonestNote />
           <button
             type="button"
-            onClick={() => setShowDetails((v) => !v)}
-            style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: 'var(--color-secondary)', fontSize: '0.85rem', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '0.25rem', alignSelf: 'flex-start' }}
+            onClick={() => setShowDetails(true)}
+            aria-haspopup="dialog"
+            style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: 'var(--color-secondary)', fontSize: '0.88rem', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '0.25rem', alignSelf: 'flex-start', minHeight: '40px' }}
           >
-            {showDetails ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-            {showDetails ? t('interview.hide_the_full_details') : t('interview.read_the_full_details')}
+            <ChevronDown size={16} /> See full instructions
           </button>
-          {showDetails && (
-            <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', lineHeight: 1.55, display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-              <p style={{ margin: 0 }}>{t('interview.full_detail_monitoring')}</p>
-              <p style={{ margin: 0 }}>{t('interview.full_detail_second_screen')}</p>
-              <p style={{ margin: 0 }}>{t('interview.full_detail_recording')}</p>
-              <p style={{ margin: 0 }}>{t('interview.full_detail_report')}</p>
-            </div>
-          )}
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
@@ -205,21 +210,41 @@ export const InterviewConsent: React.FC<InterviewConsentProps> = ({
                   ) : (
                     <div style={{ display: 'flex', gap: '0.5rem' }}>
                       <input
+                        ref={codeInputRef}
                         type="text"
                         inputMode="numeric"
+                        autoComplete="one-time-code"
+                        aria-label="6 digit code"
                         maxLength={6}
                         value={code}
-                        onChange={(e) => setCode(e.target.value.replace(/[^0-9]/g, ''))}
+                        disabled={codeBusy}
+                        onChange={(e) => {
+                          const digits = e.target.value.replace(/[^0-9]/g, '').slice(0, 6);
+                          setCode(digits);
+                          setCodeError('');
+                          // Auto verify the moment the full code is in,
+                          // typed, pasted or filled by the phone.
+                          if (digits.length === 6 && digits !== lastAutoCode.current) {
+                            lastAutoCode.current = digits;
+                            void verifyCode(digits);
+                          }
+                          if (digits.length < 6) lastAutoCode.current = '';
+                        }}
                         placeholder="123456"
                         className="premium-input"
-                        style={{ flex: 1, textAlign: 'center', letterSpacing: '0.3em', fontSize: '1.1rem', height: '42px' }}
+                        style={{ flex: 1, minWidth: 0, textAlign: 'center', letterSpacing: '0.3em', fontSize: '1.1rem', height: '42px' }}
                       />
-                      <button type="button" onClick={verifyCode} disabled={codeBusy || code.length !== 6} className="premium-btn premium-btn-primary" style={{ height: '42px', padding: '0 1rem' }}>
-                        {t('interview.verify')}
-                      </button>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: '0.8rem', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                        {codeBusy ? <Loader2 size={16} style={{ animation: 'spin 1s linear infinite' }} /> : 'Checks itself'}
+                      </span>
                     </div>
                   )}
-                  {codeError && <span style={{ fontSize: '0.8rem', color: '#EF4444' }}>{codeError}</span>}
+                  {codeError && <span role="alert" style={{ fontSize: '0.8rem', color: '#EF4444' }}>{codeError}</span>}
+                  {codeSent && !identityDone && (
+                    <button type="button" onClick={() => { setCode(''); lastAutoCode.current = ''; void sendCode(); }} disabled={codeBusy} style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: 'var(--color-secondary)', fontSize: '0.82rem', fontWeight: 700, alignSelf: 'flex-start' }}>
+                      Send a new code
+                    </button>
+                  )}
                 </div>
               ) : (
                 <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>{t('interview.email_codes_are_not_available')}</span>
@@ -246,8 +271,10 @@ export const InterviewConsent: React.FC<InterviewConsentProps> = ({
 
         {errorMsg && <span style={{ fontSize: '0.85rem', color: '#EF4444' }}>{errorMsg}</span>}
 
-        <div style={{ display: 'flex', gap: '0.75rem' }}>
-          <button type="button" onClick={onBack} className="premium-btn premium-btn-secondary" style={{ flex: 1, justifyContent: 'center', height: '46px' }}>
+        {/* Sticky footer: the agree button must never hide under the
+            phone browser bar. Safe area padding keeps it clear. */}
+        <div style={{ display: 'flex', gap: '0.75rem', position: 'sticky', bottom: 0, zIndex: 5, backgroundColor: 'var(--bg-app)', paddingTop: '0.75rem', paddingBottom: 'calc(0.75rem + env(safe-area-inset-bottom, 0px))', marginTop: 'auto' }}>
+          <button type="button" onClick={onBack} className="premium-btn premium-btn-secondary" style={{ flex: 1, justifyContent: 'center', height: '50px' }}>
             {t('common.cancel')}
           </button>
           <button
@@ -255,12 +282,36 @@ export const InterviewConsent: React.FC<InterviewConsentProps> = ({
             onClick={() => onComplete(identityDone)}
             disabled={!canContinue}
             className="premium-btn premium-btn-primary"
-            style={{ flex: 2, justifyContent: 'center', height: '46px', opacity: canContinue ? 1 : 0.5, cursor: canContinue ? 'pointer' : 'not-allowed' }}
+            style={{ flex: 2, justifyContent: 'center', height: '50px', opacity: canContinue ? 1 : 0.5, cursor: canContinue ? 'pointer' : 'not-allowed' }}
           >
             {t('interview.i_understand_and_agree')}
           </button>
         </div>
       </div>
+
+      {showDetails && (
+        <div role="dialog" aria-modal="true" aria-label="Interview instructions" onClick={() => setShowDetails(false)}
+          style={{ position: 'fixed', inset: 0, zIndex: 400, backgroundColor: 'rgba(7,10,18,0.72)', display: 'flex', alignItems: 'flex-end', justifyContent: 'center', padding: '0.75rem', boxSizing: 'border-box' }}>
+          <div onClick={(e) => e.stopPropagation()}
+            style={{ backgroundColor: 'var(--bg-app)', color: 'var(--text-main)', border: '1px solid var(--border-color)', borderRadius: '14px', width: '100%', maxWidth: '520px', maxHeight: 'calc(100dvh - 1.5rem - env(safe-area-inset-bottom, 0px))', display: 'flex', flexDirection: 'column', boxSizing: 'border-box' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '1rem 1rem 0.75rem', borderBottom: '1px solid var(--border-color)' }}>
+              <strong style={{ flex: 1, fontSize: '1rem' }}>Interview instructions</strong>
+              <button type="button" autoFocus onClick={() => setShowDetails(false)} aria-label="Close instructions" className="premium-btn premium-btn-secondary" style={{ width: '40px', height: '40px', padding: 0, justifyContent: 'center', flexShrink: 0 }}><X size={18} /></button>
+            </div>
+            <div style={{ overflowY: 'auto', padding: '1rem', paddingBottom: 'calc(1rem + env(safe-area-inset-bottom, 0px))', fontSize: '0.9rem', lineHeight: 1.6, display: 'flex', flexDirection: 'column', gap: '0.75rem', color: 'var(--text-main)' }}>
+              <p style={{ margin: 0 }}><strong>This interview is monitored.</strong> {t('interview.full_detail_monitoring')}</p>
+              <p style={{ margin: 0 }}>{t('interview.switching_tabs_or_leaving_full')}</p>
+              <p style={{ margin: 0 }}>{t('interview.full_detail_second_screen')}</p>
+              <p style={{ margin: 0 }}><strong>Recording.</strong> {t('interview.full_detail_recording')}</p>
+              <ScreenshotWarningCard variant="interview" />
+              <ScreenshotHonestNote />
+              <p style={{ margin: 0 }}>Honest limit: in this web app a browser cannot truly block your phone or computer screenshot and recording keys. Attempts the page can detect are warned, flagged with the time, and written into the interview integrity report for the interviewers. In the real mobile app this becomes the phone screen protection.</p>
+              <p style={{ margin: 0 }}>{t('interview.full_detail_report')}</p>
+              <p style={{ margin: 0 }}>Before you enter: confirm your name, confirm your identity with the email code or your ID to camera, then tap I understand and agree. That button stays at the bottom of the screen.</p>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

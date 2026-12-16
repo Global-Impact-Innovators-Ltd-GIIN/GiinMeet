@@ -109,18 +109,20 @@ export const PinGate: React.FC<PinGateProps> = ({ userEmail, onVerified, onSignO
     setError(res?.message || t('pin.wrong_code'));
   };
 
-  const handleUseCode = async () => {
-    if (code.length !== 6 || busy) return;
+  const handleUseCode = async (codeOverride?: string) => {
+    const entered = codeOverride ?? code;
+    if (entered.length !== 6 || busy) return;
     setBusy(true);
     setError('');
-    const res: any = await giinApi.pinAction('recover', { code });
+    const res: any = await giinApi.pinAction('recover', { code: entered });
     setBusy(false);
     if (res?.ok) {
       setInfo(t('pin.pin_removed'));
       onVerified();
       return;
     }
-    setError(res?.message || t('pin.wrong_code'));
+    setError((res?.message || t('pin.wrong_code')) + ' Check the code and type it again.');
+    setCode('');
   };
 
   const cardStyle: React.CSSProperties = {
@@ -271,7 +273,7 @@ export const PinGate: React.FC<PinGateProps> = ({ userEmail, onVerified, onSignO
                   inputMode="numeric"
                   autoComplete="one-time-code"
                   value={code}
-                  onChange={(e) => { setError(''); setCode(digitsOnly(e.target.value)); }}
+                  onChange={(e) => { const d = digitsOnly(e.target.value).slice(0, 6); setError(''); setCode(d); if (d.length === 6) void handleUseCode(d); }}
                   onKeyDown={(e) => { if (e.key === 'Enter') handleUseCode(); }}
                   placeholder="123456"
                   style={{
@@ -287,7 +289,7 @@ export const PinGate: React.FC<PinGateProps> = ({ userEmail, onVerified, onSignO
                     boxSizing: 'border-box',
                   }}
                 />
-                <button type="button" onClick={handleUseCode} disabled={code.length !== 6 || busy} style={{ ...primaryBtn, marginTop: '1rem' }}>
+                <button type="button" onClick={() => handleUseCode()} disabled={code.length !== 6 || busy} style={{ ...primaryBtn, marginTop: '1rem' }}>
                   {busy ? t('pin.verifying') : t('pin.use_code')}
                 </button>
                 <button

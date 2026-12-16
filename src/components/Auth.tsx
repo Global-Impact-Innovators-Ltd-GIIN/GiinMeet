@@ -4,15 +4,6 @@ import { giinApi, supabase, getTransparentLogo } from '../supabaseClient';
 import { t } from '../i18n';
 import { FrontDoorSigninLogo } from './FrontDoor';
 
-// Feature flag (Suku, 2026-12-11): Sign in with Apple needs a paid
-// Apple Developer account (99 dollars a year) for the Services ID
-// and key, which GiinMeet does not have yet. The button stays hidden
-// so nobody meets a broken sign-in; the full Apple OAuth code below
-// stays ready. Flip this to true the day the developer account and
-// the Supabase Apple provider are set up, see
-// docs/APPLE_SIGNIN_SETUP.md.
-const APPLE_SIGN_IN_ENABLED = false;
-
 const WORLD_DIALING_CODES = [
   { code: '+93', name: 'Afghanistan', iso: 'AF' },
   { code: '+355', name: 'Albania', iso: 'AL' },
@@ -425,14 +416,15 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
   };
 
   // Verify OTP submission
-  const handleVerifyOTP = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const enteredCode = otpCode.join('');
+  const handleVerifyOTP = async (e?: React.FormEvent, codeOverride?: string) => {
+    e?.preventDefault();
+    const enteredCode = codeOverride ?? otpCode.join('');
     if (enteredCode.length < 6) {
       setValidationError('Please enter all 6 digits of the code.');
       return;
     }
 
+    if (isLoading) return;
     setIsLoading(true);
     setValidationError('');
 
@@ -505,13 +497,14 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
   };
 
   // Verify the email OTP submission
-  const handleVerifyEmailCode = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const enteredCode = otpCode.join('');
+  const handleVerifyEmailCode = async (e?: React.FormEvent, codeOverride?: string) => {
+    e?.preventDefault();
+    const enteredCode = codeOverride ?? otpCode.join('');
     if (enteredCode.length < 6) {
       setValidationError('Please enter all 6 digits of the code.');
       return;
     }
+    if (isLoading) return;
     setIsLoading(true);
     setValidationError('');
     try {
@@ -630,12 +623,7 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
       const { data, error } = await supabase.auth.signInWithOAuth({
         provider: 'azure',
         options: {
-          redirectTo: window.location.origin,
-          // Supabase needs the email scope named explicitly for
-          // Azure, and prompt select_account opens Microsoft's
-          // account selection instead of silently reusing a session.
-          scopes: 'email',
-          queryParams: { prompt: 'select_account' }
+          redirectTo: window.location.origin
         }
       });
       if (error) throw error;
@@ -646,11 +634,8 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
       }
     } catch (err: any) {
       console.error('[Auth] Microsoft sign-in failed:', err);
-      const raw = String(err?.message || '');
       setValidationError(
-        /not enabled|unsupported provider/i.test(raw)
-          ? 'Microsoft sign-in is not switched on yet. Please use Google or email sign-in for now.'
-          : raw || 'Microsoft sign-in failed. Please try Google or email sign-in instead.'
+        err?.message || 'Microsoft sign-in failed. Microsoft may not be enabled for this project yet, use Google or email sign-in instead.'
       );
       setIsLoading(false);
     }
@@ -670,8 +655,7 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
       const { data, error } = await supabase.auth.signInWithOAuth({
         provider: 'apple',
         options: {
-          redirectTo: window.location.origin,
-          scopes: 'name email'
+          redirectTo: window.location.origin
         }
       });
       if (error) throw error;
@@ -736,7 +720,6 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
             name: user.user_metadata?.name || user.email?.split('@')[0] || 'Giin User',
             workspaceName: user.user_metadata?.workspace_name || 'Personal Workspace',
             domain: (user.email?.split('@')[1] || 'personal'),
-            avatar_url: user.user_metadata?.avatar_url || user.user_metadata?.picture || '',
           });
         }
       }, 1200);
@@ -747,18 +730,35 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
     }
   };
 
+  // OTP auto verify: as soon as all 6 digits are present (typed,
+  // pasted, or filled by the phone from SMS/email), verify at once.
+  // No Verify tap needed. The button stays as a fallback.
+  const autoVerifyOtp = (digits: string[]) => {
+    const entered = digits.join('');
+    if (entered.length !== 6 || isLoading) return;
+    if (emailOtpSent) void handleVerifyEmailCode(undefined, entered);
+    else if (otpSent) void handleVerifyOTP(undefined, entered);
+  };
+
   // OTP inputs keyboard navigation
   const handleOtpChange = (index: number, value: string) => {
-    if (value && !/^\d+$/.test(value)) return;
-
-    const newOtp = [...otpCode];
-    newOtp[index] = value;
-    setOtpCode(newOtp);
-
-    // Shift focus forward if code input filled
-    if (value && index < 5) {
-      otpRefs.current[index + 1]?.focus();
+    const digits = value.replace(/\D/g, '');
+    if (value && !digits) return;
+    setValidationError('');
+    // Autofill puts the whole code into one box: spread it out.
+    if (digits.length > 1) {
+      const next = [...otpCode];
+      for (let i = 0; i < digits.length && index + i < 6; i++) next[index + i] = digits[i];
+      setOtpCode(next);
+      otpRefs.current[Math.min(index + digits.length, 5)]?.focus();
+      autoVerifyOtp(next);
+      return;
     }
+    const newOtp = [...otpCode];
+    newOtp[index] = digits;
+    setOtpCode(newOtp);
+    if (digits && index < 5) otpRefs.current[index + 1]?.focus();
+    autoVerifyOtp(newOtp);
   };
 
   const handleOtpKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -782,8 +782,10 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
     for (let i = 0; i < text.length && startIndex + i < 6; i++) {
       next[startIndex + i] = text[i];
     }
+    setValidationError('');
     setOtpCode(next);
     otpRefs.current[Math.min(startIndex + text.length, 5)]?.focus();
+    autoVerifyOtp(next);
   };
 
   return (
@@ -1235,7 +1237,9 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
                     <input
                       key={idx}
                       type="text"
-                      maxLength={1}
+                      inputMode="numeric"
+                      autoComplete={idx === 0 ? "one-time-code" : "off"}
+                      aria-label={`Code digit ${idx + 1}`}
                       ref={el => { otpRefs.current[idx] = el; }}
                       value={otpCode[idx]}
                       onChange={e => handleOtpChange(idx, e.target.value)}
@@ -1432,7 +1436,9 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
                     <input
                       key={idx}
                       type="text"
-                      maxLength={1}
+                      inputMode="numeric"
+                      autoComplete={idx === 0 ? "one-time-code" : "off"}
+                      aria-label={`Code digit ${idx + 1}`}
                       ref={el => { otpRefs.current[idx] = el; }}
                       value={otpCode[idx]}
                       onChange={e => handleOtpChange(idx, e.target.value)}
@@ -1592,10 +1598,8 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode, onPasswo
           </button>
         )}
 
-        {/* Sign in with Apple, same pattern as Google and Microsoft.
-            Hidden behind APPLE_SIGN_IN_ENABLED until the paid Apple
-            Developer account exists (Suku, 2026-12-11). */}
-        {APPLE_SIGN_IN_ENABLED && !otpSent && !emailCodeMode && resetView === 'none' && (
+        {/* Sign in with Apple, same pattern as Google and Microsoft. */}
+        {!otpSent && !emailCodeMode && resetView === 'none' && (
           <button
             onClick={handleAppleSSO}
             disabled={isLoading}
