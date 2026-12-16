@@ -24,6 +24,8 @@ import { fitMixedGrid } from '../utils/gridFit';
 import { cameraVideoConstraints } from '../utils/cameraConstraints';
 import { pollResultsTable } from '../utils/pollResults';
 import { readLayoutPreference, saveLayoutPreference } from '../utils/layoutPreference';
+import { estimateDataUsedMb, formatDataUsed } from '../utils/dataUsage';
+import { chooseRecordingProfile } from '../utils/recordingProfile';
 import { sortHandRaiseQueue, nextLayoutMode, layoutModeHint } from '../utils/phaseB';
 import { downloadSavedChat } from '../utils/savedChat';
 import { startBackgroundFx, preloadBackgroundFx, GIIN_BACKDROP_VARIANTS, type BackgroundFxMode, type GiinBackdropVariant } from '../utils/backgroundFx';
@@ -580,17 +582,28 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
       return;
     }
     try {
-      const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus') ? 'video/webm;codecs=vp9,opus' : 'video/webm';
-      const rec = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 2500000 });
+      // Low-bandwidth mode records audio only (a few MB an hour). Without
+      // a microphone track, or where the browser cannot record audio-only,
+      // it falls back to the normal video recording.
+      const profile = chooseRecordingProfile({
+        wantAudioOnly: lowBandwidthRef.current,
+        hasAudioTrack: stream.getAudioTracks().length > 0,
+        isTypeSupported: (m) => MediaRecorder.isTypeSupported(m),
+      });
+      const recStream = profile.audioOnly ? new MediaStream(stream.getAudioTracks()) : stream;
+      const rec = new MediaRecorder(recStream, {
+        mimeType: profile.mimeType,
+        ...(profile.audioOnly ? { audioBitsPerSecond: profile.audioBitsPerSecond } : { videoBitsPerSecond: profile.videoBitsPerSecond }),
+      });
       recordedChunksRef.current = [];
       rec.ondataavailable = (e) => { if (e.data && e.data.size > 0) recordedChunksRef.current.push(e.data); };
       rec.onstop = () => {
         try {
-          const blob = new Blob(recordedChunksRef.current, { type: 'video/webm' });
+          const blob = new Blob(recordedChunksRef.current, { type: profile.blobType });
           const url = URL.createObjectURL(blob);
           const a = document.createElement('a');
           a.href = url;
-          a.download = 'giinmeet-recording-' + meetingId + '-' + new Date().toISOString().replace(/[:.]/g, '-') + '.webm';
+          a.download = 'giinmeet-' + (profile.audioOnly ? 'audio-' : '') + 'recording-' + meetingId + '-' + new Date().toISOString().replace(/[:.]/g, '-') + '.' + profile.extension;
           a.click();
           setTimeout(() => URL.revokeObjectURL(url), 5000);
           triggerToast(t('room.recording_saved_to_your_downloads'));
@@ -11368,6 +11381,7 @@ ${interviewCode}`);
         }}>
           <WifiOff size={14} />
           <span>{t('room.low_bandwidth_mode_audio_first')}</span>
+          <span style={{ fontWeight: 500 }}>{t('room.data_used_estimate', { v1: formatDataUsed(estimateDataUsedMb({ seconds: elapsedSeconds, audioOnly: true })) })}</span>
           <button
             onClick={() => void setLowBandwidthMode(false)}
             style={{ border: 'none', background: 'transparent', cursor: 'pointer', fontSize: '0.75rem', fontWeight: 700, color: '#111827', textDecoration: 'underline', padding: 0 }}
