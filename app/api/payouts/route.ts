@@ -1,6 +1,6 @@
 // Parity Wave E (New 37), payout dashboard for hosts.
 //
-// GET ?accessToken=...
+// GET  (Authorization: Bearer)
 //   What the host earned, split by source (paid meetings, ticketed
 //   events, tips, creator subscriptions), the amount available to
 //   pay out, and the payout history. Sign-in is required (401 without
@@ -25,6 +25,7 @@ import {
   readJsonBody,
 } from '../_lib/security';
 import { getPaymentProvider } from '../../../src/utils/payments';
+import { bearerToken } from '../_lib/bearer';
 
 const TABLE_MISSING =
   'Payouts need the database setup first (run giinmeet_parity_wallet.sql). Until then payout requests are kept on this device only.';
@@ -75,7 +76,7 @@ export async function GET(req: NextRequest) {
   try {
     const limited = checkRateLimit(req, 'payouts', 60, 60 * 1000);
     if (limited) return limited;
-    const accessToken = req.nextUrl.searchParams.get('accessToken') || undefined;
+    const accessToken = bearerToken(req) || undefined;
     const admin = getAdminClient();
     if (!admin) {
       return errorWithSecurity('SERVER_MISCONFIGURED', 'The video service is not configured on this server.', 500);

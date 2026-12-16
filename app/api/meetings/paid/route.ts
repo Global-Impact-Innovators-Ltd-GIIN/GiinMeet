@@ -1,6 +1,6 @@
 // Phase 7 (E5), paid meetings and classes.
 //
-// GET ?meetingId=...&accessToken=...
+// GET ?meetingId=...
 //   Anyone with the meeting link may read the price (a guest must see
 //   it before joining); the paid attendee list is host only. Returns
 //   the price, the currency, whether the meeting is paid, the
@@ -38,6 +38,7 @@ import {
   isPriced,
   splitPayment,
 } from '../../../../src/utils/payments';
+import { bearerToken } from '../../_lib/bearer';
 
 const TABLE_MISSING =
   'Paid meetings need the Phase 7 database setup first (run giinmeet_phase7_payments.sql).';
@@ -113,7 +114,7 @@ export async function GET(req: NextRequest) {
     const limited = checkRateLimit(req, 'meetings-paid', 60, 60 * 1000);
     if (limited) return limited;
     const meetingId = req.nextUrl.searchParams.get('meetingId') || '';
-    const accessToken = req.nextUrl.searchParams.get('accessToken') || undefined;
+    const accessToken = bearerToken(req) || undefined;
     const participantRowId = req.nextUrl.searchParams.get('participantRowId') || undefined;
     const email = req.nextUrl.searchParams.get('email') || '';
     if (!isUuid(meetingId)) {

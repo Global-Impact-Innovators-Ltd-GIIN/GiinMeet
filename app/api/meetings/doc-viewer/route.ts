@@ -10,7 +10,7 @@
 // host is asked to export it as PDF first; the upload check says so
 // plainly instead of failing silently.
 //
-// GET ?meetingId=...&accessToken=...&participantRowId=...
+// GET ?meetingId=...&participantRowId=...
 //   The open document and the page everyone should be on.
 // POST { meetingId, accessToken?, participantRowId?, action, ... }
 //   action 'open'  { storagePath, title, kind, pageCount }
@@ -34,6 +34,7 @@ import {
   readJsonBody,
 } from '../../_lib/security';
 import { resolveC2bCaller } from '../../_lib/c2b';
+import { bearerToken } from '../../_lib/bearer';
 
 const TABLE_MISSING = 'The document viewer needs the Phase C2b database setup first (run giinmeet_phaseC2b.sql).';
 const BUCKET = 'chat-files';
@@ -43,7 +44,7 @@ export async function GET(req: NextRequest) {
     const limited = checkRateLimit(req, 'doc-viewer', 60, 60 * 1000);
     if (limited) return limited;
     const meetingId = req.nextUrl.searchParams.get('meetingId') || '';
-    const accessToken = req.nextUrl.searchParams.get('accessToken') || undefined;
+    const accessToken = bearerToken(req) || undefined;
     const participantRowId = req.nextUrl.searchParams.get('participantRowId') || undefined;
     if (!isUuid(meetingId)) {
       return errorWithSecurity('BAD_REQUEST', 'A valid meeting is required.', 400);

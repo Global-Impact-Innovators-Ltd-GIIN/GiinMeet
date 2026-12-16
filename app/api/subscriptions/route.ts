@@ -1,6 +1,6 @@
 // Parity Wave E (New 35), creator subscriptions.
 //
-// GET ?accessToken=...&channel=...&creatorId=...
+// GET ?channel=...&creatorId=...
 //   The tiers for a channel, the creator's subscriber list, and the
 //   caller's own subscriptions. Sign-in is required (401 without
 //   it). Until giinmeet_parity_wallet.sql runs, answers NOT_CONFIGURED
@@ -28,6 +28,7 @@ import {
   readJsonBody,
 } from '../_lib/security';
 import { getPaymentProvider } from '../../../src/utils/payments';
+import { bearerToken } from '../_lib/bearer';
 
 const TABLE_MISSING =
   'Creator subscriptions need the database setup first (run giinmeet_parity_wallet.sql). Until then subscriptions are kept on this device only.';
@@ -75,7 +76,7 @@ export async function GET(req: NextRequest) {
   try {
     const limited = checkRateLimit(req, 'subscriptions', 60, 60 * 1000);
     if (limited) return limited;
-    const accessToken = req.nextUrl.searchParams.get('accessToken') || undefined;
+    const accessToken = bearerToken(req) || undefined;
     const channel = cleanText(req.nextUrl.searchParams.get('channel') || 'my-channel', 80) || 'my-channel';
     const admin = getAdminClient();
     if (!admin) {

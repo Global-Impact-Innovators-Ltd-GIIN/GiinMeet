@@ -13,7 +13,7 @@
 //   action 'revoke'  { controllerKey? } ... sharer (or the controller)
 //          takes control away. No controllerKey revokes every grant
 //          the caller holds or gave, e.g. when the share stops.
-// GET ?meetingId=...&accessToken=...&participantRowId=...
+// GET ?meetingId=...&participantRowId=...
 //   The sharer's pending requests plus the live grant, if any. A
 //   controller only ever sees their own rows.
 // Rate limited per IP; every value validated server-side. Nothing in
@@ -36,6 +36,7 @@ import {
   readJsonBody,
 } from '../../_lib/security';
 import { isAdmittedKey, resolveC2bCaller } from '../../_lib/c2b';
+import { bearerToken } from '../../_lib/bearer';
 
 const TABLE_MISSING = 'Remote control needs the Phase C2b database setup first (run giinmeet_phaseC2b.sql).';
 
@@ -59,7 +60,7 @@ export async function GET(req: NextRequest) {
     const limited = checkRateLimit(req, 'remote-control', 60, 60 * 1000);
     if (limited) return limited;
     const meetingId = req.nextUrl.searchParams.get('meetingId') || '';
-    const accessToken = req.nextUrl.searchParams.get('accessToken') || undefined;
+    const accessToken = bearerToken(req) || undefined;
     const participantRowId = req.nextUrl.searchParams.get('participantRowId') || undefined;
     if (!isUuid(meetingId)) {
       return errorWithSecurity('BAD_REQUEST', 'A valid meeting is required.', 400);

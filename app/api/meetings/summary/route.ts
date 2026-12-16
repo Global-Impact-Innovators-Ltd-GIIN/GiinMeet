@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { checkRateLimit, readJsonBody } from '../../_lib/security';
+import { bearerToken } from '../../_lib/bearer';
 
 // Phase B (10): AI meeting summary — generate from the stored transcript.
 //
@@ -22,7 +23,7 @@ import { checkRateLimit, readJsonBody } from '../../_lib/security';
 // Suku supplies the key himself in Vercel (see the Phase B handover note);
 // Rocky never invents a key, signs up for a paid service, or agrees to
 // usage-based billing on his behalf.
-// GET ?meetingId=...&accessToken=... — returns the stored summary (same
+// GET ?meetingId=... — returns the stored summary (same
 // access rule as the transcript route: host/creator or admitted participant).
 function getAdminClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.VITE_SUPABASE_URL;
@@ -195,7 +196,7 @@ export async function POST(req: NextRequest) {
 export async function GET(req: NextRequest) {
   try {
     const meetingId = req.nextUrl.searchParams.get('meetingId');
-    const accessToken = req.nextUrl.searchParams.get('accessToken') || undefined;
+    const accessToken = bearerToken(req) || undefined;
     if (!meetingId) {
       return NextResponse.json({ error: 'BAD_REQUEST', message: 'meetingId is required.' }, { status: 400 });
     }

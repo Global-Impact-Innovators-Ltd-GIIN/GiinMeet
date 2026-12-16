@@ -1,5 +1,5 @@
 // Wave C, New 21 - Voice rooms API.
-// GET ?accessToken=... -> { ok, rooms }
+// GET  (Authorization: Bearer) -> { ok, rooms }
 // POST { accessToken, action, ... }:
 //   create { title, topic, rules, language } (caller becomes host)
 //   join { roomId, mode }  (listener, speaker, or ask to speak)
@@ -17,6 +17,7 @@ import {
   checkRateLimit, errorWithSecurity, getAdminClient, getCaller,
   internalError, isUuid, jsonWithSecurity, readJsonBody, cleanText,
 } from '../_lib/security';
+import { bearerToken } from '../_lib/bearer';
 
 const NOT_CONFIGURED = 'Voice rooms need the Wave C database setup first (run giinmeet_parity_social.sql).';
 
@@ -40,7 +41,7 @@ export async function GET(req: NextRequest) {
   try {
     const limited = checkRateLimit(req, 'voice-rooms', 60, 60 * 1000);
     if (limited) return limited;
-    const accessToken = req.nextUrl.searchParams.get('accessToken') || undefined;
+    const accessToken = bearerToken(req) || undefined;
     if (!accessToken) return errorWithSecurity('UNAUTHORIZED', 'Sign in first.', 401);
     const admin = getAdminClient();
     if (!admin) return errorWithSecurity('SERVER_MISCONFIGURED', 'The video service is not configured on this server.', 500);

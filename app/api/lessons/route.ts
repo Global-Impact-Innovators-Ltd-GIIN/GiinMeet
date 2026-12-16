@@ -1,5 +1,5 @@
 // Parity Wave D, New 32: lesson library API.
-// GET ?accessToken=... lists the caller's own lessons.
+// GET  (Authorization: Bearer) lists the caller's own lessons.
 // POST { accessToken, lesson } creates one.
 // Server only (service-role key). Needs giinmeet_parity_learning.sql:
 // without the lessons table the route answers NOT_CONFIGURED instead
@@ -9,6 +9,7 @@ import {
   checkRateLimit, cleanText, errorWithSecurity, getAdminClient, getCaller,
   internalError, jsonWithSecurity, readJsonBody,
 } from '../_lib/security';
+import { bearerToken } from '../_lib/bearer';
 
 const TAG = 'Lessons';
 const NOT_CONFIGURED = 'Lessons need the database setup first (run giinmeet_parity_learning.sql).';
@@ -47,7 +48,7 @@ const toLesson = (row: any): any => ({
 async function requireCaller(req: NextRequest, body: Record<string, unknown>) {
   const admin = getAdminClient();
   if (!admin) return { admin: null, user: null, misconfigured: true };
-  const token = (body.accessToken as string) || req.nextUrl.searchParams.get('accessToken') || undefined;
+  const token = (body.accessToken as string) || bearerToken(req) || undefined;
   const user = await getCaller(admin, token);
   return { admin, user, misconfigured: false };
 }

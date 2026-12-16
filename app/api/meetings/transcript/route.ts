@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { checkRateLimit, readJsonBody } from '../../_lib/security';
+import { bearerToken } from '../../_lib/bearer';
 
 // Phase B (9): meeting transcripts — save and read.
 //
@@ -10,7 +11,7 @@ import { checkRateLimit, readJsonBody } from '../../_lib/security';
 //   final captions are broadcast to the whole room — so only the host
 //   saves, once, when the meeting ends. A participant leaving early
 //   never overwrites the host's copy.
-// GET ?meetingId=...&accessToken=...
+// GET ?meetingId=...
 //   Returns { transcript: { lines, lineCount, updatedAt } | null,
 //             summary: { summary, decisions, actionItems, generatedAt } | null }
 //   for the meeting's record (dashboard). Caller must be signed in and
@@ -100,7 +101,7 @@ export async function GET(req: NextRequest) {
   const limited = checkRateLimit(req, 'meetings-transcript', 60, 60 * 1000);
   if (limited) return limited;
     const meetingId = req.nextUrl.searchParams.get('meetingId');
-    const accessToken = req.nextUrl.searchParams.get('accessToken') || undefined;
+    const accessToken = bearerToken(req) || undefined;
     if (!meetingId) {
       return NextResponse.json({ error: 'BAD_REQUEST', message: 'meetingId is required.' }, { status: 400 });
     }

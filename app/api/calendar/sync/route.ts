@@ -7,7 +7,7 @@
 // POST { accessToken, action: 'pull-apply', updates: [{ meetingId, newTime }] }
 //   Host-only. Applies time changes that were made in Google/Outlook back
 //   to GiinMeet (Scheduled meetings the caller hosts, nothing else).
-// GET ?accessToken=...&from=...&to=...
+// GET ?from=...&to=...
 //   Signed-in user. Lists upcoming provider events with their matched
 //   GiinMeet meeting id, so the dashboard can show what changed out there.
 //
@@ -38,6 +38,7 @@ import {
   updateProviderEvent,
   type CalendarProvider,
 } from '../../_lib/calendar';
+import { bearerToken } from '../../_lib/bearer';
 
 const PROVIDERS: CalendarProvider[] = ['google', 'outlook'];
 
@@ -51,7 +52,7 @@ export async function GET(req: NextRequest) {
   try {
     const limited = checkRateLimit(req, 'calendar-sync', 30, 60 * 1000);
     if (limited) return limited;
-    const accessToken = req.nextUrl.searchParams.get('accessToken') || undefined;
+    const accessToken = bearerToken(req) || undefined;
     const admin = getAdminClient();
     if (!admin) {
       return errorWithSecurity(

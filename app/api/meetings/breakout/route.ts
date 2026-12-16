@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { resolveC2bCaller } from '../../_lib/c2b';
 import { checkRateLimit, readJsonBody } from '../../_lib/security';
+import { bearerToken } from '../../_lib/bearer';
 
 // Breakout-room control, host-verified server-side. (Phase 3,
 // Feature 1 built the rooms; Feature 2 enforces who may run them.)
@@ -105,7 +106,7 @@ async function loadBreakoutState(admin: any, meetingId: string): Promise<{ rooms
 export async function GET(req: NextRequest) {
   try {
     const meetingId = req.nextUrl.searchParams.get('meetingId') || '';
-    const accessToken = req.nextUrl.searchParams.get('accessToken') || undefined;
+    const accessToken = bearerToken(req) || undefined;
     const participantRowId = req.nextUrl.searchParams.get('participantRowId') || undefined;
     if (!meetingId || typeof meetingId !== 'string') {
       return NextResponse.json({ error: 'BAD_REQUEST', message: 'meetingId is required.' }, { status: 400 });

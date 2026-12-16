@@ -1,6 +1,6 @@
 // Phase 7 (E7), tips and gifting during a live stream.
 //
-// GET ?meetingId=...&accessToken=...
+// GET ?meetingId=...
 //   The tip feed for the room and the totals. Anyone in the meeting
 //   may read it; a guest reads it with the meeting link alone.
 // POST { meetingId, accessToken, tipperName, amountCents, currency,

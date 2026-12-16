@@ -1,6 +1,6 @@
 // GiinMeet Live Interview Mode, Phase 2 (C2) , interviewer whispers.
 //
-// GET ?interviewId=...&accessToken=...  or  &token=<redacted>
+// GET ?interviewId=...  or  &token=<redacted>
 //   Interviewer or lead only. Returns the whisper history for one
 //   interview, oldest first. The candidate never reads this route:
 //   a candidate token gets 403, the same as a stranger.
@@ -28,6 +28,7 @@ import {
   jsonWithSecurity,
   readJsonBody,
 } from '../../_lib/security';
+import { bearerToken } from '../../_lib/bearer';
 
 const TAG = 'interview-whispers';
 
@@ -81,7 +82,7 @@ export async function GET(req: NextRequest) {
     }
     const url = new URL(req.url);
     const interviewId = url.searchParams.get('interviewId') || '';
-    const accessToken = url.searchParams.get('accessToken') || undefined;
+    const accessToken = bearerToken(req) || undefined;
     const token = url.searchParams.get('token') || undefined;
     if (!isUuid(interviewId)) return errorWithSecurity('BAD_REQUEST', 'That interview id is not valid.', 400);
     const interview = await loadInterview(admin, interviewId);

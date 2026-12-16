@@ -11,7 +11,7 @@
 //   fire-and-forget when the host ends the meeting, and from the
 //   dashboard record panel. A missing table never fails the meeting
 //   end, it answers NOT_CONFIGURED instead.
-// GET ?meetingId=...&accessToken=...
+// GET ?meetingId=...
 //   Host or admitted participant only. Returns { ok, saved, messages }.
 //   `saved` is the frozen record (null when nothing was saved yet);
 //   `messages` always comes from the live messages table, so the saved
@@ -30,6 +30,7 @@ import {
   readJsonBody,
 } from '../../_lib/security';
 import { isHost, isHostOrAdmitted } from '../../_lib/meetingAccess';
+import { bearerToken } from '../../_lib/bearer';
 
 const TABLE_MISSING =
   'Saved chat needs the Phase 4 database setup first (run giinmeet_phase4_chat.sql).';
@@ -65,7 +66,7 @@ export async function GET(req: NextRequest) {
     const limited = checkRateLimit(req, 'saved-chat', 60, 60 * 1000);
     if (limited) return limited;
     const meetingId = req.nextUrl.searchParams.get('meetingId') || '';
-    const accessToken = req.nextUrl.searchParams.get('accessToken') || undefined;
+    const accessToken = bearerToken(req) || undefined;
     if (!isUuid(meetingId)) {
       return errorWithSecurity('BAD_REQUEST', 'A valid meeting is required.', 400);
     }
