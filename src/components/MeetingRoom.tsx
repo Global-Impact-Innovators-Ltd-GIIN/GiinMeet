@@ -22,6 +22,8 @@ import { DeviceSettingsModal } from './DeviceSettingsModal';
 import { getParticipantInitials } from '../utils/getParticipantInitials';
 import { fitMixedGrid } from '../utils/gridFit';
 import { cameraVideoConstraints } from '../utils/cameraConstraints';
+import { pollResultsTable } from '../utils/pollResults';
+import { readLayoutPreference, saveLayoutPreference } from '../utils/layoutPreference';
 import { estimateDataUsedMb, formatDataUsed } from '../utils/dataUsage';
 import { chooseRecordingProfile } from '../utils/recordingProfile';
 import { sortHandRaiseQueue, nextLayoutMode, layoutModeHint } from '../utils/phaseB';
@@ -2001,7 +2003,8 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   // Round 9 (9A): ref mirror of the timer, so enterEndedState (a
   // useCallback with empty deps) can read the meeting length at end.
   const elapsedSecondsRef = useRef(0);
-  const [layoutMode, setLayoutMode] = useState<'grid' | 'speaker' | 'side' | 'focus'>('grid');
+  // Item 30: start in the layout this person last chose on this device.
+  const [layoutMode, setLayoutMode] = useState<'grid' | 'speaker' | 'side' | 'focus'>(() => readLayoutPreference(typeof window !== 'undefined' ? window.localStorage : null));
   // Phase 1 (7): video grid pagination. The stage size is tracked on
   // resize (the room otherwise reads window.innerWidth only at render
   // time), so the page size follows a phone rotation or a window
@@ -15180,7 +15183,16 @@ ${interviewCode}`);
 
                 {/* Active Polls List */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                  <span style={{ fontSize: '0.75rem', fontWeight: 800, color: '#F1F5F9' }}>{t('room.active_polls')}</span>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
+                    <span style={{ fontSize: '0.75rem', fontWeight: 800, color: '#F1F5F9' }}>{t('room.active_polls')}</span>
+                    {canModerate && polls.length > 0 && (
+                      <TableDownloadMenu
+                        label={t('room.download_poll_results')}
+                        variant="secondary"
+                        getData={() => pollResultsTable(polls, { meetingTitle, meetingId, dateLabel: new Date().toLocaleDateString([], { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }) })}
+                      />
+                    )}
+                  </div>
                   {polls.length === 0 && serverPolls.length === 0 ? (
                     <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', textAlign: 'center', display: 'block', padding: '1rem 0' }}>{t('room.no_active_polls_yet')}</span>
                   ) : (
@@ -17190,7 +17202,7 @@ ${interviewCode}`);
 
           {/* Phase B (15): Layout, Grid / Speaker / Side-by-side. Phase C2a (8) adds Focus. The spotlight (host pick, else pin, else speaker) drives speaker, side-by-side and focus. */}
           <button 
-            onClick={() => setLayoutMode(nextLayoutMode(layoutMode))}
+            onClick={() => { const next = nextLayoutMode(layoutMode); setLayoutMode(next); saveLayoutPreference(typeof window !== 'undefined' ? window.localStorage : null, next); }}
             style={{
               width: '56px',
               height: '56px',
