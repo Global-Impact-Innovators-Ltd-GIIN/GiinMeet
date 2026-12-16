@@ -16,7 +16,7 @@
 // Name confirmation is part of both paths: the candidate confirms the
 // name on the invite is theirs.
 import React, { useState } from 'react';
-import { ShieldCheck, ChevronDown, ChevronUp, Loader2, CheckCircle2, IdCard, Mail } from 'lucide-react';
+import { ShieldCheck, ChevronDown, ChevronUp, Loader2, CheckCircle2, IdCard, Mail, ArrowLeft } from 'lucide-react';
 import { giinApi } from '../supabaseClient';
 import { t } from '../i18n';
 import { ScreenshotWarningCard, ScreenshotHonestNote } from './ScreenshotProtection';
@@ -112,7 +112,15 @@ export const InterviewConsent: React.FC<InterviewConsentProps> = ({
 
   return (
     <div className="flex-center" style={{ height: '100dvh', overflowY: 'auto', alignItems: 'flex-start', padding: '0.75rem', boxSizing: 'border-box', width: '100%' }}>
-      <div className="glass-panel" style={{ maxWidth: '480px', width: '100%', padding: 'clamp(1rem, 5vw, 2.5rem)', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+      <div className="glass-panel" style={{ maxWidth: '480px', width: '100%', padding: 'clamp(1rem, 5vw, 2.5rem)', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', paddingBottom: '0.85rem', borderBottom: '1px solid var(--border-color)' }}>
+          <img src="/logo.png" alt="GiinMeet" style={{ width: '42px', height: '42px', objectFit: 'contain', borderRadius: '10px', backgroundColor: '#0F172A', padding: '4px', boxSizing: 'border-box' }} />
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontFamily: 'var(--font-heading)', fontWeight: 800, fontSize: '1.05rem', color: 'var(--text-main)', lineHeight: 1.1 }}>GiinMeet</div>
+            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', letterSpacing: '0.04em', textTransform: 'uppercase' }}>Live Interview</div>
+          </div>
+          <button type="button" onClick={onBack} className="premium-btn premium-btn-secondary" style={{ height: '40px', padding: '0 0.85rem', flexShrink: 0 }}><ArrowLeft size={16} /> Back</button>
+        </div>
         <div style={{ textAlign: 'center' }}>
           <div style={{ display: 'inline-flex', width: '56px', height: '56px', borderRadius: '50%', backgroundColor: 'rgba(59, 130, 246, 0.1)', alignItems: 'center', justifyContent: 'center', color: 'var(--color-secondary)', marginBottom: '0.75rem' }}>
             <ShieldCheck size={28} />

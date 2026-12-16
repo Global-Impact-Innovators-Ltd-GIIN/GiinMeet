@@ -242,6 +242,14 @@ export const InterviewPracticeRoom: React.FC<InterviewPracticeRoomProps> = ({
   return (
     <div className="flex-center" style={{ height: '100dvh', overflowY: 'auto', alignItems: 'flex-start', padding: '0.75rem', boxSizing: 'border-box', width: '100%' }}>
       <div ref={boxRef} className="glass-panel" style={{ maxWidth: '560px', width: '100%', padding: 'clamp(1rem, 5vw, 2rem)', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: '1.25rem', backgroundColor: 'var(--bg-app)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', paddingBottom: '0.85rem', borderBottom: '1px solid var(--border-color)' }}>
+          <img src="/logo.png" alt="GiinMeet" style={{ width: '42px', height: '42px', objectFit: 'contain', borderRadius: '10px', backgroundColor: '#0F172A', padding: '4px', boxSizing: 'border-box' }} />
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontFamily: 'var(--font-heading)', fontWeight: 800, fontSize: '1.05rem', color: 'var(--text-main)', lineHeight: 1.1 }}>GiinMeet</div>
+            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', letterSpacing: '0.04em', textTransform: 'uppercase' }}>Live Interview</div>
+          </div>
+          <button type="button" onClick={onBack} className="premium-btn premium-btn-secondary" style={{ height: '40px', padding: '0 0.85rem', flexShrink: 0 }}><ArrowLeft size={16} /> Back</button>
+        </div>
         <div>
           <h2 style={{ fontSize: '1.4rem', fontFamily: 'var(--font-heading)', color: 'var(--text-main)', margin: '0 0 0.25rem' }}>
             {t('interview.practice_room')}

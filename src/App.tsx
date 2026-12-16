@@ -2782,7 +2782,7 @@ function App() {
           setInterviewPractice(null);
           window.location.hash = `#/join?interview=${interviewPractice.interviewId}&token=${interviewPractice.token}`;
         }}
-        onBack={() => { setInterviewPractice(null); setCurrentView(user ? 'dashboard' : 'auth'); }}
+        onBack={() => { const back = interviewPractice; interviewVerifyKeyRef.current = ''; setInterviewPractice(null); if (back) { window.location.hash = `#/join?interview=${back.interviewId}&token=${back.token}`; } else setCurrentView(user ? 'dashboard' : 'auth'); }}
       />
     );
   }
