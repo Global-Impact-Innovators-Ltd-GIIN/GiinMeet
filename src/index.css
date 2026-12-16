@@ -1803,6 +1803,30 @@ button:disabled {
    light card background) and put a shadow around the fields, which
    must never happen on sign in. The gold submit button keeps its soft
    neumorphic shadow, since the layer effect applies on every page. */
+/* Meeting top bar under every UI style, neumorphism included: the
+   neumorphic layer above paints .premium-btn-secondary with the light
+   card colour (!important), which turned Minimize, fullscreen and
+   Share white on white on the dark bar. The top bar is always dark,
+   so its buttons are always dark with light icons, in every style
+   and every theme. */
+[data-ui-style] .meeting-topbar .premium-btn-secondary,
+.meeting-topbar .premium-btn-secondary {
+  background-color: #1E293B !important;
+  color: #F8FAFC !important;
+  border: 1px solid rgba(255, 255, 255, 0.45) !important;
+  box-shadow: none !important;
+}
+[data-ui-style] .meeting-topbar .premium-btn-secondary:hover,
+.meeting-topbar .premium-btn-secondary:hover {
+  background-color: #334155 !important;
+  color: #FFFFFF !important;
+  border-color: rgba(255, 255, 255, 0.75) !important;
+}
+.meeting-topbar .premium-btn-secondary svg {
+  color: #F8FAFC !important;
+  stroke: currentColor;
+}
+
 [data-ui-style="neumorphism"] .auth-page .premium-input,
 [data-ui-style="neumorphism"] .auth-page .premium-input:focus,
 [data-ui-style="neumorphism"] .auth-page .premium-btn-secondary {

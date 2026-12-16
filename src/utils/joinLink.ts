@@ -11,7 +11,8 @@ export type ParsedJoinInput =
   | { kind: 'meetingCode'; value: string; passcode: string | null }
   | { kind: 'shortCode'; value: string; passcode: string | null }
   | { kind: 'handle'; value: string; rawSegment: string; passcode: string | null }
-  | { kind: 'callCode'; value: string; passcode: string | null };
+  | { kind: 'callCode'; value: string; passcode: string | null }
+  | { kind: 'interview'; value: string; token: string; passcode: string | null };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HANDLE_RE = /^[a-z0-9][a-z0-9-]{0,28}[a-z0-9]$/;
@@ -30,7 +31,27 @@ export function parseJoinInput(raw: string): ParsedJoinInput | null {
   }
 
   const passcodeMatch = input.match(/[?&]passcode=([A-Za-z0-9]+)/i);
-  const passcode = passcodeMatch ? passcodeMatch[1] : null;
+  // Labelled passcode in pasted invite text, or a code written beside
+  // the meeting ID, counts too. A passcode alone still returns null
+  // below, because it cannot identify a meeting.
+  const labelledPasscode = input.match(/passcode\s*[:#]?\s*([A-Za-z0-9]{4,12})/i);
+  const besidePasscode = input.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[\s,]+([A-Za-z0-9]{4,12})\b/i);
+  const passcode = passcodeMatch ? passcodeMatch[1]
+    : labelledPasscode ? labelledPasscode[1]
+    : besidePasscode ? besidePasscode[1] : null;
+
+  // Interview invite link: pre-room route with its own token.
+  const interviewMatch = input.match(/[?&]interview=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i);
+  const tokenMatch = input.match(/[?&]token=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i);
+  if (interviewMatch && tokenMatch) {
+    return { kind: 'interview', value: interviewMatch[1].toLowerCase(), token: tokenMatch[1].toLowerCase(), passcode: null };
+  }
+  // Meeting ID written without hyphens.
+  const bareHex = input.replace(/[^0-9a-f]/gi, '');
+  if (/^[0-9a-f]{32}$/i.test(input.trim()) && bareHex.length === 32) {
+    const h = bareHex.toLowerCase();
+    return { kind: 'meetingId', value: `${h.slice(0,8)}-${h.slice(8,12)}-${h.slice(12,16)}-${h.slice(16,20)}-${h.slice(20)}`, passcode };
+  }
 
   const idMatch = input.match(/[?&]id=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i);
   if (idMatch) return { kind: 'meetingId', value: idMatch[1].toLowerCase(), passcode };

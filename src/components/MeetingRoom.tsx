@@ -10,10 +10,10 @@ import { AssignmentsPanel } from './AssignmentsPanel';
 import { 
   Mic, MicOff, AudioLines, Video as VideoIcon, VideoOff, Monitor, Users, MessageSquare, PhoneOff,
   Clock, Pin, LayoutGrid, LayoutList, Star, Wifi, WifiOff, Radio, DoorOpen, Clapperboard,
-  SendHorizontal, Edit2, ShieldCheck, AlertTriangle, Copy, Check, Settings,
+  SendHorizontal, Edit2, AlertTriangle, Copy, Check, Settings,
   MoreHorizontal, BarChart3, Volume2, VolumeX, Info, Languages, Sparkles, Sliders, Minimize2, Maximize2, Smile,
-  LogOut, UserCheck, User, Keyboard, X, Hand, Paperclip, ListChecks, Plus, Trash2, GripVertical, ExternalLink,
-  ChevronUp, ChevronDown, Globe, HelpCircle, Download, Search, GraduationCap, Share2, RotateCcw, Megaphone, PartyPopper, Droplets, Siren, Trophy
+  LogOut, UserCheck, Keyboard, X, Hand, Paperclip, ListChecks, Plus, Trash2, GripVertical, ExternalLink,
+  ChevronUp, Globe, HelpCircle, Download, Search, GraduationCap, Share2, RotateCcw, Megaphone, PartyPopper, Droplets, Siren, Trophy
 } from 'lucide-react';
 import { Tooltip } from './Tooltip';
 import { ScreenAnnotation } from './ScreenAnnotation';
@@ -33,7 +33,7 @@ import { getLocalBrandName } from '../utils/brand';
 import { recordRecentMeeting } from '../utils/recent';
 import { countLocalHighlightsForMeeting, formatHighlightClock, markLocalHighlightServerSaved, newHighlightId, saveLocalHighlight, type MeetingHighlight } from '../utils/highlights';
 import TranslatedCaption from './TranslatedCaption';
-import { DocumentViewerPanel, InterpretationPanel, SignInterpreterPanel, RemoteControlPanel, OrgBadge, VoiceNoteButton, TranslatedChatText, PrivateNote, LANG_LABEL, type InterpretationState, type SignInterpreterState, type RemoteControlStatus } from './C2bTools';
+import { DocumentViewerPanel, InterpretationPanel, SignInterpreterPanel, RemoteControlPanel, OrgBadge, VoiceNoteButton, TranslatedChatText, PrivateNote, type InterpretationState, type SignInterpreterState, type RemoteControlStatus } from './C2bTools';
 import { MeetingNotesPanel } from './MeetingNotesPanel';
 import { MemberProfilePanel } from './MemberProfilePanel';
 import { isNoiseSuppressionSupported, loadRnnoiseBinary, readNoiseSuppressionPreference, saveNoiseSuppressionPreference, NOISE_SUPPRESSION_WORKLET_URL, type NoiseSuppressionStatus } from '../utils/noiseSuppression';
@@ -321,7 +321,7 @@ import { VerifiedBadge, WatermarkOverlay, ApplauseMeter, generateBackdropFromPro
 import { Wave81Tools } from './Wave81Tools';
 import HostRolesPanel, { fetchMyPerms } from './HostRolesPanel';
 import { parseDurationMinutes } from '../utils/tiers';
-import { t, useUiLanguage, LANGUAGES, setUiLanguage } from '../i18n';
+import { t, useUiLanguage, setUiLanguage } from '../i18n';
 import { useClickOutside, useClickOutsideMany } from '../hooks/useClickOutside';
 
 // Helper functions defined outside the component to satisfy purity rules
@@ -415,17 +415,6 @@ const AgendaTimerChip: React.FC<{ item: { startTime?: string; endTime?: string; 
   return null;
 };
 
-// Live state of a timed agenda item, evaluated at render time.
-const agendaItemStatus = (item: { startTime?: string; endTime?: string; durationMinutes?: number }): 'upcoming' | 'live' | 'done' => {
-  if (!item.startTime || !item.endTime) return 'upcoming';
-  const start = agendaTimeToDate(item.startTime);
-  const end = agendaTimeToDate(item.endTime);
-  if (!start || !end) return 'upcoming';
-  const now = Date.now();
-  if (now >= end.getTime()) return 'done';
-  if (now >= start.getTime()) return 'live';
-  return 'upcoming';
-};
 
 // Live Interview Mode: the context a room joins with when the meeting
 // is an interview. The candidate gets it from their verified invite
@@ -688,7 +677,7 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   const [, setSlugTick] = useState(0);
   useEffect(() => {
     let active = true;
-    supabase.from('meetings').select('personal_room_slug').eq('id', meetingId).maybeSingle()
+    Promise.resolve(supabase.from('meetings').select('personal_room_slug').eq('id', meetingId).maybeSingle())
       .then(({ data }: any) => {
         if (active && data?.personal_room_slug) {
           rememberMeetingSlug(meetingId, data.personal_room_slug);
@@ -1202,7 +1191,7 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   const setDelegation = (key: string, field: keyof Delegation, value: boolean) => {
     const next = {
       ...delegations,
-      [key]: { qa: false, chat: false, polls: false, reactions: false, stage: false, ...(delegations[key] || {}), [field]: value },
+      [key]: { ...(delegations[key] || { qa: false, chat: false, polls: false, reactions: false, stage: false }), [field]: value },
     };
     setDelegations(next);
     if (sigChannelRef.current) {
@@ -1547,7 +1536,7 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   // engine change, so they must read the live value from here.
   const engineTypeRef = useRef<'LIVEKIT' | 'P2P'>('LIVEKIT');
   useEffect(() => { engineTypeRef.current = engineType; }, [engineType]);
-  const [livekitToken, setLivekitToken] = useState<string>('');
+  const [, setLivekitToken] = useState<string>('');
 
   // Round 3: participant limit for this meeting's host tier, from the
   // token route (Free 50 / Pro 100 / Enterprise 250). Null until the
@@ -2440,7 +2429,7 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   const [showChatSettings, setShowChatSettings] = useState(false);
   const [chatSearchOpen, setChatSearchOpen] = useState(false);
   const [openMsgMenuId, setOpenMsgMenuId] = useState<string | null>(null);
-  const [showLangMenu, setShowLangMenu] = useState(false);
+  const [, setShowLangMenu] = useState(false);
   const [popoverPos, setPopoverPos] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
   const anchorPopover = (e: React.MouseEvent, width: number, height: number) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -5894,7 +5883,7 @@ ${interviewCode}`);
       // holding the live roster) answers through the server route, so
       // the answer carries the server marker. Rate-limited to one
       // answer per 10 s, so a roomful of reloads cannot storm it.
-      .on('broadcast', { event: 'breakout-state-request' }, (payload: any) => {
+      .on('broadcast', { event: 'breakout-state-request' }, (_payload: any) => {
         if (!breakoutActiveRef.current) return;
         if (Date.now() - (lastBreakoutStateAnswerRef.current || 0) < 10000) return;
         const remaining = breakoutTimeRemainingRef.current;
@@ -6467,7 +6456,7 @@ ${interviewCode}`);
           if (forceAudioOnly && track.kind === 'video') {
             return; // Skip adding video tracks under capacity rules
           }
-          const sender = pc.addTrack(track, stream);
+          pc.addTrack(track, stream);
         });
       }
       // If we are currently screensharing, we must also add the screen track!
@@ -7381,7 +7370,6 @@ ${interviewCode}`);
               senderKey: myKey,
               participantRowId: myParticipantRowId || undefined,
               name: currentUser?.name || 'Guest',
-          avatarUrl: currentUser?.avatar_url && /^https?:\/\//.test(currentUser.avatar_url) ? currentUser.avatar_url : undefined,
               avatarUrl: currentUser?.avatar_url && /^https?:\/\//.test(currentUser.avatar_url) ? currentUser.avatar_url : undefined,
               // Fix Round 6: peers need to know our engine, a P2P-only
               // peer can only reach us over the mesh, a LiveKit peer
@@ -8455,7 +8443,7 @@ ${interviewCode}`);
               if (videoSender) {
                 videoSender.replaceTrack(videoTrack);
               } else {
-                const sender = pc.addTrack(videoTrack, stream || new MediaStream([videoTrack]));
+                pc.addTrack(videoTrack, stream || new MediaStream([videoTrack]));
               }
             });
             // And publish it to LiveKit (the connect effect does not re-run
@@ -9888,7 +9876,7 @@ ${interviewCode}`);
       // stale entries (>15s) are dropped so nothing fires minutes late.
       if (ctx.state !== 'running') {
         void ctx.resume().catch(() => {});
-        if (ctx.state !== 'running') {
+        if ((ctx.state as string) !== 'running') {
           const queuedAt = Date.now();
           pendingSoundsRef.current = pendingSoundsRef.current.filter(p => queuedAt - p.at < 15000);
           if (!pendingSoundsRef.current.some(p => p.type === type)) {
@@ -10885,7 +10873,6 @@ ${interviewCode}`);
     
     let label = 'You';
     let isVideoActive = isVideoOn;
-    let avatarName = currentUser?.name || 'You';
     
     if (screenPeerKey) {
       label = t('room.name_screen', { v1: peerStates[screenPeerKey]?.name || 'Someone' });
@@ -10893,10 +10880,8 @@ ${interviewCode}`);
     } else if (activeRemoteKey) {
       label = peerStates[activeRemoteKey]?.name || 'Participant';
       isVideoActive = peerStates[activeRemoteKey]?.isVideoOn;
-      avatarName = label;
     }
 
-    const initials = getParticipantInitials(avatarName);
 
     return (
       <div 
@@ -11461,8 +11446,10 @@ ${interviewCode}`);
               display: 'flex',
               alignItems: 'center',
               gap: '4px',
-              border: '1px solid var(--border-color)',
-              borderRadius: '4px'
+              border: '1px solid rgba(255,255,255,0.45)',
+              borderRadius: '4px',
+              backgroundColor: '#1E293B',
+              color: '#F8FAFC'
             }}
             aria-label={isMinimized ? t('room.restore_to_full_screen') : t('room.minimize_to_floating_window')}
             aria-pressed={isMinimized}
@@ -11482,8 +11469,10 @@ ${interviewCode}`);
                 display: 'flex',
                 alignItems: 'center',
                 gap: '4px',
-                border: '1px solid var(--border-color)',
-                borderRadius: '4px'
+                border: '1px solid rgba(255,255,255,0.45)',
+                borderRadius: '4px',
+                backgroundColor: '#1E293B',
+                color: '#F8FAFC'
               }}
             >
               <Share2 size={14} />
@@ -11839,7 +11828,7 @@ ${interviewCode}`);
                   } : { width: '100%', height: '100%', position: 'relative' }}>
                     {hasConnection && peerStreamObj && (
                       <audio
-                        ref={el => attachTileVideo(el, peerKey, peerStreamObj)}
+                        ref={el => attachTileVideo(el as unknown as HTMLVideoElement | null, peerKey, peerStreamObj)}
                         autoPlay
                         // Fix Round 6: the grid tile already mutes its
                         // audio element when Spatial Audio is on (the
@@ -12136,7 +12125,6 @@ ${interviewCode}`);
             // UUID while their stream arrives under the participant
             // row id; picking the broadcast key first left the share
             // tile on "Waiting for screen stream" forever.
-            const screenSharePeerKey = Object.keys(remoteScreenStreams)[0] || Object.keys(peerStates).find(k => peerStates[k].isScreenSharing) || null;
 
             // Phase B (14 + 15): the spotlight is the host's pick first
             // (for everyone in the room), then your own pin, then whoever
@@ -12545,7 +12533,7 @@ ${interviewCode}`);
                     )}
                     {hasConnection && activeStreamObj && (
                       <audio
-                        ref={el => attachTileVideo(el, peerKey, activeStreamObj)}
+                        ref={el => attachTileVideo(el as unknown as HTMLVideoElement | null, peerKey, activeStreamObj)}
                         autoPlay
                         muted={isSpatialAudioEnabled || isInterpretationMutedFor(peerKey)}
                       />

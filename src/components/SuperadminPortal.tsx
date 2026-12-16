@@ -770,7 +770,7 @@ function UsersSection({ callAdmin, showToast, adminEmail }: {
   };
 
   const confirmSuspend = (user: PortalUser) => {
-    if (!window.confirm(t('admin.suspend_they_will_not_be', { v1: user.name || user.email }))) return;
+    if (!window.confirm(t('admin.suspend_they_will_not_be', { v1: user.name || user.email || '' }))) return;
     const reason = window.prompt('Reason for suspension (optional):', '') || undefined;
     act(user, 'suspend', reason ? { reason } : {});
   };

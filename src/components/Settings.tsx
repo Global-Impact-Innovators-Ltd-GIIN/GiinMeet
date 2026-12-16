@@ -257,7 +257,7 @@ export const Settings: React.FC<SettingsProps> = ({
     let alive = true;
     supabase.auth.getUser().then(({ data }) => {
       if (!alive || !data?.user) return;
-      supabase.from('profiles').select('organisation').eq('id', data.user.id).maybeSingle().then(({ data: row }) => {
+      void Promise.resolve(supabase.from('profiles').select('organisation').eq('id', data.user.id).maybeSingle()).then(({ data: row }) => {
         if (alive && row && typeof (row as any).organisation === 'string') setOrganisation((row as any).organisation);
       }).catch(() => { /* column not set up yet: badge stays blank */ });
     }).catch(() => { /* not signed in */ });

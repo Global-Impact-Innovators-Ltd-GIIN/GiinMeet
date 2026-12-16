@@ -339,7 +339,7 @@ export const Waitroom: React.FC<WaitroomProps> = ({
         if (error || !data) {
           setErrorMsg('Meeting does not exist or has been deleted.');
         } else {
-          setMeetingDetails(data);
+          setMeetingDetails({ ...(data as any), passcode: (data as any).passcode || '' });
           // An ended meeting stays ended: stop here with a plain message
           // instead of letting the guest wait forever for a host who
           // will never admit them (the token route rejects ended

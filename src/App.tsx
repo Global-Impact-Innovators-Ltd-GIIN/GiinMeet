@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, type ReactNode } from 'react';
 import { 
   Home, MessageSquare, Users, Settings as SettingsIcon, HelpCircle, 
   CreditCard, Bell, LogOut, Sun, Moon, CheckCircle2, ChevronDown, User, Shield, Wallet, Banknote,
-  Phone, PhoneOff, ChevronLeft, ChevronRight, Library, BookOpen, CalendarDays, Menu, X, Briefcase, GraduationCap, Megaphone, CircleDot, Volume2, Sparkles
+  Phone, PhoneOff, ChevronLeft, ChevronRight, Library, BookOpen, CalendarDays, Menu, X, Briefcase, GraduationCap, Megaphone, CircleDot, Volume2, Sparkles, Building2, ShieldCheck
 } from 'lucide-react';
 import { Dashboard } from './components/Dashboard';
 import { Tooltip } from './components/Tooltip';
@@ -41,7 +41,7 @@ import { InterviewConsent, type InterviewConsentInfo } from './components/Interv
 import { InterviewList } from './components/InterviewList';
 import { InterviewSetup } from './components/InterviewSetup';
 import { InterviewReport } from './components/InterviewReport';
-import { TestsPanel } from './components/TestsPanel';
+import { TestsPanel, type TestsMode } from './components/TestsPanel';
 import { InterviewPracticeRoom } from './components/InterviewPracticeRoom';
 import { giinApi, supabase, getTransparentLogo, getSystemSettings, isMeetingHost, isMeetingHostForUser, rememberMeetingSlug, buildJoinLink } from './supabaseClient';
 import { applyAccentColor, applyBorderRadius, applyFont, applyUiStyle } from './utils/theme';
@@ -49,8 +49,8 @@ import { completeCallLocal, completeLatestDialing, loadCallHistory, markCallAnsw
 import { loadAndApplySharedBrand } from './utils/brand';
 import { encryptMessage, decryptMessage } from './services/e2ee';
 import { tierForProfile, type PlanTier } from './utils/tiers';
-import { shouldNotifyForThread } from './utils/chatSettings';
 import { parseJoinInput } from './utils/joinLink';
+import { shouldNotifyForThread } from './utils/chatSettings';
 
 
 interface Meeting {
@@ -316,6 +316,7 @@ function App() {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
     return localStorage.getItem('giin_sidebar_collapsed') === 'true';
   });
+  const [testsMode, setTestsMode] = useState<TestsMode>('online');
 
   // Side panel nesting: related entries sit under a collapsible group
   // header (Messages, Learn, Work, Money, Manage). Dashboard stays a
@@ -1808,7 +1809,11 @@ function App() {
             setCallLinkCode(parsed.value);
             setCurrentView('call-link');
             return;
+          } else if (parsed?.kind === 'interview') {
+            window.location.hash = `#/join?interview=${parsed.value}&token=${parsed.token}`;
+            return;
           }
+          if (passcode) joinPasscode = passcode;
           if (!joinId) {
             window.alert(t('app.that_meeting_code_or_link'));
             return;
@@ -3542,33 +3547,41 @@ function App() {
               {!isSidebarCollapsed && <span>{t('nav.highlights')}</span>}
             </button>
             </Tooltip>
-            {/* Online Tests: side-panel entry, next to Interviews,
-                the same pattern as Library, Schedule and Interviews. */}
-            <Tooltip label={t('nav.tests')} tapMode="activate" style={{ display: 'block', width: '100%' }}>
-            <button
-              onClick={() => setCurrentView('tests')}
-              className={`sidebar-btn ${currentView === 'tests' ? 'active' : ''}`}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: isSidebarCollapsed ? 'center' : 'flex-start',
-                gap: isSidebarCollapsed ? '0' : '0.75rem',
-                padding: isSidebarCollapsed ? '0.75rem 0' : '0.75rem 1rem',
-                borderRadius: 'var(--radius-md)',
-                border: 'none',
-                cursor: 'pointer',
-                textAlign: 'left',
-                fontWeight: currentView === 'tests' ? 600 : 400,
-                fontSize: '0.95rem',
-                width: '100%',
-                transition: 'all var(--transition-fast)'
-              }}
-              aria-label={t('nav.tests')}
-            >
-              <GraduationCap size={18} />
-              {!isSidebarCollapsed && <span>{t('nav.tests')}</span>}
-            </button>
-            </Tooltip>
+            {/* Tests, three clear doors and nothing else: Online
+                Test for classes, Company Technical Test for hiring,
+                GIIN Trust Test for verified proctored tests. Each
+                opens the same hub already filtered to that kind. */}
+            {([
+              ['online', 'Online Test', <GraduationCap size={18} />],
+              ['company', 'Company Technical Test', <Building2 size={18} />],
+              ['trust', 'GIIN Trust Test', <ShieldCheck size={18} />],
+            ] as const).map(([mode, label, icon]) => (
+              <Tooltip key={mode} label={label} tapMode="activate" style={{ display: 'block', width: '100%' }}>
+              <button
+                onClick={() => { setTestsMode(mode); setCurrentView('tests'); }}
+                className={`sidebar-btn ${currentView === 'tests' && testsMode === mode ? 'active' : ''}`}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: isSidebarCollapsed ? 'center' : 'flex-start',
+                  gap: isSidebarCollapsed ? '0' : '0.75rem',
+                  padding: isSidebarCollapsed ? '0.75rem 0' : '0.75rem 1rem',
+                  borderRadius: 'var(--radius-md)',
+                  border: 'none',
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                  fontWeight: currentView === 'tests' && testsMode === mode ? 600 : 400,
+                  fontSize: '0.95rem',
+                  width: '100%',
+                  transition: 'all var(--transition-fast)'
+                }}
+                aria-label={label}
+              >
+                {icon}
+                {!isSidebarCollapsed && <span>{label}</span>}
+              </button>
+              </Tooltip>
+            ))}
             </div>
             {/* Work group: the teams, interviews and diary that organise the working week. */}
             {!isSidebarCollapsed && renderNavGroupHeader('work', 'nav.group.work', <Briefcase size={16} />)}
@@ -4431,7 +4444,7 @@ function App() {
           {/* Online Tests: the tests hub. A candidate link is
               #/test?token=..., handled inside TestsPanel. */}
           {currentView === 'tests' && user && (
-            <TestsPanel />
+            <TestsPanel key={testsMode} mode={testsMode} />
           )}
 
           {currentView === 'teams' && (

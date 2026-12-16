@@ -33,8 +33,11 @@ import {
   internalError,
   isUuid,
   jsonWithSecurity,
+  isEmail,
   readJsonBody,
 } from '../../_lib/security';
+import { sendMail, mailerConfigured } from '../../../../src/utils/mailer';
+import { APP_ORIGIN, brandedEmailHtml, emailButton, emailLinkFallback, escapeHtml } from '../../../../src/utils/emailTemplate';
 
 const TAG = 'Interview Slots';
 const NOT_CONFIGURED = 'Interview slots need the database setup first (run giinmeet_parity_interview_finish.sql).';
@@ -175,7 +178,7 @@ export async function POST(req: NextRequest) {
     }
     const { data: interview } = await admin
       .from('interviews')
-      .select('id, host_id, meeting_id, scheduled_at, status')
+      .select('id, host_id, meeting_id, scheduled_at, status, title, role_title')
       .eq('id', interviewId)
       .maybeSingle();
     if (!interview) {
@@ -270,7 +273,130 @@ export async function POST(req: NextRequest) {
         .eq('interview_id', interviewId)
         .order('slot_at', { ascending: true });
       const slots = (saved || []).map(toSlot);
-      return jsonWithSecurity({ ok: true, slots, picked: slots.find((s: any) => s.pickedAt) || null, scheduledAt: slotIso });
+      // Notify the creator and every interviewer that the candidate
+      // chose this time, and confirm to the candidate. The interview
+      // record above already moved to the picked time, so the list,
+      // the room and these emails all agree. Email failure never
+      // undoes the pick: the reply says how many notices went out.
+      let notified = 0;
+      if (mailerConfigured()) {
+        try {
+          const when = new Date(slotIso).toLocaleString();
+          const title = (interview as any).title || 'Interview';
+          const roleTitle = (interview as any).role_title || title;
+          const candidateName = row.name || 'The candidate';
+          const { data: hostProfile } = await admin.from('profiles')
+            .select('name, email, organisation, workspace_name').eq('id', (interview as any).host_id).maybeSingle()
+            .then((r: any) => r, () => ({ data: null }));
+          const company = String((hostProfile as any)?.organisation || '').trim()
+            || (String((hostProfile as any)?.workspace_name || '').trim().toLowerCase() !== 'personal workspace'
+              ? String((hostProfile as any)?.workspace_name || '').trim() : '');
+          const { data: panel } = await admin.from('interview_participants')
+            .select('name, email, role, token').eq('interview_id', interviewId).in('role', ['interviewer', 'lead']);
+          const recipients: { name: string; email: string; link: string; isHost: boolean }[] = [];
+          const hostEmail = String((hostProfile as any)?.email || '').trim();
+          if (isEmail(hostEmail)) {
+            recipients.push({ name: (hostProfile as any)?.name || 'Organiser', email: hostEmail, link: `${APP_ORIGIN}/#/interviews`, isHost: true });
+          }
+          for (const member of panel || []) {
+            if (isEmail(member.email) && member.email.toLowerCase() !== hostEmail.toLowerCase()) {
+              recipients.push({
+                name: member.name || 'Interviewer',
+                email: member.email,
+                link: `${APP_ORIGIN}/#/join?interview=${interviewId}&token=${member.token}`,
+                isHost: false,
+              });
+            }
+          }
+          for (const recipient of recipients) {
+            const subject = `${candidateName} chose ${when} for the ${roleTitle} interview`;
+            const text = [
+              `Hi ${recipient.name},`,
+              '',
+              `${candidateName} has chosen an interview time for ${roleTitle}.`,
+              '',
+              `Confirmed time: ${when}`,
+              `Interview: ${title}`,
+              '',
+              'The interview record has been updated to this time.',
+              recipient.isHost ? 'Open your interviews:' : 'Open the interview room:',
+              recipient.link,
+              '',
+              company ? `${company}, via GIIN Meet` : 'GIIN Meet, Global Impact Innovators Ltd',
+              APP_ORIGIN,
+            ].join('\n');
+            const html = brandedEmailHtml({
+              subject,
+              preheader: `${candidateName} confirmed ${when} for the ${roleTitle} interview.`,
+              heading: 'Interview time confirmed',
+              subheading: roleTitle,
+              companyName: company,
+              bodyHtml: `
+<p style="margin:0 0 14px;font-size:16px;line-height:1.6;">Hi ${escapeHtml(recipient.name)},</p>
+<p style="margin:0 0 18px;font-size:16px;line-height:1.6;"><strong>${escapeHtml(candidateName)}</strong> has chosen an interview time for <strong>${escapeHtml(roleTitle)}</strong>.</p>
+<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:12px;margin-bottom:22px;">
+<tr><td style="padding:16px 18px;font-size:15px;line-height:1.7;">
+<strong>Confirmed time:</strong> ${escapeHtml(when)}<br>
+<strong>Interview:</strong> ${escapeHtml(title)}<br>
+<strong>Candidate:</strong> ${escapeHtml(candidateName)}
+</td></tr></table>
+<p style="margin:0 0 18px;font-size:15px;line-height:1.65;">The interview record has been updated to this time, so the list and the room agree.</p>
+${emailButton(recipient.isHost ? 'Open your interviews' : 'Open interview room', recipient.link)}
+${emailLinkFallback(recipient.link)}`,
+            });
+            const sent = await sendMail(recipient.email, subject, text, html, {
+              replyTo: isEmail(row.email) ? row.email : undefined,
+              fromName: company ? `${company} via GIIN Meet` : 'GIIN Meet',
+            });
+            if (sent.ok) notified += 1;
+          }
+          // Candidate confirmation, same confirmed time.
+          if (isEmail(row.email)) {
+            const link = `${APP_ORIGIN}/#/join?interview=${interviewId}&token=${token}`;
+            const subject = `Confirmed: your ${roleTitle} interview on ${when}`;
+            const text = [
+              `Hi ${candidateName},`,
+              '',
+              `Your interview time is confirmed: ${when}.`,
+              `Interview: ${title}`,
+              '',
+              'Open your interview pre-room on the day:',
+              link,
+              '',
+              'The panel has been notified. Reply to this email if you need a new time.',
+              '',
+              company ? `${company}, via GIIN Meet` : 'GIIN Meet, Global Impact Innovators Ltd',
+              APP_ORIGIN,
+            ].join('\n');
+            const html = brandedEmailHtml({
+              subject,
+              preheader: `Your interview is confirmed for ${when}.`,
+              heading: 'Your interview is confirmed',
+              subheading: roleTitle,
+              companyName: company,
+              bodyHtml: `
+<p style="margin:0 0 14px;font-size:16px;line-height:1.6;">Hi ${escapeHtml(candidateName)},</p>
+<p style="margin:0 0 18px;font-size:16px;line-height:1.6;">Your interview time is confirmed. The panel has been notified.</p>
+<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:12px;margin-bottom:22px;">
+<tr><td style="padding:16px 18px;font-size:15px;line-height:1.7;">
+<strong>Confirmed time:</strong> ${escapeHtml(when)}<br>
+<strong>Interview:</strong> ${escapeHtml(title)}
+</td></tr></table>
+${emailButton('Open interview pre-room', link)}
+${emailLinkFallback(link)}
+<p style="margin:0;font-size:14px;line-height:1.6;color:#475569;">Reply to this email if you need a new time.</p>`,
+            });
+            const sent = await sendMail(row.email, subject, text, html, {
+              replyTo: isEmail(hostEmail) ? hostEmail : undefined,
+              fromName: company ? `${company} via GIIN Meet` : 'GIIN Meet',
+            });
+            if (sent.ok) notified += 1;
+          }
+        } catch (e) {
+          // Notice failure is reported in the count, never fatal.
+        }
+      }
+      return jsonWithSecurity({ ok: true, slots, picked: slots.find((s: any) => s.pickedAt) || null, scheduledAt: slotIso, notified, emailConfigured: mailerConfigured() });
     }
 
     // ---- clear: host clears the pick ----

@@ -54,6 +54,7 @@ import {
   readJsonBody,
 } from '../_lib/security';
 import { sendMail, mailerConfigured } from '../../../src/utils/mailer';
+import { brandedEmailHtml, emailButton, emailLinkFallback, escapeHtml } from '../../../src/utils/emailTemplate';
 
 const TAG = 'tests';
 const TABLE_MISSING =
@@ -357,7 +358,7 @@ export async function POST(req: NextRequest) {
         return errorWithSecurity('UNAUTHORISED', 'Only the test host can invite people.', 401);
       }
       const test = testRow.data || {};
-      const origin = process.env.NEXT_PUBLIC_APP_URL || '';
+      const origin = (process.env.NEXT_PUBLIC_APP_URL || 'https://giinmeet.nimdaukus.com').replace(/\/+$/, '');
       const results: { email: string; sent: boolean; error?: string }[] = [];
       for (const p of people) {
         const person = p as Record<string, unknown>;
@@ -387,10 +388,19 @@ export async function POST(req: NextRequest) {
           continue;
         }
         const link = `${origin}/#/test?token=${pToken}`;
+        const esc = escapeHtml;
         const sent = await sendMail(
           email,
-          `Your GiinMeet test: ${test.title || 'Online test'}`,
-          `Hello ${name},\n\nYou are invited to take "${test.title || 'an online test'}" on GiinMeet.\n\nYour test link: ${link}\nPasscode: ${test.passcode || 'none'}\nLink expires: ${test.linkExpiry || 'not set'}\n\nYour paper is unique to you. Screenshots and screen recording are not allowed during the test, and leaving the test tab is recorded in your integrity report.\n\nGiinMeet`,
+          `Your GIIN Meet test: ${test.title || 'Online test'}`,
+          `Hello ${name},\n\nYou are invited to take "${test.title || 'an online test'}" on GIIN Meet.\n\nOpen your test:\n${link}\nPasscode: ${test.passcode || 'none'}\nLink expires: ${test.linkExpiry || 'not set'}\n\nYour paper is unique to you. Screenshots and screen recording are not allowed during the test, and leaving the test tab is recorded in your integrity report.\n\nGIIN Meet, Global Impact Innovators Ltd\n${origin}`,
+          brandedEmailHtml({
+            subject: `Your GIIN Meet test: ${test.title || 'Online test'}`,
+            preheader: `You are invited to take ${test.title || 'an online test'} on GIIN Meet.`,
+            heading: test.title || 'Online test',
+            subheading: 'GIIN Meet test invitation',
+            bodyHtml: `<p style="margin:0 0 16px;font-size:16px;line-height:1.6;">Hello ${esc(name)}, you are invited to take this test on GIIN Meet.</p>${emailButton('Open your test', link)}<p style="margin:0 0 12px;font-size:15px;line-height:1.65;"><strong>Passcode:</strong> ${esc(test.passcode || 'none')}<br><strong>Link expires:</strong> ${esc(test.linkExpiry || 'not set')}</p>${emailLinkFallback(link)}<p style="margin:0;font-size:14px;line-height:1.6;color:#475569;">Your paper is unique to you. Screenshots and screen recording are not allowed during the test, and leaving the test tab is recorded in your integrity report.</p>`,
+          }),
+          { replyTo: caller.email || undefined },
         );
         if (sent.ok) {
           await admin.from('giinmeet_test_invitations').update({

@@ -126,6 +126,9 @@ export interface BackgroundFxOptions {
 
   backdrop?: GiinBackdropVariant;
 
+  /** Backdrop blend strength, 0 to 1. */
+  backdropStrength?: number;
+
 }
 
 
@@ -462,6 +465,12 @@ export interface BackgroundFxSession {
   /** Live-switch the GIIN gallery backdrop. */
 
   setBackdrop: (variant: GiinBackdropVariant) => void;
+
+  /** Preview track for the self view, when available. */
+  previewTrack?: MediaStreamTrack | null;
+
+  /** Live-adjust backdrop blend strength, 0 to 1. */
+  setBackdropStrength?: (strength: number) => void;
 
 }
 

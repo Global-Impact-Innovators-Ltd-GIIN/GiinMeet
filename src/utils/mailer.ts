@@ -17,7 +17,15 @@ export function mailerConfigured(): boolean {
   return !!process.env.RESEND_API_KEY;
 }
 
-export async function sendMail(to: string, subject: string, text: string, html?: string): Promise<MailResult> {
+export interface MailOptions {
+  // Replies go to a real person (the interview organiser) instead of
+  // the no-reply sender, which also reads as a genuine invitation
+  // rather than bulk mail.
+  replyTo?: string;
+  fromName?: string;
+}
+
+export async function sendMail(to: string, subject: string, text: string, html?: string, options?: MailOptions): Promise<MailResult> {
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) return { ok: false, reason: 'NO_RESEND_CONFIG' };
   try {
@@ -28,11 +36,17 @@ export async function sendMail(to: string, subject: string, text: string, html?:
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        from: 'GIIN Meet <noreply@mail.nimdaukus.com>',
+        from: `${options?.fromName || 'GIIN Meet'} <noreply@mail.nimdaukus.com>`,
         to: [to],
+        reply_to: options?.replyTo || undefined,
         subject,
         text,
         html: html || undefined,
+        headers: {
+          // Transactional invitation, not bulk mail: say so in the
+          // headers mail providers actually read.
+          'X-Entity-Ref-ID': `giinmeet-${Date.now()}`,
+        },
       }),
     });
     if (!res.ok) {

@@ -1008,7 +1008,7 @@ export const giinApi = {
     // run) so history can hide soft-deleted rows; fall back to the
     // plain columns when it does not exist yet.
     const webinarColumns = await meetingColumnsWithWebinar();
-    let { data, error } = await supabase
+    let { data, error }: any = await supabase
       .from('meetings')
       .select(webinarColumns + ',deleted_at')
       .eq('user_id', userId)
@@ -1037,7 +1037,7 @@ export const giinApi = {
     if (pErr || !profiles || profiles.length === 0) return [];
     const ids = profiles.map((p: any) => p.id);
     const webinarColumns = await meetingColumnsWithWebinar();
-    let { data, error } = await supabase
+    let { data, error }: any = await supabase
       .from('meetings')
       .select(webinarColumns + ',deleted_at')
       .in('user_id', ids)
@@ -4573,7 +4573,7 @@ export const giinApi = {
       // Phase D (44): team branding columns ride along when
       // giinmeet_phaseD.sql has run; a missing column must never
       // break the whole team list, so fall back to the old columns.
-      let { data: teams, error: tErr } = await supabase
+      let { data: teams, error: tErr }: any = await supabase
         .from('teams')
         .select('id,name,created_by,created_at,logo_url,accent_color,accent_hover,room_meeting_id')
         .in('id', [...roleByTeam.keys()])

@@ -8,7 +8,7 @@
 // Phase C1 table is not set up yet, the summary's own action items
 // are shown instead as a read-only fallback, so the record never
 // looks empty for a reason the user cannot see.
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { giinApi } from '../supabaseClient';
 import { t } from '../i18n';
 import { ImpactHiveExport } from './Batch6Tools';
@@ -81,7 +81,7 @@ export default function ActionItemsPanel({
       {items === null || items.length === 0 ? (
         (fallbackItems || []).length > 0 ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-            {fallbackItems.map((a, i) => (
+            {(fallbackItems || []).map((a, i) => (
               <div key={i} style={{ display: 'flex', gap: '0.5rem', alignItems: 'flex-start', justifyContent: 'space-between', fontSize: '0.8rem', lineHeight: 1.45 }}>
                 <span style={{ flex: '1 1 auto', minWidth: 0 }}>{a.text}</span>
                 {a.owner && a.owner !== 'Unassigned' && (

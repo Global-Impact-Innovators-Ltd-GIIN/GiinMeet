@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { createPortal } from 'react-dom';
+import { parseJoinInput } from '../utils/joinLink';
 import { Video, UserPlus, Calendar, ArrowRight, Clock, CheckCircle2, Play, AlertCircle, Copy, Check, RefreshCw, Link2, Pencil, Trash2, Download, ListChecks } from 'lucide-react';
 import { buildJoinLink, buildShortPersonalRoomLink, generateMeetingPasscode, getSystemSettings, downloadICS, giinApi, isDeletableFromHistory, LINK_EXPIRY_OPTIONS, computeLinkExpiry, formatLinkExpiry, buildWhatsAppInviteUrl, buildGoogleCalendarUrl, buildOutlookCalendarUrl, supabase } from '../supabaseClient';
 import { readRecentMeetings } from '../utils/recent';
@@ -15,6 +17,7 @@ import { PAYMENT_CURRENCIES } from '../utils/payments';
 import { WebinarRegistrations } from './WebinarRegistrations';
 import { ShortLinkBox } from './ShortLinkBox';
 import { CertificatesPanel } from './CertificatesPanel';
+import { InterviewInvites } from './InterviewInvites';
 import { NotesExport } from './NotesExport';
 import { TableDownloadMenu } from './TableDownloadMenu';
 import { attendanceExportData } from '../utils/tableExport';
@@ -170,7 +173,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
     getSystemSettings().then((s) => {
       if (cancelled) return;
       const max = s.tierMaxDurationMinutes?.[planTier];
-      const filtered = typeof max === 'number' ? filterDurationOptionsByMax(DURATION_OPTIONS_FOR_TIER[planTier], max) : DURATION_OPTIONS_FOR_TIER[planTier];
+      const filtered = typeof max === 'number' ? filterDurationOptionsByMax(planTier, max) : DURATION_OPTIONS_FOR_TIER[planTier];
       setDurationOptions(filtered);
       setTemplateDuration((prev) => filtered.some((o) => o.value === prev) ? prev : (filtered[filtered.length - 1]?.value || prev));
       // System default meeting duration (Superadmin portal): when set,
@@ -271,6 +274,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   };
 
   const [meetingCode, setMeetingCode] = useState('');
+  const [joinPasscode, setJoinPasscode] = useState('');
   const [joinError, setJoinError] = useState('');
   // Recurring meetings: a series is real separate meetings (one per
   // occurrence), all sharing the same passcode, so each occurrence has
@@ -767,14 +771,38 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
   const handleJoinSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!meetingCode.trim()) {
-      setJoinError('Please enter a valid meeting code.');
+    // Every link form opens here: full invite link, hash route,
+    // meeting ID alone, ID plus passcode, personal room handle or
+    // link, short link, and interview invite link. A passcode alone
+    // cannot find a meeting, so that stays a plain inline error.
+    const parsed = parseJoinInput(meetingCode);
+    if (!parsed) {
+      setJoinError('That does not look like a GiinMeet link, meeting ID or personal handle. Paste the full invite link, or the meeting ID with its passcode.');
       return;
     }
-    // Join the existing meeting by code
-    onStartMeeting(undefined, undefined, true, meetingCode.trim());
+    setJoinError('');
     setShowJoinModal(false);
     setMeetingCode('');
+    const typedPasscode = joinPasscode.trim() || null;
+    setJoinPasscode('');
+    if (parsed.kind === 'handle') {
+      window.location.hash = `#/room/${parsed.value}`;
+      return;
+    }
+    if (parsed.kind === 'shortCode') {
+      window.location.assign(`/s/${parsed.value}`);
+      return;
+    }
+    if (parsed.kind === 'interview') {
+      window.location.hash = `#/join?interview=${parsed.value}&token=${parsed.token}`;
+      return;
+    }
+    if (parsed.kind === 'callCode') {
+      window.location.hash = `#/call/${parsed.value}`;
+      return;
+    }
+    // meetingId, or meetingCode resolved server-side in App.
+    onStartMeeting(undefined, undefined, true, parsed.value, undefined, typedPasscode || parsed.passcode);
   };
 
   return (
@@ -786,6 +814,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
       display: 'flex',
       flexDirection: 'column'
     }}>
+      {/* Invited interviews, matched by account email, appear here
+          as soon as they are created. */}
+      <InterviewInvites />
+
       {/* Quick Action Grid */}
       <div style={{
         display: 'grid',
@@ -840,8 +872,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
         </div>
 
         {/* Join Meeting */}
-        <div 
+        <div
+          role="button"
+          tabIndex={0}
+          aria-label={t('dash.joinMeeting')}
           onClick={() => setShowJoinModal(true)}
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setShowJoinModal(true); } }}
           className="glass-panel" 
           style={{
             padding: '0.9rem 1rem',
@@ -2313,76 +2349,90 @@ export const Dashboard: React.FC<DashboardProps> = ({
         </div>
       )}
 
-      {/* Join Modal */}
-      {showJoinModal && (
-        <div onClick={(e) => { if (e.target === e.currentTarget) setShowJoinModal(false); }} style={{
-          position: 'fixed',
-          top: 0,
-          left: 0,
-          width: '100%',
-          height: '100%',
-          backgroundColor: 'rgba(0,0,0,0.5)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          zIndex: 1000,
-          backdropFilter: 'blur(4px)'
-        }}>
-          <div className="glass-panel solid-popover" style={{
-            width: '400px',
-            maxWidth: 'calc(100vw - 32px)',
-            backgroundColor: 'var(--bg-card)',
-            padding: '2rem',
-            animation: 'pop-in var(--transition-normal)',
-            maxHeight: '90dvh',
-            overflowY: 'auto'
-          }}>
-            <h3 style={{ fontSize: '1.5rem', marginBottom: '1.25rem', fontFamily: 'var(--font-heading)' }}>{t('dash.join_a_meeting')}</h3>
-            
-            <form onSubmit={handleJoinSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+      {/* Join Modal. Rendered in a portal on document.body so no
+          transformed or scrolling dashboard ancestor can clip it,
+          shrink it, or leave it under the sidebar: tapping Join
+          Meeting always shows this popup, centred, on top. */}
+      {showJoinModal && createPortal(
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={t('dash.join_a_meeting')}
+          onClick={() => { setShowJoinModal(false); setJoinError(''); }}
+          style={{
+            position: 'fixed', inset: 0, width: '100%', height: '100%',
+            backgroundColor: 'rgba(2, 6, 23, 0.62)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            zIndex: 10000, backdropFilter: 'blur(4px)', padding: '1rem',
+            boxSizing: 'border-box',
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: '420px', maxWidth: 'calc(100vw - 32px)',
+              backgroundColor: '#FFFFFF', color: '#111827',
+              border: '1px solid #CBD5E1', borderRadius: '16px',
+              padding: '1.75rem', boxShadow: '0 24px 60px rgba(0,0,0,0.35)',
+              maxHeight: '90dvh', overflowY: 'auto', boxSizing: 'border-box',
+            }}
+          >
+            <h3 style={{ fontSize: '1.4rem', margin: '0 0 1.1rem', fontFamily: 'var(--font-heading)', color: '#111827' }}>{t('dash.join_a_meeting')}</h3>
+            <form onSubmit={handleJoinSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               <div>
-                <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.5rem' }}>{t('dash.meeting_code_or_link')}</label>
-                <input 
-                  type="text" 
-                  className="premium-input" 
-                  placeholder={t('dash.paste_the_full_invite_link')}
+                <label htmlFor="giin-join-input" style={{ display: 'block', fontSize: '0.85rem', fontWeight: 700, marginBottom: '0.45rem', color: '#111827' }}>{t('dash.meeting_code_or_link')}</label>
+                <input
+                  id="giin-join-input"
+                  type="text"
+                  autoFocus
+                  autoComplete="off"
+                  placeholder="Paste invite link, meeting ID, or personal handle"
                   value={meetingCode}
-                  onChange={(e) => {
-                    setMeetingCode(e.target.value);
-                    setJoinError('');
-                  }}
+                  onChange={(e) => { setMeetingCode(e.target.value); setJoinError(''); }}
                   required
+                  style={{ width: '100%', height: '46px', padding: '0 0.85rem', borderRadius: '10px', border: '1.5px solid #94A3B8', backgroundColor: '#FFFFFF', color: '#111827', fontSize: '0.95rem', boxSizing: 'border-box' }}
                 />
-                <span style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.4rem' }}>
-                  {t('dash.paste_the_invite_link_from')}
+                <span style={{ display: 'block', fontSize: '0.78rem', color: '#475569', marginTop: '0.45rem', lineHeight: 1.5 }}>
+                  Full invite link, meeting ID, ID plus passcode, or a personal room handle all work here.
                 </span>
-                {joinError && (
-                  <div style={{ color: '#EF4444', fontSize: '0.8rem', marginTop: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
-                    <AlertCircle size={14} />
-                    <span>{joinError}</span>
-                  </div>
-                )}
               </div>
-
-              <div style={{ display: 'flex', gap: '1rem', justifyContent: 'flex-end', marginTop: '0.5rem' }}>
-                <button 
-                  type="button" 
-                  className="premium-btn premium-btn-secondary" 
-                  onClick={() => {
-                    setShowJoinModal(false);
-                    setJoinError('');
-                    setMeetingCode('');
-                  }}
+              <div>
+                <label htmlFor="giin-join-passcode" style={{ display: 'block', fontSize: '0.85rem', fontWeight: 700, marginBottom: '0.45rem', color: '#111827' }}>Passcode, if you have one</label>
+                <input
+                  id="giin-join-passcode"
+                  type="text"
+                  autoComplete="off"
+                  placeholder="Optional, it is filled from the link when present"
+                  value={joinPasscode}
+                  onChange={(e) => setJoinPasscode(e.target.value.toUpperCase())}
+                  style={{ width: '100%', height: '46px', padding: '0 0.85rem', borderRadius: '10px', border: '1.5px solid #94A3B8', backgroundColor: '#FFFFFF', color: '#111827', fontSize: '0.95rem', boxSizing: 'border-box', letterSpacing: '0.08em' }}
+                />
+              </div>
+              {joinError && (
+                <div role="alert" style={{ color: '#B91C1C', backgroundColor: '#FEF2F2', border: '1px solid #FECACA', borderRadius: '10px', padding: '0.7rem 0.85rem', fontSize: '0.85rem', lineHeight: 1.5, display: 'flex', gap: '0.45rem' }}>
+                  <AlertCircle size={16} style={{ flexShrink: 0, marginTop: '2px' }} />
+                  <span>{joinError}</span>
+                </div>
+              )}
+              <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end', marginTop: '0.25rem' }}>
+                <button
+                  type="button"
+                  onClick={() => { setShowJoinModal(false); setJoinError(''); setMeetingCode(''); setJoinPasscode(''); }}
+                  style={{ height: '44px', padding: '0 1.1rem', borderRadius: '10px', border: '1.5px solid #94A3B8', backgroundColor: '#FFFFFF', color: '#111827', fontWeight: 700, cursor: 'pointer' }}
                 >
                   {t('common.cancel')}
                 </button>
-                <button type="submit" className="premium-btn premium-btn-accent">
+                <button
+                  type="submit"
+                  style={{ height: '44px', padding: '0 1.4rem', borderRadius: '10px', border: 'none', backgroundColor: '#00205B', color: '#FFFFFF', fontWeight: 700, cursor: 'pointer' }}
+                >
                   {t('dash.joinMeeting')}
                 </button>
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
 
       {/* Success Modal */}

@@ -7,7 +7,7 @@
 // that record only knows what this device saw, and it has no speaking
 // time. Who never got a turn is the point: anyone who spoke for 0
 // seconds gets a clear badge, so the host can invite them in next time.
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { giinApi } from '../supabaseClient';
 import { t } from '../i18n';
 

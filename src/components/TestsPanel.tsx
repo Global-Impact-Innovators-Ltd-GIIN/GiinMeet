@@ -133,7 +133,40 @@ export function buildTestCertificatePdf(cert: TestCertificate): jsPDF {
   return doc;
 }
 
-export const TestsPanel: React.FC = () => {
+export type TestsMode = 'online' | 'company' | 'trust';
+
+const TESTS_MODE_META: Record<TestsMode, {
+  title: string;
+  createLabel: string;
+  kind: 'class' | 'company';
+  template: TestTemplateKind;
+  matches: (test: TestDef) => boolean;
+}> = {
+  online: {
+    title: 'Online Test',
+    createLabel: 'New online test',
+    kind: 'class',
+    template: 'class_test',
+    matches: (test) => test.kind === 'class' && test.template !== 'certification',
+  },
+  company: {
+    title: 'Company Technical Test',
+    createLabel: 'New company test',
+    kind: 'company',
+    template: 'job_screening',
+    matches: (test) => test.kind === 'company' && test.template !== 'certification',
+  },
+  trust: {
+    title: 'GIIN Trust Test',
+    createLabel: 'New Trust Test',
+    kind: 'company',
+    template: 'certification',
+    matches: (test) => test.template === 'certification',
+  },
+};
+
+export const TestsPanel: React.FC<{ mode?: TestsMode }> = ({ mode = 'online' }) => {
+  const modeMeta = TESTS_MODE_META[mode];
   const [data, setData] = useState<TestsData>(() => loadTestsData());
   const [screen, setScreen] = useState<Screen>('list');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -169,12 +202,15 @@ export const TestsPanel: React.FC = () => {
   );
 
   const filteredTests = useMemo(() => {
+    const inMode = data.tests.filter((x) => modeMeta.matches(x));
     const q = search.trim().toLowerCase();
-    if (!q) return data.tests;
-    return data.tests.filter((x) =>
+    if (!q) return inMode;
+    return inMode.filter((x) =>
       (x.title + ' ' + x.subject + ' ' + x.description).toLowerCase().includes(q),
     );
-  }, [data.tests, search]);
+    // modeMeta is fixed for the life of this mount, App remounts per mode.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data.tests, search, mode]);
 
   const updateDraft = (patch: Partial<TestDef>) => {
     setDraft((d) => (d ? { ...d, ...patch } : d));
@@ -900,24 +936,17 @@ export const TestsPanel: React.FC = () => {
   // ---- hub list (default) ----
   return (
     <div style={{ maxWidth: '880px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-      <div>
-        <h2 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <GraduationCap size={24} /> {t('tests.online_tests')}
-        </h2>
-        <p style={{ color: 'var(--text-muted)' }}>{t('tests.hub_intro')}</p>
-      </div>
-      <div style={{ ...cardStyle, borderColor: 'var(--color-primary, #1a2a4a)' }}>
-        <p style={{ marginTop: 0 }}><ShieldCheck size={16} style={{ verticalAlign: '-3px' }} /> <strong>{t('tests.unique_paper_title')}</strong></p>
-        <p style={{ marginBottom: 0, color: 'var(--text-muted)' }}>{t('tests.unique_paper_body')}</p>
-      </div>
-      {notice && <p style={{ background: 'var(--hatch-widget-surface-muted)', padding: '0.75rem', borderRadius: '8px' }}>{notice}</p>}
-      {syncNote && <p style={{ color: 'var(--text-muted)' }}>{syncNote}</p>}
+      <h2 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+        {mode === 'company' ? <Building2 size={24} /> : mode === 'trust' ? <ShieldCheck size={24} /> : <GraduationCap size={24} />}
+        {modeMeta.title}
+      </h2>
+      {notice && <p style={{ background: 'var(--hatch-widget-surface-muted)', padding: '0.75rem', borderRadius: '8px', margin: 0 }}>{notice}</p>}
+      {syncNote && <p style={{ color: 'var(--text-muted)', margin: 0 }}>{syncNote}</p>}
       <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-        <button type="button" style={btnPrimary} onClick={() => startCreate('class', 'class_test')}><Plus size={16} style={{ verticalAlign: '-3px' }} /> {t('tests.create_test')}</button>
-        <button type="button" style={btnSecondary} onClick={() => startCreate('company', 'job_screening')}><Building2 size={16} style={{ verticalAlign: '-3px' }} /> {t('tests.company_test')}</button>
-        <button type="button" style={btnSecondary} onClick={() => setScreen('bank')}><BookOpen size={16} style={{ verticalAlign: '-3px' }} /> {t('tests.question_bank')}</button>
-        <button type="button" style={btnSecondary} onClick={() => setScreen('history')}><History size={16} style={{ verticalAlign: '-3px' }} /> {t('tests.test_history')}</button>
-        <button type="button" style={btnSecondary} onClick={() => setScreen('certificates')}><Award size={16} style={{ verticalAlign: '-3px' }} /> {t('tests.certificates')}</button>
+        <button type="button" style={btnPrimary} onClick={() => startCreate(modeMeta.kind, modeMeta.template)}><Plus size={16} style={{ verticalAlign: '-3px' }} /> {modeMeta.createLabel}</button>
+        <button type="button" style={btnSecondary} onClick={() => setScreen('bank')}><BookOpen size={16} style={{ verticalAlign: '-3px' }} /> Questions</button>
+        <button type="button" style={btnSecondary} onClick={() => setScreen('history')}><History size={16} style={{ verticalAlign: '-3px' }} /> History</button>
+        <button type="button" style={btnSecondary} onClick={() => setScreen('certificates')}><Award size={16} style={{ verticalAlign: '-3px' }} /> Certificates</button>
       </div>
       <div style={{ position: 'relative' }}>
         <Search size={16} style={{ position: 'absolute', left: '0.7rem', top: '0.8rem' }} />
@@ -976,9 +1005,6 @@ export const TestsPanel: React.FC = () => {
           </div>
         );
       })}
-      <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-        {t('tests.hub_footer')} · {t('tests.bank_count').replace('{v1}', String(data.bank.length))}
-      </p>
     </div>
   );
 };

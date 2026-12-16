@@ -8,7 +8,7 @@
 // or the host can send the slots as a poll and let attendees vote.
 // Design: one grouped panel, clear headings, no new toolbar buttons;
 // the poll link is the only link shown, and it points at giinmeet only.
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { giinApi } from '../supabaseClient';
 import { t } from '../i18n';
 

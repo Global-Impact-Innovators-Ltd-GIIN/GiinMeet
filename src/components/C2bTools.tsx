@@ -10,10 +10,10 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Building2, ChevronLeft, ChevronRight, FileText, Globe, Hand, Headphones,
-  Languages, Lock, Mic, Square, StickyNote, Volume2, X,
+  Languages, Lock, Mic, StickyNote, Volume2, X,
 } from 'lucide-react';
 import { giinApi, supabase } from '../supabaseClient';
-import { LANGUAGES, t } from '../i18n';
+import { t } from '../i18n';
 
 export const LANG_LABEL: Record<string, string> = { en: 'English', fr: 'French', rw: 'Kinyarwanda' };
 
@@ -627,7 +627,7 @@ export interface RemoteControlStatus {
   declinedAt?: string | null;
 }
 
-export function RemoteControlPanel({ meetingId, myKey, sharerKey, sharerName, status, onRefresh, canModerateControl = false }: {
+export function RemoteControlPanel({ meetingId, myKey, sharerKey, status, onRefresh, canModerateControl = false }: {
   meetingId: string;
   myKey: string;
   sharerKey: string | null;
@@ -866,7 +866,6 @@ export function VoiceNoteButton({ meetingId, disabled, onSent }: { meetingId: st
 // server is configured the original text shows, with a plain note.
 // ---------------------------------------------------------------------------
 const chatTranslationCache = new Map<string, string>();
-const chatTranslationFailed = new Set<string>();
 
 export function TranslatedChatText({ messageId, text, lang, meetingId, onUnavailable }: {
   messageId?: string;

@@ -56,6 +56,16 @@ export const InterviewSlotPicker: React.FC<InterviewSlotPickerProps> = ({
       }
       const res = await getSlots(interviewId, opts);
       setSlots(res.slots);
+      // Time-choice button in the invite email: it opens the
+      // pre-room with that time preselected, the candidate still
+      // confirms here, so a mail scanner cannot book by prefetch.
+      if (mode === 'candidate') {
+        const hashSlot = new URLSearchParams(window.location.hash.split('?')[1] || '').get('slot');
+        if (hashSlot) {
+          const match = res.slots.find((slot) => new Date(slot.slotAt).toISOString() === new Date(hashSlot).toISOString());
+          if (match && !res.picked) setSelected(match.slotAt);
+        }
+      }
       setPicked(res.picked);
       setNotConfigured(res.notConfigured);
       if (!res.ok) setErrorMsg(res.reason || t('interview.could_not_load_slots'));

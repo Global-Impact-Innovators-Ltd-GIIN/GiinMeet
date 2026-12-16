@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Radio, Square, Loader2 } from 'lucide-react';
+import { Radio, Loader2 } from 'lucide-react';
 import { giinApi } from '../supabaseClient';
 import { t, useUiLanguage } from '../i18n';
 

@@ -10,7 +10,7 @@
 // sent here: they show untranslated in the live caption bar.
 // When translation is not set up, the line stays in the spoken
 // language and reports once through onNoKey, so the panel can say so.
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { giinApi } from '../supabaseClient';
 
 const cache = new Map<string, string>();

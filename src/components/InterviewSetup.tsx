@@ -9,7 +9,8 @@
 // After creation the host sees the copyable links and, honestly,
 // which invite emails went out and which did not.
 import React, { useEffect, useState } from 'react';
-import { Plus, X, Copy, Check, Loader2, Calendar, Link2, Mail, MailX, Download } from 'lucide-react';
+import { Plus, X, Copy, Check, Loader2, Calendar, Link2, Mail, MailX, Download, Upload, FileText } from 'lucide-react';
+import { INTERVIEW_DOCUMENT_ACCEPT, uploadInterviewDocument } from './InterviewDocuments';
 import { giinApi } from '../supabaseClient';
 import { offerSlots } from '../utils/interviewSlots';
 import { t } from '../i18n';
@@ -27,6 +28,7 @@ interface CreatedLinks {
 export const InterviewSetup: React.FC<InterviewSetupProps> = ({ onCreated, onCancel }) => {
   const [title, setTitle] = useState('');
   const [roleTitle, setRoleTitle] = useState('');
+  const [companyName, setCompanyName] = useState('');
   const [description, setDescription] = useState('');
   const [durationMinutes, setDurationMinutes] = useState(60);
   const [startNow, setStartNow] = useState(true);
@@ -64,6 +66,13 @@ export const InterviewSetup: React.FC<InterviewSetupProps> = ({ onCreated, onCan
     interviewId: string; links: CreatedLinks; mail: { candidate: boolean; interviewers: boolean[] }; emailConfigured: boolean;
   } | null>(null);
   const [copied, setCopied] = useState('');
+  // Interview documents: question and rubric files (PDF, Word,
+  // Excel, PowerPoint), uploaded to private storage right after the
+  // interview is created. Interviewers only can open them, the
+  // candidate never sees them.
+  const [questionFiles, setQuestionFiles] = useState<File[]>([]);
+  const [rubricFiles, setRubricFiles] = useState<File[]>([]);
+  const [documentResults, setDocumentResults] = useState<{ name: string; kind: string; ok: boolean; error?: string }[]>([]);
 
   useEffect(() => {
     (async () => {
@@ -141,6 +150,13 @@ export const InterviewSetup: React.FC<InterviewSetupProps> = ({ onCreated, onCan
         questions: questions.filter((q) => q.text.trim()).map((q) => ({ text: q.text, timeLimitSeconds: q.timeLimitSeconds === '' ? undefined : q.timeLimitSeconds })),
         criteria: criteria.filter((c) => c.trim()),
         roleRubrics,
+        companyName,
+        // Offered times go with creation, so the candidate email
+        // carries the time-choice buttons. The first three become
+        // buttons in the email.
+        offeredSlots: letCandidatePick && offerSlotInputs.length >= 2
+          ? offerSlotInputs.map((d) => new Date(d).toISOString())
+          : [],
       });
       if (saveAsTemplate) {
         try {
@@ -154,6 +170,22 @@ export const InterviewSetup: React.FC<InterviewSetupProps> = ({ onCreated, onCan
           });
         } catch (err) { /* template save is a bonus, not a blocker */ }
       }
+      const docResults: { name: string; kind: string; ok: boolean; error?: string }[] = [];
+      for (const [kind, files] of [['questions', questionFiles], ['rubric', rubricFiles]] as const) {
+        for (const file of files) {
+          if (file.size > 25 * 1024 * 1024) {
+            docResults.push({ name: file.name, kind, ok: false, error: 'Over 25 MB, upload a smaller copy.' });
+            continue;
+          }
+          try {
+            const up = await uploadInterviewDocument(res.interview.id, token, kind, file);
+            docResults.push({ name: file.name, kind, ok: up.ok, error: up.error });
+          } catch (err: any) {
+            docResults.push({ name: file.name, kind, ok: false, error: err?.message || 'Upload failed.' });
+          }
+        }
+      }
+      setDocumentResults(docResults);
       setCreated({ interviewId: res.interview.id, links: res.links, mail: res.mail, emailConfigured: res.emailConfigured });
       if (letCandidatePick && offerSlotInputs.length >= 2) {
         try {
@@ -185,6 +217,16 @@ export const InterviewSetup: React.FC<InterviewSetupProps> = ({ onCreated, onCan
           <p style={{ fontSize: '0.85rem', color: '#D97706', margin: 0, lineHeight: 1.5 }}>
             {t('interview.email_is_not_configured_copy_the_links')}
           </p>
+        )}
+        {documentResults.length > 0 && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+            <span style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-main)' }}>Interview documents, interviewers only</span>
+            {documentResults.map((r, i) => (
+              <span key={i} style={{ fontSize: '0.85rem', color: r.ok ? '#10B981' : '#EF4444', display: 'inline-flex', gap: '0.4rem', alignItems: 'center' }}>
+                <FileText size={14} /> {r.name} ({r.kind === 'questions' ? 'Questions' : 'Rubric'}): {r.ok ? 'uploaded, interviewers can open it in the room' : `not uploaded. ${r.error || ''}`}
+              </span>
+            ))}
+          </div>
         )}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
@@ -278,6 +320,7 @@ export const InterviewSetup: React.FC<InterviewSetupProps> = ({ onCreated, onCan
       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
         <input value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={200} placeholder={t('interview.interview_title_placeholder')} className="premium-input" style={{ height: '44px' }} />
         <input value={roleTitle} onChange={(e) => setRoleTitle(e.target.value)} maxLength={200} placeholder={t('interview.role_title_placeholder')} className="premium-input" style={{ height: '44px' }} />
+        <input value={companyName} onChange={(e) => setCompanyName(e.target.value)} maxLength={120} placeholder="Your company or organisation, shown in the invite email" aria-label="Your company or organisation" className="premium-input" style={{ height: '44px' }} />
         <textarea value={description} onChange={(e) => setDescription(e.target.value)} maxLength={2000} rows={3} placeholder={t('interview.short_description_placeholder')} className="premium-input" style={{ resize: 'vertical' }} />
         <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
           <label style={{ display: 'flex', gap: '0.4rem', alignItems: 'center', fontSize: '0.85rem', color: 'var(--text-main)' }}>
@@ -391,6 +434,51 @@ export const InterviewSetup: React.FC<InterviewSetupProps> = ({ onCreated, onCan
         <button type="button" onClick={() => setQuestions((prev) => [...prev, { text: '', timeLimitSeconds: 300 }])} className="premium-btn premium-btn-secondary" style={{ alignSelf: 'flex-start', height: '38px' }}>
           <Plus size={16} /> {t('interview.add_question')}
         </button>
+      </div>
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem', borderTop: '1px solid var(--border-color)', paddingTop: '1rem' }}>
+        <span style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-main)' }}>Interview documents</span>
+        <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+          Upload the question paper and the scoring rubric as PDF, Word, Excel or PowerPoint, up to 25 MB each.
+          Only you and the interviewers can open them in the room. The candidate never sees them.
+        </span>
+        {([
+          ['questions', 'Questions file', questionFiles, setQuestionFiles],
+          ['rubric', 'Rubric file', rubricFiles, setRubricFiles],
+        ] as const).map(([kind, label, files, setFiles]) => (
+          <div key={kind} style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+            <label className="premium-btn premium-btn-secondary" style={{ alignSelf: 'flex-start', height: '40px', padding: '0 0.9rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
+              <Upload size={15} /> {label}
+              <input
+                type="file"
+                multiple
+                accept={INTERVIEW_DOCUMENT_ACCEPT}
+                style={{ display: 'none' }}
+                aria-label={label}
+                onChange={(e) => {
+                  const picked = Array.from(e.target.files || []);
+                  setFiles((prev) => [...prev, ...picked].slice(0, 10));
+                  e.target.value = '';
+                }}
+              />
+            </label>
+            {files.map((file, i) => (
+              <span key={`${file.name}-${i}`} style={{ display: 'inline-flex', gap: '0.45rem', alignItems: 'center', fontSize: '0.85rem', color: 'var(--text-main)' }}>
+                <FileText size={14} /> {file.name}
+                <span style={{ color: 'var(--text-muted)' }}>{(file.size / (1024 * 1024)).toFixed(1)} MB</span>
+                <button
+                  type="button"
+                  onClick={() => setFiles((prev) => prev.filter((_, j) => j !== i))}
+                  className="premium-btn premium-btn-secondary"
+                  style={{ height: '28px', padding: '0 0.5rem' }}
+                  aria-label={`Remove ${file.name}`}
+                >
+                  <X size={13} />
+                </button>
+              </span>
+            ))}
+          </div>
+        ))}
       </div>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem', borderTop: '1px solid var(--border-color)', paddingTop: '1rem' }}>

@@ -273,7 +273,7 @@ export const Teams: React.FC<TeamsProps> = ({ user, onStartMeeting, onScheduleTe
       const added = await giinApi.addTeamMember(selectedTeam.id, addEmail.trim());
       setAddEmail('');
       await loadTeamDetail(selectedTeam.id);
-      setNotice({ kind: 'ok', text: t('team.member_joined', { v1: added.name || added.email, v2: selectedTeam.name }) });
+      setNotice({ kind: 'ok', text: t('team.member_joined', { v1: added.name || added.email || '', v2: selectedTeam.name }) });
     } catch (err: any) {
       fail(err, 'Could not add the member.');
     } finally {
@@ -283,13 +283,13 @@ export const Teams: React.FC<TeamsProps> = ({ user, onStartMeeting, onScheduleTe
 
   const handleRemoveMember = async (m: TeamMember) => {
     if (!selectedTeam) return;
-    if (!window.confirm(t('team.remove_from_they_will_no', { v1: m.name || m.email, v2: selectedTeam.name }))) return;
+    if (!window.confirm(t('team.remove_from_they_will_no', { v1: m.name || m.email || '', v2: selectedTeam.name }))) return;
     setBusy(true);
     setNotice(null);
     try {
       await giinApi.removeTeamMember(selectedTeam.id, m.user_id);
       await loadTeamDetail(selectedTeam.id);
-      setNotice({ kind: 'ok', text: t('team.was_removed_from_the_team', { v1: m.name || m.email }) });
+      setNotice({ kind: 'ok', text: t('team.was_removed_from_the_team', { v1: m.name || m.email || '' }) });
     } catch (err: any) {
       fail(err, 'Could not remove the member.');
     } finally {
@@ -607,7 +607,7 @@ export const Teams: React.FC<TeamsProps> = ({ user, onStartMeeting, onScheduleTe
                         </div>
                         <span className={`badge ${m.role === 'admin' ? 'badge-premium' : 'badge-info'}`}>{m.role === 'admin' ? 'Admin' : 'Member'}</span>
                         {isAdmin && user?.id !== m.user_id && selectedTeam.created_by !== m.user_id && (
-                          <button type="button" className="premium-btn premium-btn-secondary" style={{ padding: '0.35rem 0.6rem', fontSize: '0.75rem' }} disabled={busy} onClick={() => void handleRemoveMember(m)} title={t('team.remove_from_the_team', { v1: m.name || m.email })}>
+                          <button type="button" className="premium-btn premium-btn-secondary" style={{ padding: '0.35rem 0.6rem', fontSize: '0.75rem' }} disabled={busy} onClick={() => void handleRemoveMember(m)} title={t('team.remove_from_the_team', { v1: m.name || m.email || '' })}>
                             {t('team.remove')}
                           </button>
                         )}

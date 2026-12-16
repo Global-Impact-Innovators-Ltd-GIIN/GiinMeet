@@ -34,7 +34,7 @@ import { useClickOutside, useClickOutsideMany } from '../hooks/useClickOutside';
 import { getLocalBrandName } from '../utils/brand';
 import { AssignmentsPanel } from './AssignmentsPanel';
 import { encryptMessage, decryptMessage } from '../services/e2ee';
-import { LANGUAGES, t } from '../i18n';
+import { t } from '../i18n';
 import { enqueueOfflineMessage, flushOutbox, isOnlineNow, listOutbox, reportRequestFailed, saveChatSnapshotForThread } from '../utils/offline';
 
 export interface MessageReaction {

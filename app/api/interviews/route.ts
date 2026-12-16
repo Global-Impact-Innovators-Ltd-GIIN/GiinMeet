@@ -78,6 +78,7 @@ import {
   secretsEqual,
 } from '../_lib/security';
 import { sendMail, mailerConfigured } from '../../../src/utils/mailer';
+import { APP_ORIGIN, brandedEmailHtml, emailButton, emailLinkFallback, escapeHtml } from '../../../src/utils/emailTemplate';
 
 const TAG = 'interviews';
 
@@ -144,24 +145,104 @@ async function callerInterviewRole(
   return { role: '', participant: null, userId: null };
 }
 
+// Invite links always point at the production domain (APP_ORIGIN in
+// src/utils/emailTemplate.ts): a relative link is unclickable in mail
+// clients and scores badly with spam filters.
+
 function joinLink(interviewId: string, token: string): string {
-  const origin = process.env.NEXT_PUBLIC_APP_URL || '';
-  return `${origin}/#/join?interview=${interviewId}&token=${token}`;
+  return `${APP_ORIGIN}/#/join?interview=${interviewId}&token=${token}`;
 }
 
-function inviteEmailBody(name: string, title: string, roleTitle: string, link: string, when: string, isCandidate: boolean, roundNumber?: number): { subject: string; text: string; html: string } {
-  // Phase 5 (C6, C12): a second-round invite says so in the subject
-  // and the body, so the candidate knows this is round 2, not a
-  // duplicate of round 1.
-  const roundLabel = roundNumber && roundNumber > 1 ? `, round ${roundNumber}` : '';
-  const roundLine = roundNumber && roundNumber > 1 ? ` This is round ${roundNumber} of your interview process.` : '';
+function practiceLink(interviewId: string, token: string): string {
+  return `${APP_ORIGIN}/#/interview-practice?interview=${interviewId}&token=${token}`;
+}
+
+function inviteEmailBody(
+  name: string,
+  title: string,
+  roleTitle: string,
+  link: string,
+  when: string,
+  isCandidate: boolean,
+  roundNumber?: number,
+  practice?: string,
+  organiserName?: string,
+  companyName?: string,
+  slotOptions?: { label: string; url: string }[],
+): { subject: string; text: string; html: string } {
+  const roundLabel = roundNumber && roundNumber > 1 ? ` (round ${roundNumber})` : '';
+  const role = roleTitle || title;
   const subject = isCandidate
-    ? `Your interview${roundLabel}: ${title}`
-    : `Interview invite${roundLabel}: ${title}`;
-  const text = isCandidate
-    ? `Hi ${name},\n\nYou are invited to a live video interview for ${roleTitle || title}.${roundLine}\n\nWhen: ${when}\nInterview link: ${link}\n\nThe link is yours only, do not share it. You will join from your phone or computer, no account needed. The interview is in full screen, and switching tabs or leaving full screen will be flagged to the interviewers. The session is recorded.\n\nGIIN Meet`
-    : `Hi ${name},\n\nYou are invited to interview for ${roleTitle || title} as an interviewer.${roundLine}\n\nWhen: ${when}\nInterview link: ${link}\n\nThe link is yours only, do not share it. Open it to join the interview room.\n\nGIIN Meet`;
-  const html = `<p>Hi ${name},</p><p>${isCandidate ? `You are invited to a live video interview for <strong>${roleTitle || title}</strong>.` : `You are invited to interview for <strong>${roleTitle || title}</strong> as an interviewer.`}${roundLine}</p><p>When: ${when}<br>Interview link: <a href="${link}">${link}</a></p><p>The link is yours only, do not share it.${isCandidate ? ' You will join from your phone or computer, no account needed. The interview is in full screen, and switching tabs or leaving full screen will be flagged to the interviewers. The session is recorded.' : ' Open it to join the interview room.'}</p><p>GIIN Meet</p>`;
+    ? `Your live interview for ${role}${roundLabel} on GIIN Meet`
+    : `You are on the interview panel for ${role}${roundLabel} on GIIN Meet`;
+  const company = (companyName || '').trim();
+  const organiser = organiserName
+    ? `${organiserName}${company ? ` from ${company}` : ''} has invited you`
+    : company ? `${company} has invited you` : 'You are invited';
+  const intro = isCandidate
+    ? `${organiser} to a live video interview for ${role}.`
+    : `${organiser} to join the interview panel for ${role}.`;
+  const practiceText = isCandidate && practice
+    ? `\n\nBefore the interview, open the practice room to test your camera, microphone and full screen. It does not join the real interview:\n${practice}`
+    : '';
+  const notes = isCandidate
+    ? 'Join from your phone or computer, no account needed. The link opens the interview pre-room first, where you check your camera and microphone, then you wait for the panel to admit you. The interview runs in full screen and is recorded. Switching tabs or leaving full screen is flagged to the panel.'
+    : 'Open the link to enter the interview pre-room, check your camera and microphone, then join the room. Your questions, rubric and private notes are inside, visible to interviewers only.';
+  const text = [
+    `Hi ${name},`,
+    '',
+    intro,
+    '',
+    `When: ${when}`,
+    `Interview: ${title}`,
+    '',
+    isCandidate ? 'Open your interview pre-room:' : 'Open the interview room:',
+    link,
+    ...(isCandidate && slotOptions && slotOptions.length > 0
+      ? ['', 'Choose your interview time (opens the pre-room with that time ready to confirm):',
+         ...slotOptions.map((o, i) => `${i + 1}. ${o.label}\n   ${o.url}`)]
+      : []),
+    practiceText,
+    '',
+    notes,
+    '',
+    'This link is personal to you. Please do not forward it.',
+    'If the button in the HTML version does not open, copy the link above into your browser.',
+    '',
+    company ? `${company}, via GIIN Meet` : 'GIIN Meet, Global Impact Innovators Ltd',
+    APP_ORIGIN,
+    'You received this email because an interview was set up for this address on GIIN Meet. It is a one-to-one invitation, not a mailing list.',
+  ].join('\n');
+  const slotButtons = isCandidate && slotOptions && slotOptions.length > 0
+    ? `<p style="margin:18px 0 10px;font-size:16px;font-weight:bold;line-height:1.5;">Choose your interview time</p>
+<p style="margin:0 0 14px;font-size:14px;line-height:1.6;color:#475569;">Tap a time and confirm it in the pre-room. The panel is notified as soon as you confirm, and the interview moves to that time.</p>
+${slotOptions.map((o) => emailButton(o.label, o.url, false)).join('\n')}`
+    : '';
+  const bodyHtml = `
+<p style="margin:0 0 14px;font-size:16px;line-height:1.6;">Hi ${escapeHtml(name)},</p>
+<p style="margin:0 0 18px;font-size:16px;line-height:1.6;">${escapeHtml(intro)}</p>
+<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:12px;margin-bottom:22px;">
+<tr><td style="padding:16px 18px;font-size:15px;line-height:1.7;">
+<strong>When:</strong> ${escapeHtml(when)}<br>
+<strong>Interview:</strong> ${escapeHtml(title)}<br>
+${company ? `<strong>Company:</strong> ${escapeHtml(company)}<br>` : ''}
+<strong>Where:</strong> Online, on GIIN Meet
+</td></tr></table>
+${emailButton(isCandidate ? 'Open interview pre-room' : 'Open interview room', link)}
+${slotButtons}
+${isCandidate && practice ? `${emailButton('Practice first: test camera and mic', practice, false)}
+<p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:#475569;text-align:center;">The practice room does not join the real interview. Use it any time before your slot.</p>` : ''}
+<p style="margin:0 0 14px;font-size:15px;line-height:1.65;">${escapeHtml(notes)}</p>
+${emailLinkFallback(link)}
+<p style="margin:0;font-size:14px;line-height:1.6;color:#475569;">This link is personal to you. Please do not forward it. Reply to this email if you need help or a new time.</p>`;
+  const html = brandedEmailHtml({
+    subject,
+    preheader: `${intro} When: ${when}.`,
+    heading: isCandidate ? 'Your live interview' : 'Interview panel invitation',
+    subheading: `${role}${roundLabel}`,
+    companyName: company,
+    bodyHtml,
+  });
   return { subject, text, html };
 }
 
@@ -250,6 +331,40 @@ async function loadRounds(admin: any, interview: any) {
   });
 }
 
+// Creator company for the email header: the name typed in setup
+// wins, then the profile organisation, then a named workspace.
+// Personal Workspace is not a company, so it is never shown as one.
+async function creatorCompany(admin: any, caller: any, typed?: string): Promise<string> {
+  const fromSetup = cleanText(typed || '', 120);
+  if (fromSetup) return fromSetup;
+  try {
+    let { data } = await admin.from('profiles').select('organisation, workspace_name').eq('id', caller.id).maybeSingle();
+    if (!data) {
+      const retry = await admin.from('profiles').select('workspace_name').eq('id', caller.id).maybeSingle();
+      data = retry.data;
+    }
+    const org = cleanText((data as any)?.organisation || '', 120);
+    if (org) return org;
+    const workspace = cleanText((data as any)?.workspace_name || '', 120);
+    if (workspace && workspace.toLowerCase() !== 'personal workspace') return workspace;
+  } catch (e) { /* company is decoration, never a blocker */ }
+  return '';
+}
+
+function cleanOfferedSlots(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const now = Date.now();
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const t = new Date(item).getTime();
+    if (!Number.isFinite(t) || t < now || t > now + 90 * 24 * 60 * 60 * 1000) continue;
+    const iso = new Date(t).toISOString();
+    if (!out.includes(iso)) out.push(iso);
+  }
+  return out.sort().slice(0, 10);
+}
+
 // Phase 5 (C6, C7, C12): the shared interview creation used by both
 // `create` and `next-round`, so a second round is built exactly like
 // a first one, with the same candidate, role, panel, questions and
@@ -273,6 +388,8 @@ async function createInterviewRecord(
     roundNumber: number;
     roundGroupId: string | null;
     previousInterviewId: string | null;
+    companyName?: string;
+    offeredSlots?: string[];
   },
 ): Promise<any> {
   const { title, roleTitle, description, durationMinutes, scheduledAt } = opts;
@@ -400,20 +517,45 @@ async function createInterviewRecord(
   }).eq('id', interview.id);
   if (roundUpdate && roundUpdate.error) { /* Phase 5 columns not added yet */ }
 
-  const when = new Date(scheduledAt).toLocaleString();
+  // Offered times are saved before the invite email goes out, so
+  // the candidate email can carry real time-choice buttons. Saving
+  // is best effort: without the interview_slots table the buttons
+  // still open the pre-room, and the host copy in setup says the
+  // times are on-device until the SQL runs.
+  const offeredSlots = cleanOfferedSlots(opts.offeredSlots);
+  let slotsSaved = false;
+  if (offeredSlots.length >= 2) {
+    const { error: slotError } = await admin.from('interview_slots').insert(
+      offeredSlots.map((slotAt) => ({ interview_id: interview.id, slot_at: slotAt, picked_by_name: '', picked_at: null })),
+    );
+    slotsSaved = !slotError;
+  }
+  const companyName = await creatorCompany(admin, caller, opts.companyName);
+  const when = offeredSlots.length >= 2
+    ? `Choose one of ${Math.min(3, offeredSlots.length)} times below`
+    : new Date(scheduledAt).toLocaleString();
   const mailResults: { candidate: boolean; interviewers: boolean[] } = { candidate: false, interviewers: [] };
   const cand = participants.find((p) => p.role === 'candidate');
   if (cand && cand.email) {
     const link = joinLink(interview.id, cand.token);
-    const { subject, text, html } = inviteEmailBody(cand.name, title, roleTitle, link, when, true, opts.roundNumber);
-    const r = await sendMail(cand.email, subject, text, html);
+    const organiserName = caller.user_metadata?.full_name || '';
+    const slotOptions = offeredSlots.slice(0, 3).map((slotAt) => ({
+      label: new Date(slotAt).toLocaleString(),
+      // Opens the pre-room with this time preselected. The candidate
+      // confirms there, so a mail scanner prefetching the link can
+      // never book a time by itself.
+      url: `${link}&slot=${encodeURIComponent(slotAt)}`,
+    }));
+    const { subject, text, html } = inviteEmailBody(cand.name, title, roleTitle, link, when, true, opts.roundNumber, practiceLink(interview.id, cand.token), organiserName, companyName, slotOptions);
+    const r = await sendMail(cand.email, subject, text, html, { replyTo: caller.email || undefined, fromName: companyName ? `${companyName} via GIIN Meet` : 'GIIN Meet' });
     mailResults.candidate = r.ok;
   }
   for (const p of participants.filter((x) => x.role === 'interviewer')) {
     if (!p.email) { mailResults.interviewers.push(false); continue; }
     const link = joinLink(interview.id, p.token);
-    const { subject, text, html } = inviteEmailBody(p.name, title, roleTitle, link, when, false, opts.roundNumber);
-    const r = await sendMail(p.email, subject, text, html);
+    const organiserName = caller.user_metadata?.full_name || '';
+    const { subject, text, html } = inviteEmailBody(p.name, title, roleTitle, link, new Date(scheduledAt).toLocaleString(), false, opts.roundNumber, undefined, organiserName, companyName);
+    const r = await sendMail(p.email, subject, text, html, { replyTo: caller.email || undefined, fromName: companyName ? `${companyName} via GIIN Meet` : 'GIIN Meet' });
     mailResults.interviewers.push(r.ok);
   }
 
@@ -432,6 +574,8 @@ async function createInterviewRecord(
       interviewers: participants.filter((p) => p.role === 'interviewer').map((p) => ({ name: p.name, link: joinLink(interview.id, p.token) })),
     },
     mail: mailResults,
+    slotsSaved,
+    companyName,
     emailConfigured: mailerConfigured(),
   };
 }
@@ -529,11 +673,15 @@ export async function POST(req: NextRequest) {
       const hash = createHash('sha256').update(code).digest('hex');
       const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
       await admin.from('interview_participants').update({ otp_hash: hash, otp_expires_at: expiresAt }).eq('id', row.id);
-      const result = await sendMail(
-        row.email,
-        `Your GIIN Meet interview code: ${code}`,
-        `Hi ${row.name},\n\nYour one-time code to confirm your identity for the interview "${interview.title}" is: ${code}\n\nIt expires in 10 minutes. Do not share it.\n\nGIIN Meet`,
-      );
+      const otpText = `Hi ${row.name},\n\nYour one-time code to confirm your identity for the interview "${interview.title}" is: ${code}\n\nIt expires in 10 minutes. Do not share it with anyone.\n\nGIIN Meet, Global Impact Innovators Ltd\n${APP_ORIGIN}`;
+      const otpHtml = brandedEmailHtml({
+        subject: `Your GIIN Meet interview code: ${code}`,
+        preheader: 'Your one-time interview identity code. It expires in 10 minutes.',
+        heading: 'Interview code',
+        subheading: interview.title,
+        bodyHtml: `<p style="margin:0 0 14px;font-size:16px;line-height:1.6;">Hi ${escapeHtml(row.name)},</p><p style="margin:0 0 18px;font-size:16px;line-height:1.6;">Your one-time code for <strong>${escapeHtml(interview.title)}</strong> is:</p><p style="margin:0 0 18px;text-align:center;font-size:34px;font-weight:bold;letter-spacing:8px;color:#00205B;">${code}</p><p style="margin:0;font-size:14px;line-height:1.6;color:#475569;">It expires in 10 minutes. Do not share it with anyone.</p>`,
+      });
+      const result = await sendMail(row.email, `Your GIIN Meet interview code: ${code}`, otpText, otpHtml);
       if (!result.ok) return jsonWithSecurity({ ok: false, sent: false, reason: result.reason });
       return jsonWithSecurity({ ok: true, sent: true });
     }
@@ -649,6 +797,8 @@ export async function POST(req: NextRequest) {
         roundNumber: typeof body.roundNumber === 'number' ? Math.max(1, Math.min(20, Math.round(body.roundNumber))) : 1,
         roundGroupId: typeof body.roundGroupId === 'string' && isUuid(body.roundGroupId) ? body.roundGroupId : null,
         previousInterviewId: typeof body.previousInterviewId === 'string' && isUuid(body.previousInterviewId) ? body.previousInterviewId : null,
+        companyName: typeof body.companyName === 'string' ? body.companyName : '',
+        offeredSlots: Array.isArray(body.offeredSlots) ? body.offeredSlots : [],
       });
       if (result.error) return result.error;
       return jsonWithSecurity({
@@ -657,8 +807,65 @@ export async function POST(req: NextRequest) {
         meetingId: result.meetingId,
         links: result.links,
         mail: result.mail,
+        slotsSaved: result.slotsSaved,
+        companyName: result.companyName,
         emailConfigured: result.emailConfigured,
       });
+    }
+
+    // ---- for-me: interviews this signed-in person is invited to ----
+    // Matched by the email on their account, so an invite appears on
+    // their dashboard as soon as it is created, with no link hunting.
+    // The token returned is their own invite credential, the same one
+    // in their email, and it only ever goes to the signed-in owner of
+    // that email address. Hosts see their own interviews in list.
+    if (action === 'for-me') {
+      const email = String(caller.email || '').trim().toLowerCase();
+      if (!isEmail(email)) return jsonWithSecurity({ ok: true, invites: [] });
+      const { data: parts } = await admin
+        .from('interview_participants')
+        .select('interview_id, role, name, token')
+        .ilike('email', email)
+        .limit(50);
+      const invites: any[] = [];
+      for (const part of parts || []) {
+        const { data: iv } = await admin
+          .from('interviews')
+          .select('id, host_id, title, role_title, description, duration_minutes, scheduled_at, status, created_at')
+          .eq('id', (part as any).interview_id)
+          .in('status', ['scheduled', 'live', 'paused'])
+          .maybeSingle();
+        if (!iv || (iv as any).host_id === caller.id) continue;
+        let hostName = '';
+        let companyName = '';
+        try {
+          const { data: host } = await admin.from('profiles')
+            .select('name, organisation, workspace_name').eq('id', (iv as any).host_id).maybeSingle()
+            .then((r: any) => r, () => ({ data: null }));
+          hostName = String((host as any)?.name || '');
+          companyName = String((host as any)?.organisation || '').trim()
+            || (String((host as any)?.workspace_name || '').trim().toLowerCase() !== 'personal workspace'
+              ? String((host as any)?.workspace_name || '').trim() : '');
+        } catch (e) { /* host label is decoration */ }
+        invites.push({
+          interviewId: (iv as any).id,
+          token: (part as any).token,
+          role: (part as any).role,
+          name: (part as any).name,
+          title: (iv as any).title,
+          roleTitle: (iv as any).role_title,
+          description: (iv as any).description,
+          durationMinutes: (iv as any).duration_minutes,
+          scheduledAt: (iv as any).scheduled_at,
+          status: (iv as any).status,
+          hostName,
+          companyName,
+          joinLink: joinLink((iv as any).id, (part as any).token),
+          practiceLink: practiceLink((iv as any).id, (part as any).token),
+        });
+      }
+      invites.sort((a, b) => String(a.scheduledAt || '').localeCompare(String(b.scheduledAt || '')));
+      return jsonWithSecurity({ ok: true, invites });
     }
 
     // ---- list ----
@@ -854,8 +1061,19 @@ export async function POST(req: NextRequest) {
       if (!row || !isEmail((row as any).email)) return errorWithSecurity('BAD_REQUEST', 'That participant has no email address.', 400);
       const link = joinLink(interviewId, (row as any).token);
       const when = new Date(interview.scheduled_at || interview.created_at).toLocaleString();
-      const { subject, text, html } = inviteEmailBody((row as any).name, interview.title, interview.role_title, link, when, (row as any).role === 'candidate');
-      const r = await sendMail((row as any).email, subject, text, html);
+      const isCand = (row as any).role === 'candidate';
+      const companyName = await creatorCompany(admin, caller);
+      let slotOptions: { label: string; url: string }[] = [];
+      if (isCand) {
+        const { data: slotRows } = await admin.from('interview_slots')
+          .select('slot_at').eq('interview_id', interviewId).order('slot_at', { ascending: true }).limit(3);
+        slotOptions = (slotRows || []).map((r: any) => ({
+          label: new Date(r.slot_at).toLocaleString(),
+          url: `${link}&slot=${encodeURIComponent(new Date(r.slot_at).toISOString())}`,
+        }));
+      }
+      const { subject, text, html } = inviteEmailBody((row as any).name, interview.title, interview.role_title, link, slotOptions.length > 0 ? `Choose one of ${slotOptions.length} times below` : when, isCand, undefined, isCand ? practiceLink(interviewId, (row as any).token) : undefined, caller.user_metadata?.full_name || '', companyName, slotOptions);
+      const r = await sendMail((row as any).email, subject, text, html, { replyTo: caller.email || undefined, fromName: companyName ? `${companyName} via GIIN Meet` : 'GIIN Meet' });
       if (!r.ok) return jsonWithSecurity({ ok: false, sent: false, reason: r.reason });
       return jsonWithSecurity({ ok: true, sent: true });
     }

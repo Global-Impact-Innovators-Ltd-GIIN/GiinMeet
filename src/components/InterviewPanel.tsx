@@ -28,6 +28,7 @@ import { Flag, ListChecks, NotebookPen, Code2, MessageSquare, Pause, Play, Phone
 import { giinApi } from '../supabaseClient';
 import type { InterviewFlagEvent } from '../hooks/useInterviewMonitor';
 import { InterviewWhisper } from './InterviewWhisper';
+import { InterviewDocuments } from './InterviewDocuments';
 import { InterviewScorecards } from './InterviewScorecards';
 import { InterviewTranscriptWithFlags } from './InterviewTranscriptWithFlags';
 import { t } from '../i18n';
@@ -439,6 +440,10 @@ export const InterviewPanel: React.FC<InterviewPanelProps> = (props) => {
 
       {tab === 'questions' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+          {/* Uploaded question and rubric files. This panel mounts
+              for interviewers only, and the documents API refuses
+              the candidate server-side too. */}
+          <InterviewDocuments interviewId={interviewId} token={token} myRole={myRole} />
           {currentQuestion && (
             <div style={{ padding: '0.9rem', borderRadius: '8px', border: '1px solid var(--color-secondary)', backgroundColor: 'rgba(59, 130, 246, 0.08)', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
               <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{t('interview.current_question')}</span>
