@@ -3036,3 +3036,16 @@ body.giin-data-saver .meeting-card.participant-tile video { filter: grayscale(0.
   }
   .meeting-tiles.fit-grid .meeting-card { max-width: calc(100vw - 28px) !important; }
 }
+
+/* Visually hidden, still read aloud by screen readers. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}

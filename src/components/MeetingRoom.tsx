@@ -19286,6 +19286,8 @@ ${interviewCode}`);
         </div>
       )}
 
+      {/* Screen readers: the pop-up below disappears after a few seconds, so its text is also kept in a hidden status area that is always on the page. */}
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{toastMessage || ''}</div>
       {toastMessage && (
         <div style={{
           position: 'fixed',
@@ -19307,7 +19309,7 @@ ${interviewCode}`);
           animation: 'fadeInUp 0.2s ease-out'
         }}>
           <Sparkles size={16} color="var(--color-primary)" />
-          <span>{toastMessage}</span>
+          <span aria-hidden="true">{toastMessage}</span>
           <button
             onClick={() => setToastMessage(null)}
             style={{ background: 'none', border: 'none', color: '#94A3B8', cursor: 'pointer', fontSize: '1rem', lineHeight: 1, marginLeft: 'auto', pointerEvents: 'auto', flexShrink: 0 }}
