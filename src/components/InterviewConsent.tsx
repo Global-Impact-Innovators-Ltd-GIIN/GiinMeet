@@ -111,8 +111,8 @@ export const InterviewConsent: React.FC<InterviewConsentProps> = ({
   const canContinue = nameConfirmed && (identityDone || idShown);
 
   return (
-    <div className="flex-center" style={{ minHeight: '80vh', padding: '2rem' }}>
-      <div className="glass-panel" style={{ maxWidth: '480px', width: '100%', padding: '2.5rem', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+    <div className="flex-center" style={{ height: '100dvh', overflowY: 'auto', alignItems: 'flex-start', padding: '0.75rem', boxSizing: 'border-box', width: '100%' }}>
+      <div className="glass-panel" style={{ maxWidth: '480px', width: '100%', padding: 'clamp(1rem, 5vw, 2.5rem)', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
         <div style={{ textAlign: 'center' }}>
           <div style={{ display: 'inline-flex', width: '56px', height: '56px', borderRadius: '50%', backgroundColor: 'rgba(59, 130, 246, 0.1)', alignItems: 'center', justifyContent: 'center', color: 'var(--color-secondary)', marginBottom: '0.75rem' }}>
             <ShieldCheck size={28} />

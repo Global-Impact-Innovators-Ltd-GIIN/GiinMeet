@@ -40,6 +40,7 @@ export const InterviewSlotPicker: React.FC<InterviewSlotPickerProps> = ({
   const [errorMsg, setErrorMsg] = useState('');
   const [selected, setSelected] = useState('');
   const [confirmed, setConfirmed] = useState(false);
+  const [changing, setChanging] = useState(false);
   // Host offer form: one datetime input, added to the draft list.
   const [draftSlots, setDraftSlots] = useState<string[]>([]);
   const [draftInput, setDraftInput] = useState('');
@@ -97,7 +98,7 @@ export const InterviewSlotPicker: React.FC<InterviewSlotPickerProps> = ({
       setSlots(res.slots);
       setPicked(res.picked);
       setNotConfigured(res.notConfigured);
-      setConfirmed(true);
+      setConfirmed(true); setChanging(false);
       if (onPicked) onPicked(selected);
     } catch (e: any) {
       setErrorMsg(e?.message || t('interview.could_not_book_slot'));
@@ -163,7 +164,7 @@ export const InterviewSlotPicker: React.FC<InterviewSlotPickerProps> = ({
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', padding: '1rem', borderRadius: '8px', border: '1px solid var(--border-color)', backgroundColor: 'var(--bg-app)' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-main)' }}>
-        <Calendar size={16} /> {t('interview.pick_your_time')}
+        <Calendar size={16} /> {picked && !changing ? t('interview.slot_confirmed') : t('interview.pick_your_time')}
       </div>
       <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
         {interviewTitle}{roleTitle ? ` · ${roleTitle}` : ''} · {durationMinutes} {t('interview.minutes')}
@@ -188,9 +189,11 @@ export const InterviewSlotPicker: React.FC<InterviewSlotPickerProps> = ({
             </span>
           ) : (
             <>
+              {(!picked || changing) && (
               <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
                 {t('interview.pick_time_intro')}
               </span>
+              )}
               {picked && (
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.9rem', color: '#10B981', fontWeight: 600 }}>
                   <CheckCircle2 size={16} /> {t('interview.slot_confirmed')}
@@ -201,7 +204,7 @@ export const InterviewSlotPicker: React.FC<InterviewSlotPickerProps> = ({
                   {t('interview.slot_confirmed_detail', { v1: fmtSlot(picked.slotAt) })}
                 </span>
               )}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+              {(!picked || changing) && (<div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
                 {slots.map((s) => {
                   const taken = !!s.pickedAt && !(picked && picked.slotAt === s.slotAt);
                   const isPicked = !!picked && picked.slotAt === s.slotAt;
@@ -229,7 +232,7 @@ export const InterviewSlotPicker: React.FC<InterviewSlotPickerProps> = ({
                     </button>
                   );
                 })}
-              </div>
+              </div>)}
               {(!picked || confirmed === false) && selected && (!picked || selected !== picked.slotAt) && (
                 <button
                   type="button"
@@ -242,10 +245,10 @@ export const InterviewSlotPicker: React.FC<InterviewSlotPickerProps> = ({
                   <span>{t('interview.confirm_this_slot')}</span>
                 </button>
               )}
-              {picked && (
-                <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
-                  {t('interview.change_your_time')}: {t('interview.pick_time_intro')}
-                </span>
+              {picked && !changing && (
+                <button type="button" onClick={() => setChanging(true)} className="premium-btn premium-btn-secondary" style={{ justifyContent: 'center', height: '44px' }}>
+                  {t('interview.change_your_time')}
+                </button>
               )}
             </>
           )}

@@ -240,8 +240,8 @@ export const InterviewPracticeRoom: React.FC<InterviewPracticeRoomProps> = ({
   }
 
   return (
-    <div className="flex-center" style={{ minHeight: '80vh', padding: '1.5rem', overflowY: 'auto' }}>
-      <div ref={boxRef} className="glass-panel" style={{ maxWidth: '560px', width: '100%', padding: '2rem', display: 'flex', flexDirection: 'column', gap: '1.25rem', backgroundColor: 'var(--bg-app)' }}>
+    <div className="flex-center" style={{ height: '100dvh', overflowY: 'auto', alignItems: 'flex-start', padding: '0.75rem', boxSizing: 'border-box', width: '100%' }}>
+      <div ref={boxRef} className="glass-panel" style={{ maxWidth: '560px', width: '100%', padding: 'clamp(1rem, 5vw, 2rem)', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: '1.25rem', backgroundColor: 'var(--bg-app)' }}>
         <div>
           <h2 style={{ fontSize: '1.4rem', fontFamily: 'var(--font-heading)', color: 'var(--text-main)', margin: '0 0 0.25rem' }}>
             {t('interview.practice_room')}
@@ -283,7 +283,7 @@ export const InterviewPracticeRoom: React.FC<InterviewPracticeRoomProps> = ({
             )}
           </div>
           {cameraStatus === 'pass' && (
-            <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>{t('interview.practice_camera_working')}</span>
+            <span style={{ fontSize: '0.9rem', color: '#10B981', fontWeight: 700, lineHeight: 1.5 }}>Your camera is working. Put your face inside the dashed oval, eyes near the top third, light in front of you not behind you.</span>
           )}
           {/* Phase 5 (C9): framing guide plus a self-check, and a
               measured lighting reading, so the candidate sees whether
