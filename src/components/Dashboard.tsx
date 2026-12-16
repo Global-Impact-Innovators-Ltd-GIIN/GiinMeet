@@ -7,6 +7,7 @@ import SchedulingAssistant from './SchedulingAssistant';
 import MeetingInsights from './MeetingInsights';
 import ActionItemsPanel from './ActionItemsPanel';
 import { MeetingRecordExtras } from './MeetingRecordExtras';
+import { ImpactReportPanel } from './ImpactReportPanel';
 import { MeetingRecap } from './MeetingRecap';
 import { PaidMeetingPanel } from './PaidMeetingPanel';
 import { EventTicketsPanel } from './EventTicketsPanel';
@@ -1115,6 +1116,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
             <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>{historyTopLevelCount === historyWithLocal.length ? t('dash.total_meetings', { v1: historyWithLocal.length }) : t('dash.entries_total_meetings', { v1: historyTopLevelCount, v2: historyWithLocal.length })}</span>
             <button type="button" className="premium-btn premium-btn-secondary" style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem' }} onClick={() => onNavigate('schedule')}>{t('dash.see_all_meetings')}</button>
           </div>
+
+          <ImpactReportPanel meetings={meetingHistory} />
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', maxHeight: '380px', overflowY: 'auto', paddingRight: '0.5rem' }}>
             {historyEntries.map((entry) => {
