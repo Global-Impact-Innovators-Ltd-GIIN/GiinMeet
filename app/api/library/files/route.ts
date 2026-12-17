@@ -21,13 +21,14 @@ import {
   readJsonBody,
 } from '../../_lib/security';
 import { isHost, isHostOrAdmitted } from '../../_lib/meetingAccess';
+import { bearerToken } from '../../_lib/bearer';
 
 export async function GET(req: NextRequest) {
   try {
     const limited = checkRateLimit(req, 'library-files', 60, 60 * 1000);
     if (limited) return limited;
     const meetingId = req.nextUrl.searchParams.get('meetingId') || '';
-    const accessToken = req.nextUrl.searchParams.get('accessToken') || undefined;
+    const accessToken = bearerToken(req) || undefined;
     if (!isUuid(meetingId)) {
       return errorWithSecurity('BAD_REQUEST', 'A valid meeting is required.', 400);
     }
@@ -150,7 +151,7 @@ export async function DELETE(req: NextRequest) {
     if (limited) return limited;
     const meetingId = req.nextUrl.searchParams.get('meetingId') || '';
     const id = req.nextUrl.searchParams.get('id') || '';
-    const accessToken = req.nextUrl.searchParams.get('accessToken') || undefined;
+    const accessToken = bearerToken(req) || undefined;
     if (!isUuid(meetingId) || !isUuid(id)) {
       return errorWithSecurity('BAD_REQUEST', 'A valid file is required.', 400);
     }

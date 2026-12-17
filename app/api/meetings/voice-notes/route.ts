@@ -15,7 +15,7 @@
 //          -> { ok, uploadUrl, storagePath } (signed, one use)
 //   action 'confirm' { storagePath, durationSeconds }
 //          -> registers the note after the upload lands
-// GET ?meetingId=...&accessToken=...&participantRowId=...
+// GET ?meetingId=...&participantRowId=...
 //   Voice notes for the meeting, newest last, with view URLs.
 // Rate limited per IP; every value validated server-side.
 import { NextRequest } from 'next/server';
@@ -30,6 +30,7 @@ import {
   readJsonBody,
 } from '../../_lib/security';
 import { resolveC2bCaller } from '../../_lib/c2b';
+import { bearerToken } from '../../_lib/bearer';
 
 const TABLE_MISSING = 'Voice notes need the Phase C2b database setup first (run giinmeet_phaseC2b.sql).';
 const BUCKET = 'chat-files';
@@ -41,7 +42,7 @@ export async function GET(req: NextRequest) {
     const limited = checkRateLimit(req, 'voice-notes', 60, 60 * 1000);
     if (limited) return limited;
     const meetingId = req.nextUrl.searchParams.get('meetingId') || '';
-    const accessToken = req.nextUrl.searchParams.get('accessToken') || undefined;
+    const accessToken = bearerToken(req) || undefined;
     const participantRowId = req.nextUrl.searchParams.get('participantRowId') || undefined;
     if (!isUuid(meetingId)) {
       return errorWithSecurity('BAD_REQUEST', 'A valid meeting is required.', 400);

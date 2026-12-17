@@ -1,6 +1,6 @@
 // Wave C, New 10 - Channels API.
-// GET ?accessToken=...            -> { ok, channels } (follower counts, following flag)
-// GET ?kind=posts&accessToken=... -> { ok, posts } (all posts, newest first)
+// GET  (Authorization: Bearer)            -> { ok, channels } (follower counts, following flag)
+// GET ?kind=posts -> { ok, posts } (all posts, newest first)
 // POST { accessToken, action, ... }:
 //   create { name, description, color, visibility, picture, invites }
 //   follow / unfollow { channelId }
@@ -17,6 +17,7 @@ import {
   checkRateLimit, errorWithSecurity, getAdminClient, getCaller,
   internalError, isUuid, jsonWithSecurity, readJsonBody, cleanText,
 } from '../_lib/security';
+import { bearerToken } from '../_lib/bearer';
 
 const NOT_CONFIGURED = 'Channels need the Wave C database setup first (run giinmeet_parity_social.sql).';
 
@@ -51,7 +52,7 @@ export async function GET(req: NextRequest) {
   try {
     const limited = checkRateLimit(req, 'channels', 60, 60 * 1000);
     if (limited) return limited;
-    const accessToken = req.nextUrl.searchParams.get('accessToken') || undefined;
+    const accessToken = bearerToken(req) || undefined;
     if (!accessToken) return errorWithSecurity('UNAUTHORIZED', 'Sign in first.', 401);
     const kind = req.nextUrl.searchParams.get('kind') || '';
     const admin = getAdminClient();

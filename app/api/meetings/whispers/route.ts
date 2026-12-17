@@ -10,7 +10,7 @@
 // POST { meetingId, accessToken?, participantRowId?, recipientKey, text }
 //   Send a whisper. Both sides must be admitted participants of this
 //   meeting. Text is capped at 1000 characters.
-// GET ?meetingId=...&accessToken=...&participantRowId=...
+// GET ?meetingId=...&participantRowId=...
 //   Only whispers where the caller is the sender or the recipient.
 // Rate limited per IP; every value validated server-side.
 import { NextRequest } from 'next/server';
@@ -25,6 +25,7 @@ import {
   readJsonBody,
 } from '../../_lib/security';
 import { isAdmittedKey, nameForKey, resolveC2bCaller } from '../../_lib/c2b';
+import { bearerToken } from '../../_lib/bearer';
 
 const TABLE_MISSING = 'Whispers need the Phase C2b database setup first (run giinmeet_phaseC2b.sql).';
 
@@ -33,7 +34,7 @@ export async function GET(req: NextRequest) {
     const limited = checkRateLimit(req, 'whispers', 60, 60 * 1000);
     if (limited) return limited;
     const meetingId = req.nextUrl.searchParams.get('meetingId') || '';
-    const accessToken = req.nextUrl.searchParams.get('accessToken') || undefined;
+    const accessToken = bearerToken(req) || undefined;
     const participantRowId = req.nextUrl.searchParams.get('participantRowId') || undefined;
     if (!isUuid(meetingId)) {
       return errorWithSecurity('BAD_REQUEST', 'A valid meeting is required.', 400);

@@ -1,6 +1,6 @@
 // Phase C2b (11), organisation badges.
 //
-// GET ?meetingId=...&accessToken=...&participantRowId=...
+// GET ?meetingId=...&participantRowId=...
 //   A map of room key -> organisation for everyone admitted to the
 //   meeting. The badge text comes from the person's profile
 //   (profiles.organisation, set in Settings) or, for guests, from the
@@ -18,13 +18,14 @@ import {
   jsonWithSecurity,
 } from '../../_lib/security';
 import { resolveC2bCaller } from '../../_lib/c2b';
+import { bearerToken } from '../../_lib/bearer';
 
 export async function GET(req: NextRequest) {
   try {
     const limited = checkRateLimit(req, 'organisations', 60, 60 * 1000);
     if (limited) return limited;
     const meetingId = req.nextUrl.searchParams.get('meetingId') || '';
-    const accessToken = req.nextUrl.searchParams.get('accessToken') || undefined;
+    const accessToken = bearerToken(req) || undefined;
     const participantRowId = req.nextUrl.searchParams.get('participantRowId') || undefined;
     if (!isUuid(meetingId)) {
       return errorWithSecurity('BAD_REQUEST', 'A valid meeting is required.', 400);

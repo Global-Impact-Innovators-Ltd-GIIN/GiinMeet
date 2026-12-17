@@ -1,6 +1,6 @@
 // Phase 6 (D8), plain meeting minutes from the transcript.
 //
-// GET ?meetingId=...&accessToken=...
+// GET ?meetingId=...
 //   Host or admitted participant only. Returns the stored minutes
 //   (null when none were generated yet).
 // POST { meetingId, accessToken }
@@ -23,6 +23,7 @@ import {
 } from '../../_lib/security';
 import { isHost, isHostOrAdmitted } from '../../_lib/meetingAccess';
 import { buildPlainMinutes } from '../../../../src/utils/plainMinutes';
+import { bearerToken } from '../../_lib/bearer';
 
 const TABLE_MISSING =
   'Minutes need the Phase 6 database setup first (run giinmeet_phase6_d1_d8.sql).';
@@ -45,7 +46,7 @@ export async function GET(req: NextRequest) {
     const limited = checkRateLimit(req, 'meetings-minutes', 60, 60 * 1000);
     if (limited) return limited;
     const meetingId = req.nextUrl.searchParams.get('meetingId') || '';
-    const accessToken = req.nextUrl.searchParams.get('accessToken') || undefined;
+    const accessToken = bearerToken(req) || undefined;
     if (!isUuid(meetingId)) {
       return errorWithSecurity('BAD_REQUEST', 'A valid meeting is required.', 400);
     }

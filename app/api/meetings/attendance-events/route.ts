@@ -7,7 +7,7 @@
 //   REPLACES the meeting's events, so a retry or a second flush never
 //   double-counts anyone. Events are capped (1000) and every field is
 //   validated server-side. Rate limited.
-// GET ?accessToken=&meetingId=, host or admitted participant. Returns
+// GET ?meetingId= (Authorization: Bearer), host or admitted participant. Returns
 //   the events plus a per-person summary (joined, left, stayed, spoke,
 //   never spoke) computed server-side, so the dashboard never has to
 //   trust a client-side count.
@@ -24,6 +24,7 @@ import {
   readJsonBody,
 } from '../../_lib/security';
 import { isHost, isHostOrAdmitted } from '../../_lib/meetingAccess';
+import { bearerToken } from '../../_lib/bearer';
 
 const EVENT_TYPES = new Set(['join', 'leave', 'speak']);
 
@@ -107,7 +108,7 @@ export async function GET(req: NextRequest) {
     const limited = checkRateLimit(req, 'attendance-events', 30, 60 * 1000);
     if (limited) return limited;
     const meetingId = req.nextUrl.searchParams.get('meetingId') || '';
-    const accessToken = req.nextUrl.searchParams.get('accessToken') || '';
+    const accessToken = bearerToken(req) || '';
     if (!isUuid(meetingId)) {
       return errorWithSecurity('BAD_REQUEST', 'That meeting id is not valid.', 400);
     }

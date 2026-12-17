@@ -20,7 +20,7 @@
 //   action 'create' { question, options[2..6], isAnonymous }
 //   action 'vote'   { pollId, optionIndex }
 //   action 'close'  { pollId }            host (or poll creator) only
-// GET ?meetingId=...&accessToken=...&participantRowId=...
+// GET ?meetingId=...&participantRowId=...
 //   Open polls for the meeting, with totals. Anonymous polls never
 //   include any voter data; named server polls include totals only.
 // Rate limited per IP; every value validated server-side.
@@ -38,6 +38,7 @@ import {
 } from '../../_lib/security';
 import { resolveC2bCaller } from '../../_lib/c2b';
 import { callerRole, hasPerm } from '../../_lib/hostPerms';
+import { bearerToken } from '../../_lib/bearer';
 
 const TABLE_MISSING = 'Polls need the Phase C2b database setup first (run giinmeet_phaseC2b.sql).';
 
@@ -97,7 +98,7 @@ export async function GET(req: NextRequest) {
     const limited = checkRateLimit(req, 'meeting-polls', 60, 60 * 1000);
     if (limited) return limited;
     const meetingId = req.nextUrl.searchParams.get('meetingId') || '';
-    const accessToken = req.nextUrl.searchParams.get('accessToken') || undefined;
+    const accessToken = bearerToken(req) || undefined;
     const participantRowId = req.nextUrl.searchParams.get('participantRowId') || undefined;
     if (!isUuid(meetingId)) {
       return errorWithSecurity('BAD_REQUEST', 'A valid meeting is required.', 400);

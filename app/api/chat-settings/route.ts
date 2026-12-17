@@ -1,5 +1,5 @@
 // Parity Wave I: per-thread chat settings (mute a thread, mentions only).
-// GET ?accessToken=... lists the caller's own thread settings.
+// GET  (Authorization: Bearer) lists the caller's own thread settings.
 // POST { accessToken, threadId, notifyMode } saves one thread's setting.
 // Server only (service-role key). Needs giinmeet_parity_group_settings.sql:
 // without the chat_thread_settings table the route answers NOT_CONFIGURED
@@ -9,6 +9,7 @@ import {
   checkRateLimit, cleanText, errorWithSecurity, getAdminClient, getCaller,
   internalError, jsonWithSecurity, readJsonBody,
 } from '../_lib/security';
+import { bearerToken } from '../_lib/bearer';
 
 const TAG = 'ChatSettings';
 const NOT_CONFIGURED = 'Chat settings need the database setup first (run giinmeet_parity_group_settings.sql).';
@@ -23,7 +24,7 @@ const MODES = ['all', 'mentions', 'muted'];
 async function requireCaller(req: NextRequest, body: Record<string, unknown>) {
   const admin = getAdminClient();
   if (!admin) return { admin: null, user: null, misconfigured: true };
-  const token = (body.accessToken as string) || req.nextUrl.searchParams.get('accessToken') || undefined;
+  const token = (body.accessToken as string) || bearerToken(req) || undefined;
   const user = await getCaller(admin, token);
   return { admin, user, misconfigured: false };
 }

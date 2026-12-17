@@ -15,6 +15,7 @@
 //   one for a real meeting row, so a voice room does not mint one yet.
 
 import { supabase } from '../supabaseClient';
+import { authHeader } from './authHeader';
 
 export const SOCIAL_NOT_SET_UP_MESSAGE =
   'Social hubs are not set up on the server yet. Run giinmeet_parity_social.sql in the Supabase SQL Editor first. Until then everything here is saved on this device only.';
@@ -184,7 +185,7 @@ export async function socialGet(path: string): Promise<{ ok: boolean; status: nu
   const token = await getAccessToken();
   if (!token) return { ok: false, status: 401, data: null };
   try {
-    const res = await fetch(`${path}${path.includes('?') ? '&' : '?'}accessToken=${encodeURIComponent(token)}`);
+    const res = await fetch(path, { headers: authHeader(token) });
     const data = await res.json().catch(() => null);
     return { ok: res.ok, status: res.status, data };
   } catch {

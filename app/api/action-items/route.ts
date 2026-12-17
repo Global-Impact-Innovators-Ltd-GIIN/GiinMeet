@@ -23,6 +23,7 @@ import {
   readJsonBody,
 } from '../_lib/security';
 import { isHost, isHostOrAdmitted } from '../_lib/meetingAccess';
+import { bearerToken } from '../_lib/bearer';
 
 export async function GET(req: NextRequest) {
   try {
@@ -36,7 +37,7 @@ export async function GET(req: NextRequest) {
         500,
       );
     }
-    const accessToken = req.nextUrl.searchParams.get('accessToken') || '';
+    const accessToken = bearerToken(req) || '';
     const user = await getCaller(admin, accessToken || undefined);
     if (!user) {
       return errorWithSecurity('UNAUTHORIZED', 'Sign in to see action items.', 401);

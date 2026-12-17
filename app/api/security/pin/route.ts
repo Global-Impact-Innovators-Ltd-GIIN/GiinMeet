@@ -1,5 +1,5 @@
 // Parity Wave K, New 42: two-step verification with a PIN.
-// GET ?accessToken=... returns the caller's PIN status.
+// GET  (Authorization: Bearer) returns the caller's PIN status.
 // POST { accessToken, action, ... } runs one action:
 //   setup { pin, confirmPin } ......... turn two-step on (no PIN yet)
 //   verify { pin } .................... check the PIN after sign-in
@@ -34,6 +34,7 @@ import {
   internalError, jsonWithSecurity, readJsonBody, secretsEqual,
 } from '../../_lib/security';
 import { mailerConfigured, sendMail } from '../../../../src/utils/mailer';
+import { bearerToken } from '../../_lib/bearer';
 
 const TAG = 'SecurityPin';
 const NOT_CONFIGURED = 'Two-step verification needs the database setup first (run giinmeet_parity_security.sql).';
@@ -81,7 +82,7 @@ function maskEmail(email: string): string {
 async function requireCaller(req: NextRequest, body: Record<string, unknown>) {
   const admin = getAdminClient();
   if (!admin) return { admin: null, user: null, misconfigured: true };
-  const token = (body.accessToken as string) || req.nextUrl.searchParams.get('accessToken') || undefined;
+  const token = (body.accessToken as string) || bearerToken(req) || undefined;
   const user = await getCaller(admin, token);
   return { admin, user, misconfigured: false };
 }

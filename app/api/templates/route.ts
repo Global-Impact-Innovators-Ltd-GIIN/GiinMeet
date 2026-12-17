@@ -1,10 +1,10 @@
 // Phase C1 (24) — meeting templates, saved per user.
 //
-// GET ?accessToken=... — list the caller's templates (newest first).
+// GET  (Authorization: Bearer) — list the caller's templates (newest first).
 // POST { accessToken, name, title, durationMinutes, requireWaitingRoom,
 //        passcode?, attendeeEmails? } — save a new template (max 20 per
 //        user, so one account cannot flood the table).
-// DELETE ?accessToken=...&id=... — delete the caller's own template.
+// DELETE ?id=... — delete the caller's own template.
 //
 // Every field is validated server-side; the caller is re-verified from
 // the session token on every call, and a template can only ever be read,
@@ -22,6 +22,7 @@ import {
   jsonWithSecurity,
   readJsonBody,
 } from '../_lib/security';
+import { bearerToken } from '../_lib/bearer';
 
 const MAX_TEMPLATES_PER_USER = 20;
 
@@ -75,7 +76,7 @@ export async function GET(req: NextRequest) {
   try {
     const limited = checkRateLimit(req, 'templates', 60, 60 * 1000);
     if (limited) return limited;
-    const accessToken = req.nextUrl.searchParams.get('accessToken') || undefined;
+    const accessToken = bearerToken(req) || undefined;
     const admin = getAdminClient();
     if (!admin) {
       return errorWithSecurity(
@@ -173,7 +174,7 @@ export async function DELETE(req: NextRequest) {
   try {
     const limited = checkRateLimit(req, 'templates', 30, 60 * 1000);
     if (limited) return limited;
-    const accessToken = req.nextUrl.searchParams.get('accessToken') || undefined;
+    const accessToken = bearerToken(req) || undefined;
     const id = req.nextUrl.searchParams.get('id') || '';
     if (!isUuid(id)) {
       return errorWithSecurity('BAD_REQUEST', 'A valid template is required.', 400);

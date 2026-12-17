@@ -1,6 +1,6 @@
 // Phase C1 (28), library search.
 //
-// GET ?q=...&accessToken=..., searches the caller's own meetings only:
+// GET ?q=..., searches the caller's own meetings only:
 // transcripts, summaries, notes and registered files. The search runs
 // server-side over the caller's meetings (hosted, or admitted to), so
 // one user can never search another user's meeting records. Results are
@@ -14,6 +14,7 @@ import {
   internalError,
   jsonWithSecurity,
 } from '../../_lib/security';
+import { bearerToken } from '../../_lib/bearer';
 
 interface SearchHit {
   meetingId: string;
@@ -35,7 +36,7 @@ export async function GET(req: NextRequest) {
     const limited = checkRateLimit(req, 'library-search', 30, 60 * 1000);
     if (limited) return limited;
     const q = (req.nextUrl.searchParams.get('q') || '').trim().slice(0, 200);
-    const accessToken = req.nextUrl.searchParams.get('accessToken') || undefined;
+    const accessToken = bearerToken(req) || undefined;
     if (q.length < 2) {
       return jsonWithSecurity({ ok: true, results: [] });
     }

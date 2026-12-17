@@ -21,7 +21,7 @@
 //   fullscreen exit, long blur, right click, copy), high (paste,
 //   repeated events, long absence, screen-share attempt).
 //
-// GET ?interviewId=...&accessToken=...  or  &token=...
+// GET ?interviewId=...  or  &token=...
 //   Host or interviewer only. The candidate never reads the event
 //   log, so the candidate's own client never calls this. Returns the
 //   full timeline ordered by occurred_at, plus counts by type and
@@ -38,6 +38,7 @@ import {
   jsonWithSecurity,
   readJsonBody,
 } from '../../_lib/security';
+import { bearerToken } from '../../_lib/bearer';
 
 const TAG = 'interview-events';
 
@@ -159,7 +160,7 @@ export async function GET(req: NextRequest) {
     }
     const url = new URL(req.url);
     const interviewId = url.searchParams.get('interviewId') || '';
-    const accessToken = url.searchParams.get('accessToken') || undefined;
+    const accessToken = bearerToken(req) || undefined;
     const token = url.searchParams.get('token') || undefined;
     if (!isUuid(interviewId)) return errorWithSecurity('BAD_REQUEST', 'That interview id is not valid.', 400);
     const { data: interview, error: ivErr } = await admin

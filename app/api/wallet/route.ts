@@ -1,6 +1,6 @@
 // Parity Wave E (New 36), in-app wallet.
 //
-// GET ?accessToken=...
+// GET  (Authorization: Bearer)
 //   The caller's wallet: pledged balance, activity, saved methods,
 //   settings and frequent people. Sign-in is required (401 without
 //   it). Until giinmeet_parity_wallet.sql runs, answers NOT_CONFIGURED
@@ -30,6 +30,7 @@ import {
   readJsonBody,
 } from '../_lib/security';
 import { getPaymentProvider } from '../../../src/utils/payments';
+import { bearerToken } from '../_lib/bearer';
 
 const TABLE_MISSING =
   'The wallet needs the database setup first (run giinmeet_parity_wallet.sql). Until then your wallet is kept on this device only.';
@@ -107,7 +108,7 @@ export async function GET(req: NextRequest) {
   try {
     const limited = checkRateLimit(req, 'wallet', 60, 60 * 1000);
     if (limited) return limited;
-    const accessToken = req.nextUrl.searchParams.get('accessToken') || undefined;
+    const accessToken = bearerToken(req) || undefined;
     const admin = getAdminClient();
     if (!admin) {
       return errorWithSecurity('SERVER_MISCONFIGURED', 'The video service is not configured on this server.', 500);

@@ -6,7 +6,7 @@
 // durable copy: debounced saves while typing, and the save that
 // matters, into the library (meeting_notes) when the meeting ends.
 //
-// GET ?meetingId=...&accessToken=...&participantRowId=...
+// GET ?meetingId=...&participantRowId=...
 //   The current pad text. Host or admitted participant only.
 // POST { meetingId, accessToken?, participantRowId?, body }
 //   Save the pad text (any admitted participant, capped at 20000
@@ -29,6 +29,7 @@ import {
   readJsonBody,
 } from '../../_lib/security';
 import { resolveC2bCaller } from '../../_lib/c2b';
+import { bearerToken } from '../../_lib/bearer';
 
 const TABLE_MISSING = 'Live notes need the Phase C2b database setup first (run giinmeet_phaseC2b.sql).';
 const MAX_PAD_CHARS = 20000;
@@ -38,7 +39,7 @@ export async function GET(req: NextRequest) {
     const limited = checkRateLimit(req, 'notes-pad', 60, 60 * 1000);
     if (limited) return limited;
     const meetingId = req.nextUrl.searchParams.get('meetingId') || '';
-    const accessToken = req.nextUrl.searchParams.get('accessToken') || undefined;
+    const accessToken = bearerToken(req) || undefined;
     const participantRowId = req.nextUrl.searchParams.get('participantRowId') || undefined;
     if (!isUuid(meetingId)) {
       return errorWithSecurity('BAD_REQUEST', 'A valid meeting is required.', 400);

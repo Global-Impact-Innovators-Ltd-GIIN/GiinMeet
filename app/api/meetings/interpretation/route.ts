@@ -15,7 +15,7 @@
 // channel. No AI translation service is wired in here, and no paid
 // service: these are human beings interpreting, chosen by the host.
 //
-// GET ?meetingId=...&accessToken=...&participantRowId=...
+// GET ?meetingId=...&participantRowId=...
 //   The live channels (or active: false when none). Legacy fields
 //   interpreterKey / interpreterName / interpreterLang carry the
 //   first channel, so the old single-channel clients keep working.
@@ -41,6 +41,7 @@ import {
   readJsonBody,
 } from '../../_lib/security';
 import { isAdmittedKey, nameForKey, resolveC2bCaller } from '../../_lib/c2b';
+import { bearerToken } from '../../_lib/bearer';
 
 const TABLE_MISSING = 'Interpretation needs the Phase C2b database setup first (run giinmeet_phaseC2b.sql).';
 const CHANNELS_MISSING = 'Interpretation channels need the Phase 7 database setup first (run giinmeet_phase7_interpretation.sql).';
@@ -92,7 +93,7 @@ export async function GET(req: NextRequest) {
     const limited = checkRateLimit(req, 'interpretation', 60, 60 * 1000);
     if (limited) return limited;
     const meetingId = req.nextUrl.searchParams.get('meetingId') || '';
-    const accessToken = req.nextUrl.searchParams.get('accessToken') || undefined;
+    const accessToken = bearerToken(req) || undefined;
     const participantRowId = req.nextUrl.searchParams.get('participantRowId') || undefined;
     if (!isUuid(meetingId)) {
       return errorWithSecurity('BAD_REQUEST', 'A valid meeting is required.', 400);
