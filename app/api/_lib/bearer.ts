@@ -11,6 +11,22 @@ export function bearerToken(req: { headers: { get(name: string): string | null }
   return m ? m[1] : undefined;
 }
 
+// The interview invite link carries a guest token (a hash link, scoped to one interview). When the page calls the
+// interview API it sends that token in this header, never in the web address of the API call.
+export const INTERVIEW_TOKEN_HEADER = 'x-interview-token';
+
+export function interviewGuestToken(req: { headers: { get(name: string): string | null } }): string | undefined {
+  const raw = (req.headers.get(INTERVIEW_TOKEN_HEADER) || '').trim();
+  return raw || undefined;
+}
+
+// A scheduling poll's secret link token goes in this header when the page asks the API for the poll.
+export const POLL_TOKEN_HEADER = 'x-poll-token';
+
+export function pollToken(req: { headers: { get(name: string): string | null } }): string {
+  return (req.headers.get(POLL_TOKEN_HEADER) || '').trim();
+}
+
 // Names a client might use to put a session token in a web address.
 const URL_TOKEN_NAMES = ['accessToken', 'access_token'];
 

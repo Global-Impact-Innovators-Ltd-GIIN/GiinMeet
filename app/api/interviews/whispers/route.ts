@@ -1,10 +1,11 @@
 // GiinMeet Live Interview Mode, Phase 2 (C2) , interviewer whispers.
 //
-// GET ?interviewId=...  or  &token=<redacted>
+// GET ?interviewId=...   (the credential is a header, never the address)
+//   Credential: Authorization Bearer (signed in) or X-Interview-Token (invite link).
 //   Interviewer or lead only. Returns the whisper history for one
 //   interview, oldest first. The candidate never reads this route:
 //   a candidate token gets 403, the same as a stranger.
-// POST { interviewId, text, accessToken | token }
+// POST { interviewId, text }   (same header credentials)
 //   Interviewer or lead only. Saves one whisper to
 //   interview_whispers and returns it. The sender name comes from
 //   the server-verified participant row (or the host), never from
@@ -28,7 +29,7 @@ import {
   jsonWithSecurity,
   readJsonBody,
 } from '../../_lib/security';
-import { bearerToken } from '../../_lib/bearer';
+import { bearerToken, interviewGuestToken } from '../../_lib/bearer';
 
 const TAG = 'interview-whispers';
 
@@ -83,7 +84,7 @@ export async function GET(req: NextRequest) {
     const url = new URL(req.url);
     const interviewId = url.searchParams.get('interviewId') || '';
     const accessToken = bearerToken(req) || undefined;
-    const token = url.searchParams.get('token') || undefined;
+    const token = interviewGuestToken(req);
     if (!isUuid(interviewId)) return errorWithSecurity('BAD_REQUEST', 'That interview id is not valid.', 400);
     const interview = await loadInterview(admin, interviewId);
     if (!interview) return errorWithSecurity('NOT_FOUND', 'That interview does not exist.', 404);
@@ -113,8 +114,8 @@ export async function POST(req: NextRequest) {
       return errorWithSecurity('SERVER_MISCONFIGURED', 'The video service is not configured on this server.', 500);
     }
     const interviewId = typeof body.interviewId === 'string' ? body.interviewId : '';
-    const token = typeof body.token === 'string' ? body.token : undefined;
-    const accessToken = typeof body.accessToken === 'string' ? body.accessToken : undefined;
+    const token = interviewGuestToken(req);
+    const accessToken = bearerToken(req) || undefined;
     if (!isUuid(interviewId)) return errorWithSecurity('BAD_REQUEST', 'That interview id is not valid.', 400);
     const text = cleanText(body.text, 1000);
     if (!text) return errorWithSecurity('BAD_REQUEST', 'Write a message first.', 400);

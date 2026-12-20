@@ -38,7 +38,7 @@ import {
   jsonWithSecurity,
   readJsonBody,
 } from '../../_lib/security';
-import { bearerToken } from '../../_lib/bearer';
+import { bearerToken, interviewGuestToken } from '../../_lib/bearer';
 
 const TAG = 'interview-events';
 
@@ -161,7 +161,7 @@ export async function GET(req: NextRequest) {
     const url = new URL(req.url);
     const interviewId = url.searchParams.get('interviewId') || '';
     const accessToken = bearerToken(req) || undefined;
-    const token = url.searchParams.get('token') || undefined;
+    const token = interviewGuestToken(req);
     if (!isUuid(interviewId)) return errorWithSecurity('BAD_REQUEST', 'That interview id is not valid.', 400);
     const { data: interview, error: ivErr } = await admin
       .from('interviews')

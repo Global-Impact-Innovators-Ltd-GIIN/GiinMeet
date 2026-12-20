@@ -30,6 +30,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Send } from 'lucide-react';
 import { giinApi, supabase } from '../supabaseClient';
 import { t } from '../i18n';
+import { authHeader, guestHeader } from '../utils/authHeader';
 
 interface WhisperMessage {
   id: string;
@@ -61,18 +62,15 @@ export const InterviewWhisper: React.FC<InterviewWhisperProps> = ({ interviewId,
   // guest interviewer, the signed-in session token for the host.
   // The server decides the role from the credential, never from
   // anything this client claims.
-  const authParams = useCallback(async (): Promise<Record<string, string>> => {
-    if (token) return { token };
-    const sessionToken = await giinApi.interviewSessionToken();
-    if (sessionToken) return { accessToken: sessionToken };
-    return {};
+  const authHeaders = useCallback(async (): Promise<Record<string, string>> => {
+    if (token) return guestHeader(token);
+    return authHeader(await giinApi.interviewSessionToken());
   }, [token]);
 
   const load = useCallback(async () => {
     try {
-      const auth = await authParams();
-      const params = new URLSearchParams({ interviewId, ...auth });
-      const res = await fetch(`/api/interviews/whispers?${params.toString()}`);
+      const headers = await authHeaders();
+      const res = await fetch(`/api/interviews/whispers?interviewId=${encodeURIComponent(interviewId)}`, { headers });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data.error) throw new Error(data.message || data.error || 'load failed');
       if (Array.isArray(data.whispers)) {
@@ -84,7 +82,7 @@ export const InterviewWhisper: React.FC<InterviewWhisperProps> = ({ interviewId,
       // once and recovers on its own.
       setLoadError(t('interview.whisper_could_not_load'));
     }
-  }, [interviewId, authParams]);
+  }, [interviewId, authHeaders]);
 
   useEffect(() => {
     void load();
@@ -120,11 +118,11 @@ export const InterviewWhisper: React.FC<InterviewWhisperProps> = ({ interviewId,
     setSending(true);
     setSendError('');
     try {
-      const auth = await authParams();
+      const headers = await authHeaders();
       const res = await fetch('/api/interviews/whispers', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ interviewId, text, ...auth }),
+        headers: { 'Content-Type': 'application/json', ...headers },
+        body: JSON.stringify({ interviewId, text }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data.error) throw new Error(data.message || data.error || 'send failed');
