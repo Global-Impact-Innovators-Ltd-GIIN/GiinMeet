@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js';
 import { meetingCodeForId } from './utils/meetingCode';
 import { parseDurationMinutes } from './utils/tiers';
 import { saveOfflineNotes } from './utils/offline';
+import { authHeader, guestHeader } from './utils/authHeader';
 
 // Supabase configuration. No credentials are hardcoded here: the app fails
 // loudly at startup when NEXT_PUBLIC_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_ANON_KEY are
@@ -1421,7 +1422,7 @@ export const giinApi = {
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
-      const res = await fetch(`/api/meetings/transcript?meetingId=${encodeURIComponent(meetingId)}&accessToken=${encodeURIComponent(session.access_token)}`);
+      const res = await fetch(`/api/meetings/transcript?meetingId=${encodeURIComponent(meetingId)}`, { headers: authHeader(session.access_token) });
       const data = await res.json().catch(() => ({}));
       return data || { ok: false, reason: 'BAD_RESPONSE' };
     } catch (e: any) {
@@ -1453,7 +1454,7 @@ export const giinApi = {
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
-      const res = await fetch(`/api/calendar/status?accessToken=${encodeURIComponent(session.access_token)}`);
+      const res = await fetch(`/api/calendar/status`, { headers: authHeader(session.access_token) });
       const data = await res.json().catch(() => ({}));
       return data || { ok: false, reason: 'BAD_RESPONSE' };
     } catch (e: any) {
@@ -1561,7 +1562,7 @@ export const giinApi = {
 
   getSchedulingPoll: async (token: string) => {
     try {
-      const res = await fetch(`/api/scheduling/poll?token=${encodeURIComponent(token)}`);
+      const res = await fetch('/api/scheduling/poll', { headers: { 'X-Poll-Token': token } });
       const data = await res.json().catch(() => ({}));
       return data || { ok: false, reason: 'BAD_RESPONSE' };
     } catch (e: any) {
@@ -1592,8 +1593,8 @@ export const giinApi = {
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
-      const params = new URLSearchParams({ meetingId, accessToken: session.access_token });
-      const res = await fetch(`/api/meetings/attendance-events?${params.toString()}`);
+      const params = new URLSearchParams({ meetingId });
+      const res = await fetch(`/api/meetings/attendance-events?${params.toString()}`, { headers: authHeader(session.access_token) });
       const data = await res.json().catch(() => ({}));
       return data || { ok: false, reason: 'BAD_RESPONSE' };
     } catch (e: any) {
@@ -1608,8 +1609,8 @@ export const giinApi = {
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
-      const params = new URLSearchParams({ meetingId, accessToken: session.access_token });
-      const res = await fetch(`/api/action-items?${params.toString()}`);
+      const params = new URLSearchParams({ meetingId });
+      const res = await fetch(`/api/action-items?${params.toString()}`, { headers: authHeader(session.access_token) });
       const data = await res.json().catch(() => ({}));
       return data || { ok: false, reason: 'BAD_RESPONSE' };
     } catch (e: any) {
@@ -1621,8 +1622,8 @@ export const giinApi = {
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
-      const params = new URLSearchParams({ open: 'true', accessToken: session.access_token });
-      const res = await fetch(`/api/action-items?${params.toString()}`);
+      const params = new URLSearchParams({ open: 'true' });
+      const res = await fetch(`/api/action-items?${params.toString()}`, { headers: authHeader(session.access_token) });
       const data = await res.json().catch(() => ({}));
       return data || { ok: false, reason: 'BAD_RESPONSE' };
     } catch (e: any) {
@@ -1709,10 +1710,10 @@ export const giinApi = {
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
-      const params = new URLSearchParams({ accessToken: session.access_token });
+      const params = new URLSearchParams();
       if (fromIso) params.set('from', fromIso);
       if (toIso) params.set('to', toIso);
-      const res = await fetch(`/api/calendar/sync?${params.toString()}`);
+      const res = await fetch(`/api/calendar/sync?${params.toString()}`, { headers: authHeader(session.access_token) });
       const data = await res.json().catch(() => ({}));
       return data || { ok: false, reason: 'BAD_RESPONSE' };
     } catch (e: any) {
@@ -1742,7 +1743,7 @@ export const giinApi = {
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
-      const res = await fetch(`/api/templates?accessToken=${encodeURIComponent(session.access_token)}`);
+      const res = await fetch(`/api/templates`, { headers: authHeader(session.access_token) });
       const data = await res.json().catch(() => ({}));
       return data || { ok: false, reason: 'BAD_RESPONSE' };
     } catch (e: any) {
@@ -1770,7 +1771,7 @@ export const giinApi = {
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
-      const res = await fetch(`/api/templates?accessToken=${encodeURIComponent(session.access_token)}&id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+      const res = await fetch(`/api/templates?id=${encodeURIComponent(id)}`, { headers: authHeader(session.access_token), method: 'DELETE' });
       const data = await res.json().catch(() => ({}));
       return data || { ok: false, reason: 'BAD_RESPONSE' };
     } catch (e: any) {
@@ -1787,7 +1788,7 @@ export const giinApi = {
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
-      const res = await fetch(`/api/meetings/saved-chat?meetingId=${encodeURIComponent(meetingId)}&accessToken=${encodeURIComponent(session.access_token)}`);
+      const res = await fetch(`/api/meetings/saved-chat?meetingId=${encodeURIComponent(meetingId)}`, { headers: authHeader(session.access_token) });
       const data = await res.json().catch(() => ({}));
       return data || { ok: false, reason: 'BAD_RESPONSE' };
     } catch (e: any) {
@@ -1861,7 +1862,7 @@ export const giinApi = {
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
-      const res = await fetch(`/api/meetings/pinned-messages?meetingId=${encodeURIComponent(meetingId)}&accessToken=${encodeURIComponent(session.access_token)}`);
+      const res = await fetch(`/api/meetings/pinned-messages?meetingId=${encodeURIComponent(meetingId)}`, { headers: authHeader(session.access_token) });
       const data = await res.json().catch(() => ({}));
       return data || { ok: false, reason: 'BAD_RESPONSE' };
     } catch (e: any) {
@@ -1889,7 +1890,7 @@ export const giinApi = {
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
-      const res = await fetch(`/api/meetings/pinned-messages?meetingId=${encodeURIComponent(meetingId)}&messageId=${encodeURIComponent(messageId)}&accessToken=${encodeURIComponent(session.access_token)}`, { method: 'DELETE' });
+      const res = await fetch(`/api/meetings/pinned-messages?meetingId=${encodeURIComponent(meetingId)}&messageId=${encodeURIComponent(messageId)}`, { headers: authHeader(session.access_token), method: 'DELETE' });
       const data = await res.json().catch(() => ({}));
       return data || { ok: false, reason: 'BAD_RESPONSE' };
     } catch (e: any) {
@@ -1983,7 +1984,7 @@ export const giinApi = {
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
-      const res = await fetch(`/api/library/files?meetingId=${encodeURIComponent(meetingId)}&accessToken=${encodeURIComponent(session.access_token)}`);
+      const res = await fetch(`/api/library/files?meetingId=${encodeURIComponent(meetingId)}`, { headers: authHeader(session.access_token) });
       const data = await res.json().catch(() => ({}));
       return data || { ok: false, reason: 'BAD_RESPONSE' };
     } catch (e: any) {
@@ -2011,7 +2012,7 @@ export const giinApi = {
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
-      const res = await fetch(`/api/library/files?meetingId=${encodeURIComponent(meetingId)}&id=${encodeURIComponent(id)}&accessToken=${encodeURIComponent(session.access_token)}`, { method: 'DELETE' });
+      const res = await fetch(`/api/library/files?meetingId=${encodeURIComponent(meetingId)}&id=${encodeURIComponent(id)}`, { headers: authHeader(session.access_token), method: 'DELETE' });
       const data = await res.json().catch(() => ({}));
       return data || { ok: false, reason: 'BAD_RESPONSE' };
     } catch (e: any) {
@@ -2023,7 +2024,7 @@ export const giinApi = {
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
-      const res = await fetch(`/api/library/search?q=${encodeURIComponent(q)}&accessToken=${encodeURIComponent(session.access_token)}`);
+      const res = await fetch(`/api/library/search?q=${encodeURIComponent(q)}`, { headers: authHeader(session.access_token) });
       const data = await res.json().catch(() => ({}));
       return data || { ok: false, reason: 'BAD_RESPONSE' };
     } catch (e: any) {
@@ -2055,8 +2056,8 @@ export const giinApi = {
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
-      const params = new URLSearchParams({ meetingId, accessToken: session.access_token });
-      const res = await fetch(`/api/meetings/agenda?${params.toString()}`);
+      const params = new URLSearchParams({ meetingId });
+      const res = await fetch(`/api/meetings/agenda?${params.toString()}`, { headers: authHeader(session.access_token) });
       const data = await res.json().catch(() => ({}));
       return data || { ok: false, reason: 'BAD_RESPONSE' };
     } catch (e: any) {
@@ -2085,8 +2086,8 @@ export const giinApi = {
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
-      const params = new URLSearchParams({ meetingId, accessToken: session.access_token });
-      const res = await fetch(`/api/meetings/certificates?${params.toString()}`);
+      const params = new URLSearchParams({ meetingId });
+      const res = await fetch(`/api/meetings/certificates?${params.toString()}`, { headers: authHeader(session.access_token) });
       const data = await res.json().catch(() => ({}));
       return data || { ok: false, reason: 'BAD_RESPONSE' };
     } catch (e: any) {
@@ -2134,7 +2135,7 @@ export const giinApi = {
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
-      const res = await fetch(`/api/library/certificates?accessToken=${encodeURIComponent(session.access_token)}`);
+      const res = await fetch(`/api/library/certificates`, { headers: authHeader(session.access_token) });
       const data = await res.json().catch(() => ({}));
       return data || { ok: false, reason: 'BAD_RESPONSE' };
     } catch (e: any) {
@@ -2146,7 +2147,7 @@ export const giinApi = {
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
-      const res = await fetch(`/api/library/recent?accessToken=${encodeURIComponent(session.access_token)}`);
+      const res = await fetch(`/api/library/recent`, { headers: authHeader(session.access_token) });
       const data = await res.json().catch(() => ({}));
       return data || { ok: false, reason: 'BAD_RESPONSE' };
     } catch (e: any) {
@@ -2162,7 +2163,7 @@ export const giinApi = {
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
-      const res = await fetch(`/api/lessons?accessToken=${encodeURIComponent(session.access_token)}`);
+      const res = await fetch(`/api/lessons`, { headers: authHeader(session.access_token) });
       const data = await res.json().catch(() => ({}));
       return data || { ok: false, reason: 'BAD_RESPONSE' };
     } catch (e: any) {
@@ -2206,7 +2207,7 @@ export const giinApi = {
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
-      const res = await fetch(`/api/assignments?accessToken=${encodeURIComponent(session.access_token)}`);
+      const res = await fetch(`/api/assignments`, { headers: authHeader(session.access_token) });
       const data = await res.json().catch(() => ({}));
       return data || { ok: false, reason: 'BAD_RESPONSE' };
     } catch (e: any) {
@@ -2271,7 +2272,7 @@ export const giinApi = {
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
-      const res = await fetch(`/api/highlights?accessToken=${encodeURIComponent(session.access_token)}`);
+      const res = await fetch(`/api/highlights`, { headers: authHeader(session.access_token) });
       const data = await res.json().catch(() => ({}));
       return data || { ok: false, reason: 'BAD_RESPONSE' };
     } catch (e: any) {
@@ -2353,7 +2354,7 @@ export const giinApi = {
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
-      const res = await fetch(`/api/meetings/recap?meetingId=${encodeURIComponent(meetingId)}&accessToken=${encodeURIComponent(session.access_token)}`);
+      const res = await fetch(`/api/meetings/recap?meetingId=${encodeURIComponent(meetingId)}`, { headers: authHeader(session.access_token) });
       const data = await res.json().catch(() => ({}));
       return data || { ok: false, reason: 'BAD_RESPONSE' };
     } catch (e: any) {
@@ -2381,7 +2382,7 @@ export const giinApi = {
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
-      const res = await fetch(`/api/meetings/minutes?meetingId=${encodeURIComponent(meetingId)}&accessToken=${encodeURIComponent(session.access_token)}`);
+      const res = await fetch(`/api/meetings/minutes?meetingId=${encodeURIComponent(meetingId)}`, { headers: authHeader(session.access_token) });
       const data = await res.json().catch(() => ({}));
       return data || { ok: false, reason: 'BAD_RESPONSE' };
     } catch (e: any) {
@@ -2445,9 +2446,8 @@ export const giinApi = {
     try {
       const { data: { session } } = await supabase.auth.getSession();
       const params = new URLSearchParams({ meetingId });
-      if (session?.access_token) params.set('accessToken', session.access_token);
       if (email) params.set('email', email);
-      const res = await fetch(`/api/meetings/paid?${params.toString()}`);
+      const res = await fetch(`/api/meetings/paid?${params.toString()}`, { headers: authHeader(session?.access_token) });
       const data = await res.json().catch(() => ({}));
       return data || { ok: false, reason: 'BAD_RESPONSE' };
     } catch (e: any) {
@@ -2536,8 +2536,7 @@ export const giinApi = {
     try {
       const { data: { session } } = await supabase.auth.getSession();
       const params = new URLSearchParams({ meetingId });
-      if (session?.access_token) params.set('accessToken', session.access_token);
-      const res = await fetch(`/api/events/tickets?${params.toString()}`);
+      const res = await fetch(`/api/events/tickets?${params.toString()}`, { headers: authHeader(session?.access_token) });
       const data = await res.json().catch(() => ({}));
       return data || { ok: false, reason: 'BAD_RESPONSE' };
     } catch (e: any) {
@@ -2611,8 +2610,7 @@ export const giinApi = {
     try {
       const { data: { session } } = await supabase.auth.getSession();
       const params = new URLSearchParams({ meetingId });
-      if (session?.access_token) params.set('accessToken', session.access_token);
-      const res = await fetch(`/api/stream/tips?${params.toString()}`);
+      const res = await fetch(`/api/stream/tips?${params.toString()}`, { headers: authHeader(session?.access_token) });
       const data = await res.json().catch(() => ({}));
       return data || { ok: false, reason: 'BAD_RESPONSE' };
     } catch (e: any) {
@@ -2644,8 +2642,7 @@ export const giinApi = {
     try {
       const { data: { session } } = await supabase.auth.getSession();
       const params = new URLSearchParams();
-      if (session?.access_token) params.set('accessToken', session.access_token);
-      const res = await fetch(`/api/wallet?${params.toString()}`);
+      const res = await fetch(`/api/wallet?${params.toString()}`, { headers: authHeader(session?.access_token) });
       const data = await res.json().catch(() => ({}));
       return data || { ok: false, reason: 'BAD_RESPONSE' };
     } catch (e: any) {
@@ -2673,8 +2670,7 @@ export const giinApi = {
     try {
       const { data: { session } } = await supabase.auth.getSession();
       const params = new URLSearchParams();
-      if (session?.access_token) params.set('accessToken', session.access_token);
-      const res = await fetch(`/api/payouts?${params.toString()}`);
+      const res = await fetch(`/api/payouts?${params.toString()}`, { headers: authHeader(session?.access_token) });
       const data = await res.json().catch(() => ({}));
       return data || { ok: false, reason: 'BAD_RESPONSE' };
     } catch (e: any) {
@@ -2702,8 +2698,7 @@ export const giinApi = {
     try {
       const { data: { session } } = await supabase.auth.getSession();
       const params = new URLSearchParams({ channel });
-      if (session?.access_token) params.set('accessToken', session.access_token);
-      const res = await fetch(`/api/subscriptions?${params.toString()}`);
+      const res = await fetch(`/api/subscriptions?${params.toString()}`, { headers: authHeader(session?.access_token) });
       const data = await res.json().catch(() => ({}));
       return data || { ok: false, reason: 'BAD_RESPONSE' };
     } catch (e: any) {
@@ -2843,10 +2838,11 @@ export const giinApi = {
       let fetchInit: RequestInit = { method, headers: { 'Content-Type': 'application/json' }, signal: controller.signal };
       const creds: Record<string, unknown> = { accessToken: session?.access_token || undefined, participantRowId: participantRowId || undefined };
       if (method === 'GET') {
+        // The session token goes in the Authorization header; only the meeting and the guest's row id are in the address.
         const qs = new URLSearchParams({ meetingId });
-        if (creds.accessToken) qs.set('accessToken', String(creds.accessToken));
         if (creds.participantRowId) qs.set('participantRowId', String(creds.participantRowId));
         url = `${path}?${qs.toString()}`;
+        fetchInit.headers = { ...(fetchInit.headers as Record<string, string>), ...authHeader(session?.access_token) };
       } else {
         fetchInit.body = JSON.stringify({ meetingId, ...creds, ...(init?.body || {}) });
       }
@@ -3129,9 +3125,7 @@ export const giinApi = {
   interviewSlotsGet: async (interviewId: string, opts: { token?: string; accessToken?: string } = {}) => {
     try {
       const params = new URLSearchParams({ interviewId });
-      if (opts.token) params.set('token', opts.token);
-      if (opts.accessToken) params.set('accessToken', opts.accessToken);
-      const res = await fetch(`/api/interviews/slots?${params.toString()}`);
+      const res = await fetch(`/api/interviews/slots?${params.toString()}`, { headers: { ...authHeader(opts.accessToken), ...guestHeader(opts.token) } });
       const data = await res.json().catch(() => ({}));
       return data || { ok: false, reason: 'BAD_RESPONSE' };
     } catch (e: any) {
@@ -3184,9 +3178,7 @@ export const giinApi = {
   getInterviewEvents: async (interviewId: string, token?: string) => {
     const params = new URLSearchParams({ interviewId });
     const sessionToken = await giinApi.interviewSessionToken();
-    if (sessionToken) params.set('accessToken', sessionToken);
-    else if (token) params.set('token', token);
-    const res = await fetch(`/api/interviews/events?${params.toString()}`);
+    const res = await fetch(`/api/interviews/events?${params.toString()}`, { headers: { ...authHeader(sessionToken), ...(!sessionToken ? guestHeader(token) : {}) } });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || data.error) {
       throw new Error(data.message || data.error || 'Could not load the interview timeline.');
@@ -3852,7 +3844,7 @@ export const giinApi = {
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
-      const res = await fetch(`/api/chat-richness?accessToken=${encodeURIComponent(session.access_token)}`);
+      const res = await fetch(`/api/chat-richness`, { headers: authHeader(session.access_token) });
       const data = await res.json().catch(() => ({}));
       return data || { ok: false, reason: 'BAD_RESPONSE' };
     } catch (e: any) {
@@ -4848,7 +4840,7 @@ export const giinApi = {
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
-      const res = await fetch(`/api/chat-settings?accessToken=${encodeURIComponent(session.access_token)}`);
+      const res = await fetch(`/api/chat-settings`, { headers: authHeader(session.access_token) });
       const data = await res.json().catch(() => ({}));
       return data || { ok: false, reason: 'BAD_RESPONSE' };
     } catch (e: any) {
@@ -4876,7 +4868,7 @@ export const giinApi = {
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
-      const res = await fetch(`/api/groups/settings?accessToken=${encodeURIComponent(session.access_token)}&groupId=${encodeURIComponent(groupId)}`);
+      const res = await fetch(`/api/groups/settings?groupId=${encodeURIComponent(groupId)}`, { headers: authHeader(session.access_token) });
       const data = await res.json().catch(() => ({}));
       return data || { ok: false, reason: 'BAD_RESPONSE' };
     } catch (e: any) {
@@ -4917,7 +4909,7 @@ export const giinApi = {
       const work = (async () => {
         const { data: { session } } = await supabase.auth.getSession();
         if (!session?.access_token) return { ok: false, reason: 'NO_SESSION' };
-        const res = await fetch(`/api/security/pin?accessToken=${encodeURIComponent(session.access_token)}`, {
+        const res = await fetch(`/api/security/pin`, { headers: authHeader(session.access_token),
           cache: 'no-store',
           signal: controller ? controller.signal : undefined,
         });

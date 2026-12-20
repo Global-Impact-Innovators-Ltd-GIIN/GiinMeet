@@ -11,7 +11,7 @@
 // No AI service is wired in here, and no paid service: this is a
 // human being signing, chosen by the host.
 //
-// GET ?meetingId=...&accessToken=...&participantRowId=...
+// GET ?meetingId=...&participantRowId=...
 //   The designated sign interpreter (or active: false when none).
 // POST { meetingId, accessToken?, participantRowId?, action, ... }
 //   action 'set'  { interpreterKey } .. host designates the
@@ -30,6 +30,7 @@ import {
   readJsonBody,
 } from '../../_lib/security';
 import { isAdmittedKey, nameForKey, resolveC2bCaller } from '../../_lib/c2b';
+import { bearerToken } from '../../_lib/bearer';
 
 const TABLE_MISSING = 'Sign interpretation needs the Phase 7 database setup first (run giinmeet_phase7_sign_interpreter.sql).';
 
@@ -38,7 +39,7 @@ export async function GET(req: NextRequest) {
     const limited = checkRateLimit(req, 'sign-interpreter', 60, 60 * 1000);
     if (limited) return limited;
     const meetingId = req.nextUrl.searchParams.get('meetingId') || '';
-    const accessToken = req.nextUrl.searchParams.get('accessToken') || undefined;
+    const accessToken = bearerToken(req) || undefined;
     const participantRowId = req.nextUrl.searchParams.get('participantRowId') || undefined;
     if (!isUuid(meetingId)) {
       return errorWithSecurity('BAD_REQUEST', 'A valid meeting is required.', 400);

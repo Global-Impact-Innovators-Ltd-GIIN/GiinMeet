@@ -5,8 +5,8 @@
 //   Signed-in host only. Creates a poll and returns its unguessable link
 //   (32 random chars). Anyone with the link can vote, nobody can list
 //   polls: the token is the only key, and it is never published anywhere.
-// GET ?token=..., the poll plus its votes (token required; the token is
-//   the authorisation). Rate limited.
+// GET, the poll plus its votes. The secret link token is sent in the X-Poll-Token header
+//   (never the address) and is the authorisation. The host's invitee list is not returned. Rate limited.
 import { NextRequest } from 'next/server';
 import { randomBytes } from 'crypto';
 import {
@@ -20,12 +20,13 @@ import {
   jsonWithSecurity,
   readJsonBody,
 } from '../../_lib/security';
+import { pollToken } from '../../_lib/bearer';
 
 export async function GET(req: NextRequest) {
   try {
     const limited = checkRateLimit(req, 'scheduling-poll', 30, 60 * 1000);
     if (limited) return limited;
-    const token = (req.nextUrl.searchParams.get('token') || '').trim();
+    const token = pollToken(req);
     if (!/^[A-Za-z0-9_-]{20,64}$/.test(token)) {
       return errorWithSecurity('BAD_REQUEST', 'That poll link is not valid.', 400);
     }
@@ -39,7 +40,7 @@ export async function GET(req: NextRequest) {
     }
     const { data: poll } = await admin
       .from('scheduling_polls')
-      .select('id, title, duration_minutes, slots, attendee_emails, created_at, expires_at')
+      .select('id, title, duration_minutes, slots, created_at, expires_at')
       .eq('token', token)
       .maybeSingle();
     if (!poll) {
@@ -59,7 +60,6 @@ export async function GET(req: NextRequest) {
         title: (poll as any).title,
         durationMinutes: (poll as any).duration_minutes,
         slots: (poll as any).slots,
-        attendeeEmails: (poll as any).attendee_emails,
         expiresAt: (poll as any).expires_at,
       },
       votes: votes || [],

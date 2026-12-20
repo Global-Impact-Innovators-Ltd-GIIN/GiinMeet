@@ -1,5 +1,5 @@
 // Parity Wave H, chat richness API.
-// GET ?accessToken=... lists the caller's flags, edit history, tasks
+// GET  (Authorization: Bearer) lists the caller's flags, edit history, tasks
 // and scheduled messages.
 // POST { accessToken, action, ... } records one richness change:
 // flag (pin, star or hide, on or off), edit (with history), schedule
@@ -14,6 +14,7 @@ import {
   checkRateLimit, cleanText, errorWithSecurity, getAdminClient, getCaller,
   internalError, jsonWithSecurity, readJsonBody,
 } from '../_lib/security';
+import { bearerToken } from '../_lib/bearer';
 
 const TAG = 'ChatRichness';
 const NOT_CONFIGURED = 'Chat richness needs the database setup first (run giinmeet_parity_chat_richness.sql).';
@@ -75,7 +76,7 @@ const toScheduled = (row: any): any => ({
 async function requireCaller(req: NextRequest, body: Record<string, unknown>) {
   const admin = getAdminClient();
   if (!admin) return { admin: null, user: null, misconfigured: true };
-  const token = (body.accessToken as string) || req.nextUrl.searchParams.get('accessToken') || undefined;
+  const token = (body.accessToken as string) || bearerToken(req) || undefined;
   const user = await getCaller(admin, token);
   return { admin, user, misconfigured: false };
 }

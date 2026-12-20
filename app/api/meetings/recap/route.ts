@@ -1,6 +1,6 @@
 // Phase 6 (D1), meeting recap.
 //
-// GET ?meetingId=...&accessToken=...
+// GET ?meetingId=...
 //   Host or admitted participant only. Pulls together the pieces that
 //   already exist for the meeting, nothing is rebuilt and nothing new
 //   is stored: the recording link (a local recording registered with
@@ -34,6 +34,7 @@ import { isHost, isHostOrAdmitted } from '../../_lib/meetingAccess';
 import { sendMail } from '../../../../src/utils/mailer';
 import { buildRecapText } from '../../../../src/utils/meetingRecap';
 import type { RecapData } from '../../../../src/utils/meetingRecap';
+import { bearerToken } from '../../_lib/bearer';
 
 const APP_ORIGIN = 'https://giinmeet.nimdaukus.com';
 
@@ -211,7 +212,7 @@ export async function GET(req: NextRequest) {
     const limited = checkRateLimit(req, 'meetings-recap', 60, 60 * 1000);
     if (limited) return limited;
     const meetingId = req.nextUrl.searchParams.get('meetingId') || '';
-    const accessToken = req.nextUrl.searchParams.get('accessToken') || undefined;
+    const accessToken = bearerToken(req) || undefined;
     if (!isUuid(meetingId)) {
       return errorWithSecurity('BAD_REQUEST', 'A valid meeting is required.', 400);
     }

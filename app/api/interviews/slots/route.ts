@@ -8,7 +8,7 @@
 // time, so the room, the list and the calendar invite all agree.
 //
 // GET ?interviewId=...&token=... (candidate invite token, no sign-in)
-//   or ?interviewId=...&accessToken=... (host or interviewer).
+//   or ?interviewId=... (host or interviewer).
 //   Returns the offered slots and the pick, if any.
 // POST { action, ... }
 //   offer { accessToken, interviewId, slots: string[] }
@@ -38,6 +38,7 @@ import {
 } from '../../_lib/security';
 import { sendMail, mailerConfigured } from '../../../../src/utils/mailer';
 import { APP_ORIGIN, brandedEmailHtml, emailButton, emailLinkFallback, escapeHtml } from '../../../../src/utils/emailTemplate';
+import { bearerToken, interviewGuestToken } from '../../_lib/bearer';
 
 const TAG = 'Interview Slots';
 const NOT_CONFIGURED = 'Interview slots need the database setup first (run giinmeet_parity_interview_finish.sql).';
@@ -99,8 +100,8 @@ export async function GET(req: NextRequest) {
     if (!isUuid(interviewId)) {
       return errorWithSecurity('BAD_REQUEST', 'That interview id is not valid.', 400);
     }
-    const token = (req.nextUrl.searchParams.get('token') || '').trim();
-    const accessToken = (req.nextUrl.searchParams.get('accessToken') || '').trim();
+    const token = interviewGuestToken(req) || '';
+    const accessToken = (bearerToken(req) || '').trim();
     if (!token && !accessToken) {
       return errorWithSecurity('UNAUTHORIZED', 'Sign in or open the interview link to see the times.', 401);
     }

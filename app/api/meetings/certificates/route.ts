@@ -17,13 +17,14 @@ import {
   jsonWithSecurity,
 } from '../../_lib/security';
 import { isHostOrAdmitted } from '../../_lib/meetingAccess';
+import { bearerToken } from '../../_lib/bearer';
 
 export async function GET(req: NextRequest) {
   try {
     const limited = checkRateLimit(req, 'meetings-certificates', 60, 60 * 1000);
     if (limited) return limited;
     const meetingId = req.nextUrl.searchParams.get('meetingId') || '';
-    const accessToken = req.nextUrl.searchParams.get('accessToken') || undefined;
+    const accessToken = bearerToken(req) || undefined;
     if (!isUuid(meetingId)) {
       return errorWithSecurity('BAD_REQUEST', 'A valid meeting is required.', 400);
     }

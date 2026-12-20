@@ -10,7 +10,7 @@
 //   upvotes, answered, createdAt }] }
 //   Host only. Replaces the stored list for the meeting, so a second
 //   end never duplicates a question.
-// GET ?meetingId=...&accessToken=...
+// GET ?meetingId=...
 //   Host or admitted participant only. Returns the stored questions
 //   in the order they were asked.
 import { NextRequest } from 'next/server';
@@ -26,6 +26,7 @@ import {
   readJsonBody,
 } from '../../_lib/security';
 import { isHost, isHostOrAdmitted } from '../../_lib/meetingAccess';
+import { bearerToken } from '../../_lib/bearer';
 
 const TABLE_MISSING =
   'Questions need the Phase 6 database setup first (run giinmeet_phase6_d1_d8.sql).';
@@ -35,7 +36,7 @@ export async function GET(req: NextRequest) {
     const limited = checkRateLimit(req, 'meetings-qa', 60, 60 * 1000);
     if (limited) return limited;
     const meetingId = req.nextUrl.searchParams.get('meetingId') || '';
-    const accessToken = req.nextUrl.searchParams.get('accessToken') || undefined;
+    const accessToken = bearerToken(req) || undefined;
     if (!isUuid(meetingId)) {
       return errorWithSecurity('BAD_REQUEST', 'A valid meeting is required.', 400);
     }

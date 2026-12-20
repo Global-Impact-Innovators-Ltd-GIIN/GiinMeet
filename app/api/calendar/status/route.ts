@@ -1,5 +1,5 @@
 // Phase C1 (23) — calendar sync status.
-// GET ?accessToken=... — signed-in user only. Returns which providers are
+// GET  (Authorization: Bearer) — signed-in user only. Returns which providers are
 // configured on the server and which calendars this user connected.
 // Provider tokens are NEVER returned: only the account email and the
 // connection state. Rate limited per IP.
@@ -17,12 +17,13 @@ import {
   listCalendarConnections,
   tokensEncryptionEnabled,
 } from '../../_lib/calendar';
+import { bearerToken } from '../../_lib/bearer';
 
 export async function GET(req: NextRequest) {
   try {
     const limited = checkRateLimit(req, 'calendar-status', 60, 60 * 1000);
     if (limited) return limited;
-    const accessToken = req.nextUrl.searchParams.get('accessToken') || undefined;
+    const accessToken = bearerToken(req) || undefined;
     const admin = getAdminClient();
     if (!admin) {
       return errorWithSecurity(

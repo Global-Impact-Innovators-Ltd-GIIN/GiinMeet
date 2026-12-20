@@ -8,6 +8,7 @@ import {
   getCaller,
   jsonWithSecurity,
 } from './security';
+import { bearerToken } from './bearer';
 
 export async function listLibraryFilesForUser(
   req: NextRequest,
@@ -17,7 +18,7 @@ export async function listLibraryFilesForUser(
 ) {
   const limited = checkRateLimit(req, scope, 60, 60 * 1000);
   if (limited) return limited;
-  const accessToken = req.nextUrl.searchParams.get('accessToken') || undefined;
+  const accessToken = bearerToken(req) || undefined;
   const admin = getAdminClient();
   if (!admin) {
     return errorWithSecurity('SERVER_MISCONFIGURED', 'The video service is not configured on this server.', 500);

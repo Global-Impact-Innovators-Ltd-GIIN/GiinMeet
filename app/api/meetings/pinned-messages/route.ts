@@ -4,7 +4,7 @@
 // the same pinned messages. A pin snapshots the sender and the text
 // at pin time, so the pinned area still reads correctly later.
 //
-// GET ?meetingId=...&accessToken=...
+// GET ?meetingId=...
 //   Host or admitted participant only. Returns { ok, pins } in pin order.
 // POST { meetingId, accessToken, messageId }
 //   Pin one chat message. Host, co-host, or moderator only (the host
@@ -12,7 +12,7 @@
 //   co-hosts and moderators; everyone else gets 403). The message must
 //   be a real chat message of this meeting. Pinning the same message
 //   twice keeps one pin.
-// DELETE ?meetingId=...&messageId=...&accessToken=...
+// DELETE ?meetingId=...&messageId=...
 //   Unpin one message. Same permission as pinning.
 // Rate limited; every value validated server-side.
 import { NextRequest } from 'next/server';
@@ -27,6 +27,7 @@ import {
   readJsonBody,
 } from '../../_lib/security';
 import { isHost, isHostOrAdmitted } from '../../_lib/meetingAccess';
+import { bearerToken } from '../../_lib/bearer';
 
 const TABLE_MISSING =
   'Pinned messages need the Phase 4 database setup first (run giinmeet_phase4_chat.sql).';
@@ -60,7 +61,7 @@ export async function GET(req: NextRequest) {
     const limited = checkRateLimit(req, 'pinned-messages', 60, 60 * 1000);
     if (limited) return limited;
     const meetingId = req.nextUrl.searchParams.get('meetingId') || '';
-    const accessToken = req.nextUrl.searchParams.get('accessToken') || undefined;
+    const accessToken = bearerToken(req) || undefined;
     if (!isUuid(meetingId)) {
       return errorWithSecurity('BAD_REQUEST', 'A valid meeting is required.', 400);
     }
@@ -149,7 +150,7 @@ export async function DELETE(req: NextRequest) {
     if (limited) return limited;
     const meetingId = req.nextUrl.searchParams.get('meetingId') || '';
     const messageId = req.nextUrl.searchParams.get('messageId') || '';
-    const accessToken = req.nextUrl.searchParams.get('accessToken') || undefined;
+    const accessToken = bearerToken(req) || undefined;
     if (!isUuid(meetingId) || !isUuid(messageId)) {
       return errorWithSecurity('BAD_REQUEST', 'A valid meeting and message are required.', 400);
     }

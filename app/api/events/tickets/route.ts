@@ -6,7 +6,7 @@
 // 'reserved' and the interface says so in plain words; the host
 // still sees who registered, and checks people in at the door.
 //
-// GET ?meetingId=...&accessToken=...
+// GET ?meetingId=...
 //   Public ticket list (name, price, how many are left) for anyone
 //   with the link; the registration list is host only.
 // POST { action, meetingId, accessToken, ... }
@@ -35,6 +35,7 @@ import {
 } from '../../_lib/security';
 import { isHost } from '../../_lib/meetingAccess';
 import { getPaymentProvider } from '../../../../src/utils/payments';
+import { bearerToken } from '../../_lib/bearer';
 
 const TABLE_MISSING =
   'Ticketed events need the Phase 7 database setup first (run giinmeet_phase7_payments.sql).';
@@ -97,7 +98,7 @@ export async function GET(req: NextRequest) {
     const limited = checkRateLimit(req, 'events-tickets', 60, 60 * 1000);
     if (limited) return limited;
     const meetingId = req.nextUrl.searchParams.get('meetingId') || '';
-    const accessToken = req.nextUrl.searchParams.get('accessToken') || undefined;
+    const accessToken = bearerToken(req) || undefined;
     if (!isUuid(meetingId)) {
       return errorWithSecurity('BAD_REQUEST', 'A valid meeting is required.', 400);
     }

@@ -1,7 +1,7 @@
 // Phase C1 (28), meeting notes (the library), extended with private
 // notes and editing.
 //
-// GET ?meetingId=...&accessToken=...&participantRowId=...
+// GET ?meetingId=...&participantRowId=...
 //   Notes for one meeting, host or admitted participant only (signed-in
 //   users and guests). Shared notes go to everyone who can read the
 //   meeting. A private note goes ONLY to the person who wrote it: the
@@ -20,7 +20,7 @@
 //   Edit a note: the person who wrote it, or the host for a shared
 //   note only. The host can never edit another person's private note.
 //   Updates the text, the edit time and the last editor's name.
-// DELETE ?meetingId=...&id=...&accessToken=...&participantRowId=...
+// DELETE ?meetingId=...&id=...&participantRowId=...
 //   Delete the caller's own note, or any shared note when the caller
 //   is the host. The host can never delete another person's private
 //   note. A note is one row, last write wins; full conflict-free
@@ -38,6 +38,7 @@ import {
   readJsonBody,
 } from '../../_lib/security';
 import { resolveC2bCaller, type C2bCaller } from '../../_lib/c2b';
+import { bearerToken } from '../../_lib/bearer';
 
 const NOT_CONFIGURED_MSG = 'Notes need the database setup first (run giinmeet_notes.sql).';
 const FULL_COLUMNS = 'id, body, visibility, user_id, author_key, author_name, updated_by_name, created_at, updated_at';
@@ -90,7 +91,7 @@ export async function GET(req: NextRequest) {
     const limited = checkRateLimit(req, 'library-notes', 60, 60 * 1000);
     if (limited) return limited;
     const meetingId = req.nextUrl.searchParams.get('meetingId') || '';
-    const accessToken = req.nextUrl.searchParams.get('accessToken') || undefined;
+    const accessToken = bearerToken(req) || undefined;
     const participantRowId = req.nextUrl.searchParams.get('participantRowId') || undefined;
     if (!isUuid(meetingId)) {
       return errorWithSecurity('BAD_REQUEST', 'A valid meeting is required.', 400);
@@ -277,7 +278,7 @@ export async function DELETE(req: NextRequest) {
     const contentType = req.headers.get('content-type') || '';
     let meetingId = req.nextUrl.searchParams.get('meetingId') || '';
     let id = req.nextUrl.searchParams.get('id') || '';
-    let accessToken = req.nextUrl.searchParams.get('accessToken') || undefined;
+    let accessToken = bearerToken(req) || undefined;
     let participantRowId = req.nextUrl.searchParams.get('participantRowId') || undefined;
     if (contentType.includes('application/json')) {
       const body = await readJsonBody(req).catch(() => ({} as any));

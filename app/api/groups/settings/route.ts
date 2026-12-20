@@ -1,5 +1,5 @@
 // Parity Wave I: group settings (rename, photo, description, members,
-// admin roles). GET ?accessToken=...&groupId=... returns the group and
+// admin roles). GET ?groupId=... returns the group and
 // its members with roles. POST { accessToken, groupId, action, ... }
 // runs one change. Server only (service-role key). Needs
 // giinmeet_parity_group_settings.sql: without the photo_url,
@@ -13,6 +13,7 @@ import {
   checkRateLimit, cleanText, errorWithSecurity, getAdminClient, getCaller,
   internalError, isUuid, jsonWithSecurity, readJsonBody,
 } from '../../_lib/security';
+import { bearerToken } from '../../_lib/bearer';
 
 const TAG = 'GroupSettings';
 const NOT_CONFIGURED = 'Group settings need the database setup first (run giinmeet_parity_group_settings.sql).';
@@ -37,7 +38,7 @@ const notConfiguredOrInternal = (err: any) => {
 async function requireCaller(req: NextRequest, body: Record<string, unknown>) {
   const admin = getAdminClient();
   if (!admin) return { admin: null, user: null, misconfigured: true };
-  const token = (body.accessToken as string) || req.nextUrl.searchParams.get('accessToken') || undefined;
+  const token = (body.accessToken as string) || bearerToken(req) || undefined;
   const user = await getCaller(admin, token);
   return { admin, user, misconfigured: false };
 }

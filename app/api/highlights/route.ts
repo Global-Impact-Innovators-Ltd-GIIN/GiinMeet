@@ -1,5 +1,5 @@
 // Parity Wave G, Highlights (New 9) plus share a moment (New 40).
-// GET ?accessToken=... lists the caller's own highlights.
+// GET  (Authorization: Bearer) lists the caller's own highlights.
 // POST { accessToken, action: 'create' | 'delete' | 'share', ... }
 // creates a highlight, deletes one the caller marked, or records a
 // share (WhatsApp, TikTok caption copy, or copied link).
@@ -13,6 +13,7 @@ import {
   checkRateLimit, cleanText, errorWithSecurity, getAdminClient, getCaller,
   internalError, jsonWithSecurity, readJsonBody,
 } from '../_lib/security';
+import { bearerToken } from '../_lib/bearer';
 
 const TAG = 'Highlights';
 const NOT_CONFIGURED = 'Highlights need the database setup first (run giinmeet_parity_highlights.sql).';
@@ -37,7 +38,7 @@ const toHighlight = (row: any): any => ({
 async function requireCaller(req: NextRequest, body: Record<string, unknown>) {
   const admin = getAdminClient();
   if (!admin) return { admin: null, user: null, misconfigured: true };
-  const token = (body.accessToken as string) || req.nextUrl.searchParams.get('accessToken') || undefined;
+  const token = (body.accessToken as string) || bearerToken(req) || undefined;
   const user = await getCaller(admin, token);
   return { admin, user, misconfigured: false };
 }

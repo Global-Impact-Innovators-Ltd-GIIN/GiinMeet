@@ -1,5 +1,5 @@
 // Parity Wave D, New 33: assignments API.
-// GET ?accessToken=... lists the caller's own assignments.
+// GET  (Authorization: Bearer) lists the caller's own assignments.
 // POST { accessToken, assignment } creates one and publishes it to
 // the class chat. Server only (service-role key). Needs
 // giinmeet_parity_learning.sql: without the assignments table the
@@ -9,6 +9,7 @@ import {
   checkRateLimit, cleanText, errorWithSecurity, getAdminClient, getCaller,
   internalError, jsonWithSecurity, readJsonBody,
 } from '../_lib/security';
+import { bearerToken } from '../_lib/bearer';
 
 const TAG = 'Assignments';
 const NOT_CONFIGURED = 'Assignments need the database setup first (run giinmeet_parity_learning.sql).';
@@ -43,7 +44,7 @@ const toAssignment = (row: any): any => ({
 async function requireCaller(req: NextRequest, body: Record<string, unknown>) {
   const admin = getAdminClient();
   if (!admin) return { admin: null, user: null, misconfigured: true };
-  const token = (body.accessToken as string) || req.nextUrl.searchParams.get('accessToken') || undefined;
+  const token = (body.accessToken as string) || bearerToken(req) || undefined;
   const user = await getCaller(admin, token);
   return { admin, user, misconfigured: false };
 }
