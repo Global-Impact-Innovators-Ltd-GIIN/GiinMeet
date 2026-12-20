@@ -24,6 +24,7 @@ import { attendanceExportData } from '../utils/tableExport';
 import { t, useUiLanguage } from '../i18n';
 import { formatMeetingTime } from '../utils/meetingTime';
 import { DEFAULT_DURATION_FOR_TIER, DURATION_OPTIONS_FOR_TIER, TIER_LABELS, clampDurationToTier, filterDurationOptionsByMax, parseDurationMinutes, type PlanTier } from '../utils/tiers';
+import { clickableBlock } from '../utils/keyboardActivate';
 
 interface Meeting {
   id: string;
@@ -827,7 +828,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       }}>
         {/* New Meeting */}
         <div 
-          onClick={() => { if (!instantPasscode) setInstantPasscode(generateMeetingPasscode()); setShowInstantModal(true); }}
+          {...clickableBlock(() => { if (!instantPasscode) setInstantPasscode(generateMeetingPasscode()); setShowInstantModal(true); })}
           className="glass-panel" 
           style={{
             padding: '0.9rem 1rem',
@@ -873,11 +874,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
         {/* Join Meeting */}
         <div
-          role="button"
-          tabIndex={0}
+          {...clickableBlock(() => setShowJoinModal(true))}
           aria-label={t('dash.joinMeeting')}
-          onClick={() => setShowJoinModal(true)}
-          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setShowJoinModal(true); } }}
           className="glass-panel" 
           style={{
             padding: '0.9rem 1rem',
@@ -918,7 +916,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
         {/* Schedule Meeting */}
         <div 
-          onClick={() => { if (!schedulePasscode) setSchedulePasscode(generateMeetingPasscode()); setShowScheduleModal(true); }}
+          {...clickableBlock(() => { if (!schedulePasscode) setSchedulePasscode(generateMeetingPasscode()); setShowScheduleModal(true); })}
           className="glass-panel" 
           style={{
             padding: '0.9rem 1rem',
@@ -960,7 +958,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
         {/* Live Interview Mode: one compact card beside the top actions,
             per the dashboard cleanup mandate (no extra text). */}
         <div
-          onClick={() => onNavigate('interviews')}
+          {...clickableBlock(() => onNavigate('interviews'))}
           className="glass-panel"
           style={{
             padding: '0.9rem 1rem',
