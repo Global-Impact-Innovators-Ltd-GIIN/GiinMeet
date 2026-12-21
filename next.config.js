@@ -29,6 +29,17 @@ const nextConfig = {
           },
         ],
       },
+      // A scheduling poll's secret link is its only key, and it sits in the page address. Keep that page out of
+      // search engines, stop the address travelling in a Referer header, and never store the page. Listed after the
+      // rule above so these three win for this page.
+      {
+        source: '/poll/:path*',
+        headers: [
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow, noarchive' },
+          { key: 'Referrer-Policy', value: 'no-referrer' },
+          { key: 'Cache-Control', value: 'no-store' },
+        ],
+      },
     ];
   },
 };
