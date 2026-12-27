@@ -35,6 +35,7 @@ import { countLocalHighlightsForMeeting, formatHighlightClock, markLocalHighligh
 import TranslatedCaption from './TranslatedCaption';
 import { DocumentViewerPanel, InterpretationPanel, SignInterpreterPanel, RemoteControlPanel, OrgBadge, VoiceNoteButton, TranslatedChatText, PrivateNote, type InterpretationState, type SignInterpreterState, type RemoteControlStatus } from './C2bTools';
 import { MeetingNotesPanel } from './MeetingNotesPanel';
+import { OwenMount, OwenPanel } from './OwenPanel';
 import { MemberProfilePanel } from './MemberProfilePanel';
 import { isNoiseSuppressionSupported, loadRnnoiseBinary, readNoiseSuppressionPreference, saveNoiseSuppressionPreference, NOISE_SUPPRESSION_WORKLET_URL, type NoiseSuppressionStatus } from '../utils/noiseSuppression';
 import { useInterviewMonitor, type InterviewFlagEvent } from '../hooks/useInterviewMonitor';
@@ -2265,7 +2266,7 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
   const shareSoundOnRef = useRef(true);
   const screenAudioTrackRef = useRef<MediaStreamTrack | null>(null);
   // Live tools tab inside the workspace panel (notes / docs / interpret).
-  const [liveToolsTab, setLiveToolsTab] = useState<'notes' | 'docs' | 'interpret'>('notes');
+  const [liveToolsTab, setLiveToolsTab] = useState<'notes' | 'docs' | 'interpret' | 'owen'>('notes');
   const [showLiveTools, setShowLiveTools] = useState(false);
   const interpretationRef = useRef<InterpretationState | null>(null);
   const listenModeRef = useRef<'original' | 'interpretation'>('original');
@@ -13035,6 +13036,11 @@ ${interviewCode}`);
           })()
         )}
 
+        {/* Owen pill and host transcript feed, always mounted so
+            everyone, late joiners included, sees when Owen listens.
+            Flag off renders nothing and creates no state. */}
+        <OwenMount meetingId={meetingId} isHost={isAdmin} transcripts={transcripts} />
+
         {/* Mobile backdrop: tap outside an open side panel to close it,
             so the small close X is not the only way back. */}
         {activePanel !== 'none' && window.innerWidth < 768 && (
@@ -16422,7 +16428,7 @@ ${interviewCode}`);
             {showLiveTools ? (
               <div className="scroll-refined" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', padding: '1rem', gap: '0.75rem', overflowY: 'auto' }}>
                 <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
-                  {([['notes', 'Notes pad'], ['docs', 'Document'], ['interpret', 'Interpret']] as const).map(([key, label]) => (
+                  {([['notes', 'Notes pad'], ['docs', 'Document'], ['interpret', 'Interpret'], ['owen', 'Owen']] as const).map(([key, label]) => (
                     <button
                       key={key}
                       onClick={() => setLiveToolsTab(key)}
@@ -16437,6 +16443,7 @@ ${interviewCode}`);
                   ))}
                 </div>
                 {liveToolsTab === 'notes' && <MeetingNotesPanel meetingId={meetingId} myKey={myKey} isHost={isAdmin} />}
+                {liveToolsTab === 'owen' && <OwenPanel meetingId={meetingId} isHost={isAdmin} />}
                 {liveToolsTab === 'docs' && <DocumentViewerPanel meetingId={meetingId} isAdmin={isAdmin} canTurnExtra={amRemoteController} />}
                 {liveToolsTab === 'interpret' && (
                   <>
