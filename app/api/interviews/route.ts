@@ -79,6 +79,7 @@ import {
 } from '../_lib/security';
 import { sendMail, mailerConfigured } from '../../../src/utils/mailer';
 import { APP_ORIGIN, brandedEmailHtml, emailButton, emailLinkFallback, escapeHtml } from '../../../src/utils/emailTemplate';
+import { classifyInvite, compareActiveInvites } from '../../../src/utils/interviewInviteWindow';
 
 const TAG = 'interviews';
 
@@ -819,23 +820,53 @@ export async function POST(req: NextRequest) {
     // The token returned is their own invite credential, the same one
     // in their email, and it only ever goes to the signed-in owner of
     // that email address. Hosts see their own interviews in list.
+    //
+    // Active invites are upcoming or currently live only, plus any
+    // with a future time choice option still open (Suku live defect
+    // 31 Dec 2026: expired invites from 30 Nov and 17 Dec still
+    // showed as active because status alone was checked and the
+    // scheduled window never was). Ended, completed, cancelled and
+    // expired interviews go to past, history only, and past entries
+    // never carry a token or a join link.
     if (action === 'for-me') {
       const email = String(caller.email || '').trim().toLowerCase();
-      if (!isEmail(email)) return jsonWithSecurity({ ok: true, invites: [] });
+      if (!isEmail(email)) return jsonWithSecurity({ ok: true, invites: [], past: [] });
       const { data: parts } = await admin
         .from('interview_participants')
         .select('interview_id, role, name, token')
         .ilike('email', email)
         .limit(50);
+      const nowMs = Date.now();
       const invites: any[] = [];
+      const past: any[] = [];
       for (const part of parts || []) {
         const { data: iv } = await admin
           .from('interviews')
-          .select('id, host_id, title, role_title, description, duration_minutes, scheduled_at, status, created_at')
+          .select('id, host_id, title, role_title, description, duration_minutes, scheduled_at, status, created_at, started_at, ended_at')
           .eq('id', (part as any).interview_id)
-          .in('status', ['scheduled', 'live', 'paused'])
           .maybeSingle();
         if (!iv || (iv as any).host_id === caller.id) continue;
+        // Open time choice options, best effort: without the
+        // interview_slots table the scheduled window alone decides.
+        let slotAts: string[] = [];
+        try {
+          const { data: slotRows } = await admin.from('interview_slots')
+            .select('slot_at, picked_at').eq('interview_id', (iv as any).id)
+            .order('slot_at', { ascending: true }).limit(10);
+          slotAts = (slotRows || [])
+            .filter((r: any) => !r.picked_at)
+            .map((r: any) => String(r.slot_at || ''))
+            .filter(Boolean);
+        } catch (e) { /* slots are an extra, never a blocker */ }
+        const window_ = classifyInvite({
+          status: (iv as any).status,
+          scheduledAt: (iv as any).scheduled_at,
+          durationMinutes: (iv as any).duration_minutes,
+          startedAt: (iv as any).started_at,
+          endedAt: (iv as any).ended_at,
+          createdAt: (iv as any).created_at,
+          slotAts,
+        }, nowMs);
         let hostName = '';
         let companyName = '';
         try {
@@ -847,9 +878,8 @@ export async function POST(req: NextRequest) {
             || (String((host as any)?.workspace_name || '').trim().toLowerCase() !== 'personal workspace'
               ? String((host as any)?.workspace_name || '').trim() : '');
         } catch (e) { /* host label is decoration */ }
-        invites.push({
+        const base = {
           interviewId: (iv as any).id,
-          token: (part as any).token,
           role: (part as any).role,
           name: (part as any).name,
           title: (iv as any).title,
@@ -857,15 +887,36 @@ export async function POST(req: NextRequest) {
           description: (iv as any).description,
           durationMinutes: (iv as any).duration_minutes,
           scheduledAt: (iv as any).scheduled_at,
+          // Carry the full classify input so the dashboard recheck
+          // reaches the same answer as the server (late-started
+          // live interviews must keep Enter on both sides).
+          startedAt: (iv as any).started_at,
+          endedAt: (iv as any).ended_at,
+          createdAt: (iv as any).created_at,
           status: (iv as any).status,
           hostName,
           companyName,
-          joinLink: joinLink((iv as any).id, (part as any).token),
-          practiceLink: practiceLink((iv as any).id, (part as any).token),
-        });
+        };
+        if (window_.phase === 'past') {
+          // History only: no token, no join or practice link.
+          past.push({ ...base, pastReason: window_.pastReason });
+        } else {
+          invites.push({
+            ...base,
+            token: (part as any).token,
+            phase: window_.phase,
+            nextSlotAt: window_.nextSlotAt,
+            slotAts,
+            joinLink: joinLink((iv as any).id, (part as any).token),
+            practiceLink: practiceLink((iv as any).id, (part as any).token),
+            _window: window_,
+          });
+        }
       }
-      invites.sort((a, b) => String(a.scheduledAt || '').localeCompare(String(b.scheduledAt || '')));
-      return jsonWithSecurity({ ok: true, invites });
+      invites.sort((a, b) => compareActiveInvites(a._window, b._window));
+      for (const invite of invites) delete invite._window;
+      past.sort((a, b) => String(b.scheduledAt || '').localeCompare(String(a.scheduledAt || '')));
+      return jsonWithSecurity({ ok: true, invites, past: past.slice(0, 20) });
     }
 
     // ---- list ----
